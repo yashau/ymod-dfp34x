@@ -144,7 +144,7 @@ static int sff_ascii(const uint8_t *p, char out[SFF_ASCII_LEN + 1])
 			n = k;
 		else if (k > n ? p[k] && p[k] != ' ' : p[k] < 0x20 || p[k] >= 0x7f)
 			return -1;
-		out[k] = k < n ? (char)p[k] : 0;
+		out[k] = (char)(k < n ? p[k] : 0); /* ASCII, checked above */
 	}
 	out[SFF_ASCII_LEN] = 0;
 	while (n > 0 && out[n - 1] == ' ')
