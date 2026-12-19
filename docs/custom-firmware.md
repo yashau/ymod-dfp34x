@@ -274,10 +274,10 @@ enough to delay OMCI past the OLT's timeouts.
 | new: `lib/odi/mib_Dot1RateLimiter.so` | 21,443 | the stock ME 298 plugin, the OLT's rate limits as max(CIR,PIR) ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](#patched-stock-binaries)) |
-| new: `bin/odi` | 410,332 | CLI, init helper, daemon, `flash` and `nv` shims |
+| new: `bin/odi` | 420,124 | CLI, init helper, daemon, `flash` and `nv` shims |
 | new: `bin/dropbearmulti` | 340,124 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)) |
-| new: `bin/busybox` + applet links | 825,788 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
-| new: `bin/yash`, `usr/share/yash` | build log | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](#login-shell)) |
+| new: `bin/busybox` + applet links | 826,972 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
+| new: `bin/yash`, `usr/share/yash` | 583,088 + 57,434 | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](#login-shell)) |
 
 ## What is dropped
 
@@ -321,9 +321,9 @@ build log prints these):
 | Part | Bytes |
 |---|---|
 | Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 962,560 |
-| `busybox` | 331,776 |
-| `dropbearmulti` (340,124 uncompressed) | 139,264 |
-| `odi` | 163,840 |
+| `busybox` (826,972 uncompressed) | 331,776 |
+| `dropbearmulti` (340,124) | 139,264 |
+| `odi` (420,124) | 163,840 |
 | `yash` with `libtinfo` (583,088; [Login shell](#login-shell)) | 204,800 |
 | yash's completion scripts, `/usr/share/yash` (9 files, 57,434) | 12,288 |
 | `fw/image/root` + keys | 4,096 |
