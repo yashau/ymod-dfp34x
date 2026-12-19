@@ -1286,6 +1286,9 @@ reboot
 KEEP_BOOTS=1 run 0 init
 has 'SAFE MODE: 3 boots in a row were not healthy' "$T/out"
 has 'SAFE MODE: omci_app not started' "$T/out"
+# SSH logins get ash: safe mode's passwd over the image's (yash)
+has '^bind /etc/odi/passwd.safe on /etc/passwd$' "$T/log"
+has 'SAFE MODE: /etc/odi/passwd.safe mounted over /etc/passwd: SSH logins get BusyBox ash' "$T/out"
 # safe mode loads the stock pf_rg.ko, and mounts no patched library
 lacks '^bind /lib/odi/pf_rg.ko ' "$T/log"
 lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so ' "$T/log"
@@ -1330,6 +1333,7 @@ reboot
 : >"$T/log"
 KEEP_BOOTS=1 run 0 init
 lacks 'SAFE MODE' "$T/out"
+lacks 'passwd' "$T/log"
 has 'omci_restart' "$T/log"
 has 'address = "10.9.9.10/24"' "$T/run/applied.toml"
 # a healthy boot clears the count
@@ -1357,9 +1361,12 @@ has '^boots       5 in a row not healthy yet (safe mode off: system.safe_mode.bo
 # a file that does not parse: the default 3, not 0
 printf '[system.safe_mode]\nboots = 0\n[[[\n' >"$T/cfg/odi.toml"
 reboot
-KEEP_BOOTS=1 run 0 init
+# (and safe mode's passwd that does not mount: counted, yash stays)
+FAKE_BIND_FAIL=1 KEEP_BOOTS=1 run 1 init
 has 'arrays of tables are not supported' "$T/out"
 has 'SAFE MODE: 5 boots in a row' "$T/out"
+has "SAFE MODE: mounting /etc/odi/passwd.safe over /etc/passwd: Operation not permitted; root's shell is unchanged" "$T/out"
+has 'odi init: done, 1 failure$' "$T/out"
 run 0 show system
 has '(safe mode after 3)$' "$T/out"
 run 0 system safe-mode off
