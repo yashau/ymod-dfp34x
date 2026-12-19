@@ -46,9 +46,9 @@ int lib_mounted(const struct hw_ro *h, const char *dir);
  * 0 kbps meters that drop every broadcast from the router (PPPoE PADI,
  * DHCP, ARP). G.988 takes a PIR below the CIR as the CIR, so the limit
  * the OLT asks for is max(CIR, PIR). The image carries a copy patched to
- * pass max(CIR,PIR) and max(CBS,PBS) (fw/image/patches/
- * rate-limiter-pir.patch); odi bind-mounts it over the stock library
- * before omci_app starts. */
+ * pass max(CIR,PIR) and max(CBS,PBS), or RG's default bucket 0x3fff
+ * when the OLT gives no burst (fw/image/patches/rate-limiter-pir.patch);
+ * odi bind-mounts it over the stock library before omci_app starts. */
 #define RL_STOCK "/lib/omci/mib_Dot1RateLimiter.so"
 #define RL_PATCHED "/lib/odi/mib_Dot1RateLimiter.so"
 

@@ -405,23 +405,49 @@ def elfmod_name(elf, i):
     return cstr(d, shstr[4] + elf.sh[i][0])
 
 
-def test_rate_limiter_pir(path, elfmod):
-    """dot1_rate_limiter_drv_cfg_handler (0x2508), op 4 (set), with three
-    Traffic Descriptor rows per call: what omci_wrapper_setDot1RateLimiter
-    gets for each (port mask, type, rate, burst)."""
-    cases = [  # (CIR, PIR, CBS, PBS) for the three rows of one call
-        [(0, 3000, 0, 1500), (5000, 2000, 800, 100), (0, 0, 0, 0)],
-        [(1000, 1000, 64, 64), (100, 200000, 9000, 10), (0xffffffff, 1, 1, 0xffffffff)],
-    ]
-    rows, sets = {}, []
+# The Traffic Descriptor (ME 280) rows of the rate tests: (CIR, PIR, CBS,
+# PBS) for the three rates of one ME 298 row (unknown-unicast flood,
+# broadcast, multicast payload). The first is a Calix AXOS one (PIR
+# only, no burst).
+RATE_CASES = [
+    [(0, 3000, 0, 0), (5000, 2000, 800, 100), (0, 0, 0, 0)],
+    [(1000, 1000, 64, 64), (100, 200000, 9000, 10), (0xffffffff, 1, 1, 0xffffffff)],
+    [(0, 3000, 0, 1500), (2000, 0, 0, 0), (7, 7, 0, 0x3fff0)],
+]
+BUCKET_DEFAULT = 0x3fff     # RG's share meter bucket (rate-limiter-pir.patch)
 
+
+def td_rows(rows):
+    """omci_is_traffic_descriptor_existed(id, row) on the rows {id: (CIR,
+    PIR, CBS, PBS)}: the ME 280 row is EntityId +0, CIR +4, PIR +8, CBS
+    +12, PBS +16."""
     def td(m):
         tid = m.r("a0") & 0xffff
         if tid not in rows:
             return 1
-        cir, pir, cbs, pbs = rows[tid]
-        m.u.mem_write(m.r("a1"), struct.pack(">HHIIII", tid, 0, cir, pir, cbs, pbs))
+        m.u.mem_write(m.r("a1"), struct.pack(">HHIIII", tid, 0, *rows[tid]))
         return 0
+    return td
+
+
+def check_rates(case, sets, mask):
+    """sets: the (port mask, type, rate, burst) of each
+    omci_wrapper_setDot1RateLimiter call, one per row of case: the rate
+    must be max(CIR, PIR), the burst max(CBS, PBS) or, when both are 0,
+    BUCKET_DEFAULT."""
+    check(len(sets) == 3, "%d calls to omci_wrapper_setDot1RateLimiter, want 3" % len(sets))
+    for k, (r, s) in enumerate(zip(case, sets)):
+        want = (mask, k, max(r[0], r[1]), max(r[2], r[3]) or BUCKET_DEFAULT)
+        check(s == want, "row %d CIR %d PIR %d CBS %d PBS %d: got port 0x%x type %d rate %d burst %d, "
+              "want port 0x%x type %d rate %d burst %d" % ((k,) + r + s + want))
+    return " ".join("%d/%d" % (s[2], s[3]) for s in sets)
+
+
+def test_rate_limiter_pir(path, elfmod):
+    """dot1_rate_limiter_drv_cfg_handler (0x2508), op 4 (set), with three
+    Traffic Descriptor rows per call: what omci_wrapper_setDot1RateLimiter
+    gets for each (port mask, type, rate, burst)."""
+    rows, sets = {}, []
 
     def mask(m):
         m.wr32(m.r("a1"), 0x1)
@@ -432,13 +458,13 @@ def test_rate_limiter_pir(path, elfmod):
         sets.append(tuple(m.rd32(a + k) for k in (0, 4, 8, 12)))
         return 0
 
-    imports = {"omci_is_traffic_descriptor_existed": td, "omci_wrapper_setDot1RateLimiter": setrl,
+    imports = {"omci_is_traffic_descriptor_existed": td_rows(rows), "omci_wrapper_setDot1RateLimiter": setrl,
                "omci_get_pptp_eth_uni_port_mask_in_bridge": mask,
                "omci_get_eth_uni_port_mask_behind_veip": mask}
     m, addr = load_so(path, elfmod, imports)
     fn = addr["dot1_rate_limiter_drv_cfg_handler"]
     out = []
-    for c in cases:
+    for c in RATE_CASES:
         rows.clear()
         del sets[:]
         for k, r in enumerate(c):
@@ -446,12 +472,7 @@ def test_rate_limiter_pir(path, elfmod):
         new = m.alloc(16, struct.pack(">HHBBHHH", 1, 0x201, 1, 0, 0x100, 0x101, 0x102))
         old = m.alloc(16)
         m.call(fn, [old, new, 4, 0])
-        check(len(sets) == 3, "%d calls to omci_wrapper_setDot1RateLimiter, want 3" % len(sets))
-        for k, (r, s) in enumerate(zip(c, sets)):
-            want = (0x1, k, max(r[0], r[1]), max(r[2], r[3]))
-            check(s == want, "row %d CIR %d PIR %d CBS %d PBS %d: got port 0x%x type %d rate %d burst %d, "
-                  "want rate %d burst %d" % ((k,) + r + s + want[2:]))
-        out.append(" ".join("%d/%d" % (s[2], s[3]) for s in sets))
+        out.append(check_rates(c, sets, 0x1))
     return "rate/burst " + ", ".join(out)
 
 
