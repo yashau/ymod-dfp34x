@@ -367,6 +367,12 @@ The new firmware's login is **root with your key**:
 new() { timeout "${T:-30}" ssh -o ConnectTimeout=8 -o BatchMode=yes -o StrictHostKeyChecking=accept-new "root@$STICK" "$@"; }
 ```
 
+Root's login shell is yash, so the commands below run in `yash -c`; an
+interactive `ssh root@$STICK` gets yash with Tab completion, and the serial
+console (and SSH in safe mode) BusyBox ash
+([Login shell](custom-firmware.md#login-shell)). Copy files with
+`ssh root@$STICK 'cat > /tmp/f' < f`: the stick has no `scp` or SFTP.
+
 Start polling about 40 s after the reboot (`ping $STICK` shows when it's
 back), then:
 
@@ -495,6 +501,12 @@ output to a file (names in brackets). Mask identities before sending.
 7. A second SSH key check: a login with a key that is *not* in the image must
    be refused (`ssh -i <other key> root@$STICK true` fails with `Permission
    denied (publickey)`), and a password login must not be offered.
+
+8. The login shell [`shell.txt`]: `ssh root@$STICK` (interactive), then
+   `echo $YASH_VERSION`, `odi <Tab><Tab>`, Up for the last command, and
+   `grep -E 'VmRSS|VmHWM' /proc/$$/status; grep MemFree /proc/meminfo`.
+   Expected: the version, `odi`'s commands with descriptions (once `odi`
+   has `__complete`), the history, and the memory lines as they are.
 
 Leave it running for a while (an hour if the owner agrees) and repeat checks
 2 and 3, then decide with the owner.

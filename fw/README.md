@@ -17,14 +17,44 @@ This:
    the cross toolchain, qemu-user). The toolchain takes 15-25 minutes; the image
    is tagged `dfp34x-builder:<hash of fw/build/>` and reused until a file in
    `fw/build/` changes;
-2. builds static BusyBox (`fw/busybox/config`) and dropbear
-   (`fw/dropbear/localoptions.h`) into `fw/out/`; runs odi's host tests
-   (`make -C fw/odi test`, under ASan and UBSan) and builds `fw/out/odi`;
+2. builds static BusyBox (`fw/busybox/config`), dropbear
+   (`fw/dropbear/localoptions.h`) and yash (below) into `fw/out/`; runs
+   odi's host tests (`make -C fw/odi test`, under ASan and UBSan) and
+   builds `fw/out/odi`;
 3. audits every binary in `fw/out/` (`fw/build/audit.sh`);
 4. checks the toolchain and audit themselves (`fw/scripts/test-audit.sh`);
 5. runs the binaries under qemu-user (`fw/scripts/smoke.sh`);
-6. tests the image assembler on a synthetic stock rootfs
+6. runs yash on a pseudo-terminal under qemu-user
+   (`fw/scripts/test-yash.sh`, `test-yash.py`): line editing with each
+   compiled-in terminal type, history across sessions, and Tab completion
+   of yash's built-ins and of `odi` (against a stub that answers
+   `odi __complete`);
+7. tests the image assembler on a synthetic stock rootfs
    (`fw/scripts/test-image.sh`).
+
+### yash
+
+Root's SSH login shell ([custom-firmware.md, Login
+shell](../docs/custom-firmware.md#login-shell)), built by
+`fw/scripts/build-yash.sh`:
+
+- ncurses' `libtinfo` alone, static, narrow characters, with no terminfo
+  database: the entries for `linux`, `vt100`, `xterm` and `xterm-256color`
+  are compiled in (`--with-fallbacks`). Their C is made by `tic` and
+  `infocmp`, which the cross build can't run, so a host build of the same
+  ncurses, configured the same way, comes first. The build fails if
+  configure drops the fallbacks (it only warns) or an entry is missing.
+- yash with `--disable-nls --disable-help --disable-doc`, linked
+  `-static -Wl,--gc-sections` against that `libtinfo`. yash's configure
+  decides "cross compiling" by running a test program, which a host with
+  qemu in binfmt_misc would run; the build makes it a cross build always,
+  and takes `signum.h` from yash's `cross-signum.h`, so the binary is the
+  same on every host. It fails if configure leaves line editing out.
+- `fw/out/yash-lib/completion/`: yash's `INIT` and the scripts for its
+  own built-ins (`fw/yash/completion.list`), and `fw/yash/completion/odi`;
+  the image installs it as `/usr/share/yash`, yash's default load path.
+- The stripped binary has a size ceiling (`MAX` in the script), as
+  dropbear's has.
 
 `ODI_DEBUG=1 fw/build.sh` (and `ODI_DEBUG=1 fw/build-image.sh ...`) builds
 the debug flavour instead: odi built with `make DEBUG=1`, versioned
@@ -129,8 +159,9 @@ builds `fw/out/` and then the rootfs (docs/custom-firmware.md): it takes
 exactly the files listed in `fw/image/keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear, odi (also
-installed as the `nv` and `flash` shims; the stock `nv` becomes `nv.real`) and
-`fw/image/root/` (inittab, `rcS`, `/etc` files), writes the byte-patched
+installed as the `nv` and `flash` shims; the stock `nv` becomes `nv.real`),
+yash with `/usr/share/yash`, and `fw/image/root/` (inittab, `rcS`, `/etc`
+files, root's yash profile and rc), writes the byte-patched
 copies of kept vendor files (`fw/image/patches`, applied by
 `fw/scripts/patch-bin.py`, which fails the build if the stock file or the
 patched bytes are not the ones a patch is for), bakes `<authorized_keys>` in
@@ -148,9 +179,12 @@ and `fw/build-image.sh` set to the last commit's time unless it is set already;
 odi's version is `fw/VERSION` plus the commit ([Versioning](#versioning)).
 
 `fw/scripts/check-image.sh` then checks the image: no web UI, telnetd, diag,
-configd, mib tools and the like; our three binaries pass the audit; every
+configd, mib tools and the like; our four binaries pass the audit; every
 other ELF is from the keep list and finds its interpreter and NEEDED
-libraries; and the manifest. The tree is written to `<rootfs.bin>.tree`.
+libraries; the manifest; and no lockout: root's login shell, in
+`/etc/passwd` and in safe mode's `/etc/odi/passwd.safe`, is in the image,
+executable, in `/etc/shells` and runs `-c 'echo ok'` under qemu, and so
+does the `ttyS0` console's shell. The tree is written to `<rootfs.bin>.tree`.
 
 Every image carries `/etc/odi/manifest` (device `dfp-34x-2iy3`, version,
 commit, build time, and the sha256 of everything else in it,
@@ -193,4 +227,25 @@ To update a program, change its line in `fw/sources` (file name, sha256 from a
 download you've verified, URLs). For BusyBox, the build fails if
 `fw/busybox/config` isn't complete for the new version and shows the
 difference: regenerate the config with `make oldconfig` in the new BusyBox
-tree, review the new options, and copy `.config` back.
+tree, review the new options, and copy `.config` back. For yash, check that
+every name in `fw/yash/completion.list` is still in its `share/completion/`
+(the build fails otherwise).
+
+## Licences
+
+The repo is MIT ([LICENSE](../LICENSE)). The programs the image is built
+from keep their own licences; the sources are the pinned upstream releases
+in `fw/sources` and `fw/build/toolchain.sources`, unmodified but for the
+patches in `fw/build/`:
+
+| Program | Licence |
+| --- | --- |
+| BusyBox | GPL-2.0 |
+| yash | GPL-2.0-or-later |
+| ncurses (`libtinfo`, linked into yash) | MIT (X11 style) |
+| dropbear | MIT, with parts under other permissive licences (its `LICENSE`) |
+| musl (linked into every program) | MIT |
+| GCC's `libgcc` (linked statically) | GPL-3.0 with the GCC Runtime Library Exception |
+
+Images are built by their owner from their own stock dump and are never
+published ([custom-firmware.md, Decisions](../docs/custom-firmware.md#decisions)).

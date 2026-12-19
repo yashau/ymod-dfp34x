@@ -277,6 +277,7 @@ enough to delay OMCI past the OLT's timeouts.
 | new: `bin/odi` | 410,332 | CLI, init helper, daemon, `flash` and `nv` shims |
 | new: `bin/dropbearmulti` | 340,124 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)) |
 | new: `bin/busybox` + applet links | 825,788 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
+| new: `bin/yash`, `usr/share/yash` | build log | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](#login-shell)) |
 
 ## What is dropped
 
@@ -322,6 +323,7 @@ prints these):
 | `busybox` (825,788 uncompressed) | 327,680 |
 | `dropbearmulti` (340,124) | 139,264 |
 | `odi` (410,332) | 159,744 |
+| `yash` with `libtinfo`, and `/usr/share/yash` ([Login shell](#login-shell)) | two rows of the build log; not in the image measured above |
 | `fw/image/root` + keys | 4,096 |
 
 The free space is smaller than the trial tree's because the static BusyBox
@@ -651,8 +653,10 @@ In order:
     `switch.enforce_*` asks, the `apply --confirm` deadline, restarting
     `omci_app` if it dies ([odi daemon](#odi-daemon)); dropbear in the
     foreground, key-only.
-15. **Console.** `inittab` respawns a root shell on `ttyS0` with no password
-    (decided: physical access to the serial pins is already full control).
+15. **Console.** `inittab` respawns a root shell (BusyBox ash) on `ttyS0`
+    with no password (decided: physical access to the serial pins is
+    already full control). SSH logins get yash instead
+    ([Login shell](#login-shell)).
 
 ### RG init and the LAN interface
 
@@ -1148,7 +1152,10 @@ cat /var/log/odi-init.log
 | `/etc/odi/authorized_keys` | baked-in keys |
 | `/.ssh/authorized_keys` | link to `/var/run/odi/authorized_keys` (root's home is `/`) |
 | `/etc/resolv.conf` | link to `/var/run/odi/resolv.conf`, which `odi daemon` writes ([DNS](#dns)) |
-| `/etc/passwd` | `root:*:0:0::/:/bin/sh`: no password login anywhere; the console shell is spawned without `login`, dropbear is key-only |
+| `/etc/passwd` | `root:*:0:0::/:/bin/yash`: no password login anywhere; the console shell (ash) is spawned without `login`, dropbear is key-only ([Login shell](#login-shell)) |
+| `/etc/shells` | `/bin/sh`, `/bin/ash`, `/bin/yash`: dropbear refuses a login whose shell is not listed |
+| `/etc/odi/passwd.safe` | root with `/bin/sh`, mounted over `/etc/passwd` in [safe mode](#safe-mode) |
+| `/bin/yash`, `/usr/share/yash`, `/.yash_profile`, `/.yashrc` | root's SSH login shell and its completion scripts ([Login shell](#login-shell)) |
 | `/var/run` | must exist (rcS); `odi init` creates `/var/config` (the mount point) and `/var/run/odi` |
 
 - **`odi init`** prints one `odi init: <step>` line per step and each failure
@@ -1249,6 +1256,79 @@ and DNS went in, next to its text; the log ring adds its
 `odi log`. Expect about 130 KB of private memory on the stick plus the ring
 and the text pages in use, which are shared with the page cache. `VmRSS` on
 a stick is the real figure ([Verify](#verify-on-a-stick)).
+
+## Login shell
+
+Root's SSH login shell is [yash](https://magicant.github.io/yash/) (C
+version, `fw/sources`), for its programmable completion and line editing:
+Tab completes `odi`'s commands, options, config keys and values, with
+their descriptions, from `odi` itself (`odi __complete`). Everything else
+keeps BusyBox ash as `/bin/sh`: `rcS`, `odi`'s own commands, and the
+`ttyS0` console (`inittab`), an independent way in.
+
+| What | Where | Why |
+|---|---|---|
+| yash, static | `/bin/yash` | `/etc/passwd` names it for root; listed in `/etc/shells`, or dropbear refuses the login |
+| completion scripts | `/usr/share/yash/completion/` (yash's load path) | yash's `INIT` and its scripts for its own built-ins (`fw/yash/completion.list`); ours for `odi` (`fw/yash/completion/odi`). yash's scripts for external commands describe GNU and BSD tools, not BusyBox's applets, so they stay out |
+| login profile | `/.yash_profile` (root's home is `/`) | yash reads it instead of `/etc/profile`; it sources `/etc/profile`, so `PATH`, `HOME` and `TERM` match the console's |
+| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#`, emacs keys, history |
+| safe mode's passwd | `/etc/odi/passwd.safe` | root with `/bin/sh` ([Safe mode](#safe-mode)) |
+
+`ssh stick 'cmd'` runs `yash -c 'cmd'` (no profile, no rc), as it ran ash
+before. yash is a POSIX shell, but its `echo` follows `ECHO_STYLE`, which is
+unset: backslashes are interpreted and `-n` is printed, not taken. Commands
+sent over SSH use `printf`, or `sh -c '...'` for ash. The stick has no `scp`
+or SFTP server (dropbear is built with neither); files go over SSH's stdin:
+`ssh stick 'cat > /tmp/f' < f`.
+
+**Terminal handling.** yash's line editing needs terminfo: `setupterm`,
+`tigetflag`, `tigetnum`, `tigetstr`, `tparm`, `tputs` and `del_curterm`, no
+more of curses. The build (`fw/scripts/build-yash.sh`) makes ncurses 6.6's
+`libtinfo` alone, static, with no terminfo database (`--disable-database`):
+the entries for `linux`, `vt100`, `xterm` and `xterm-256color` are compiled
+into it (`--with-fallbacks`), so the stick needs no terminfo files and no
+`TERMINFO` setting. A host build of the same ncurses supplies the `tic`
+and `infocmp` that make those entries. With any other `TERM` yash has no
+line editing and reads lines as ash does; the shell still works. Terminals
+that call themselves something else (`screen`, `tmux-256color`, `rxvt`)
+log in with `TERM=xterm-256color ssh ...`, or `export TERM=xterm` once in.
+
+**Characters.** musl has wide characters and its locales built in, with no
+locale files: the `C` locale is single-byte, and any other name (`C.UTF-8`)
+is UTF-8. Logins get no `LANG`, so yash edits bytes; `LC_CTYPE=C.UTF-8`
+in the session makes it edit UTF-8 characters.
+
+**Left out of the build:** native language support (gettext), the `help`
+built-in's text, and the manual. Kept: line editing, history, arrays,
+the directory stack, `[[ ]]`, `printf`/`echo`/`test`/`ulimit`, and
+`/dev/tcp` redirections.
+
+**History** is `/var/run/yash_history`, in RAM (`/var` is a ramfs): shared
+by the sessions, 500 commands at most, gone at a reboot. It is never on
+the config partition: yash rewrites the file as commands are entered, and
+that would wear the flash for no gain on a box that is rebuilt from its
+config.
+
+**Safe mode logs in with ash.** In [safe mode](#safe-mode) `odi init`
+bind-mounts `/etc/odi/passwd.safe` (root's shell `/bin/sh`) over
+`/etc/passwd`, so an SSH login gets the same BusyBox ash as the console:
+the fewest programs between a broken boot and a shell. A mount that fails
+is an init failure, and logins keep yash, which works too.
+
+**No lockout.** `fw/scripts/check-image.sh`, run on every image, refuses
+one where root's shell in `/etc/passwd` or in `/etc/odi/passwd.safe` is not
+in the image, not executable, not in `/etc/shells`, or does not run
+`-c 'echo ok'` under qemu, or where `inittab` has no `ttyS0` shell that
+runs. `fw/scripts/test-image.sh` checks that it does, on images broken each
+of those ways.
+
+**Size and memory.** The build log's packed-part table gives yash (with
+`libtinfo`) and its completion scripts on their own; the stripped binary
+has a size ceiling in `build-yash.sh`. Each interactive session is one
+yash process; with at most 2 interactive sessions (2 PTYs), that is at
+most 2 at once, plus one short-lived `odi __complete` per Tab on `odi`'s
+arguments. `VmRSS`/`VmHWM` of a session on the stick is the real figure
+([Verify](#verify-on-a-stick)).
 
 ## Logging and time
 
@@ -1835,6 +1915,8 @@ not need the serial console to undo.
   copy of it, `odi config show pending|startup` and `config diff` show it,
   `odi config save` writes it. `config apply` is refused (the running
   config is the defaults on purpose).
+- SSH logins get BusyBox ash, not yash: `odi init` mounts
+  `/etc/odi/passwd.safe` over `/etc/passwd` ([Login shell](#login-shell)).
 - `odi system safe-mode off` sets the count to 0: the next boot uses
   `odi.toml` again. A healthy boot in safe mode does not clear the count,
   or a broken config would loop again.
@@ -2059,6 +2141,7 @@ own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 | eth0.2 back in br0 restores management after OMCI's `delif` ([br0's port](#br0s-port)) | a fibre trial: `odi log \| grep br0` for the re-add line and its uptime, the ping gap around it, `odi probe`'s `pin br0 port` line |
 | RG keeps br0's MAC as a static SVL entry in the FID every VLAN shares, and hands ARP for the stick to the stack ([What RG does for management](#rg-init-and-the-lan-interface)) | `odi probe`'s `l2 br0 vid <v> fid <f>: port=3 flags=0x4` lines for 4009 and the LAN PVID after O5 (one FID, the entry on the CPU port, static). LAN management with no static ARP entry on the router, in auto and pvid mode: verified (trial 5, 2026-12-19, Calix line). Still open: with `management.vlan`, and in an IPoE setup the router's ARP for its gateway answered over the PON |
 | `odi daemon`'s resident size | `grep -E 'VmRSS\|RssAnon' /proc/$(cat /var/run/odi/daemon.pid)/status` |
+| A yash session's resident size, idle and after completion ([Login shell](#login-shell)) | in the session: `grep -E 'VmRSS\|VmHWM' /proc/$$/status`, then `odi <Tab><Tab>` a few times and again; `grep MemFree /proc/meminfo` before logging in and while logged in |
 | Optics: `/proc/lan_sds/dump_mirror` carries live DDM (A2h), so no RTDRV call is needed | `cat /proc/lan_sds/dump_mirror` twice, a minute apart, next to `diag pon get transceiver rx-power` |
 | `odi daemon` holding user app 5 stops the kernel's `send to user app (5) fail (-1)` lines | `odi show status`'s `sfp app` line counting up; no such line in `odi log` |
 | The boot log's `[RT_ERR] dal_rtl9602c_ponmac.c:1039 _rtl9602c_ponMacGponModeV2_set Error Code: 0x8848` is stock behaviour, not odi's (inferred): `pf_rg`'s platform init calls `rtk_rg_gpon_initial(1)` right after `omci platform attached!`, which sets the PON MAC mode (`dal_rtl9602c_ponmac_mode_set` → `_rtl9602c_ponMacGponModeV2_set` on a chip past rev A, in the SDK); odi sets no PON MAC mode, only reads it. What 0x8848 means is in no source tree in the dumps | a stock boot's kernel log from its start (`cat /proc/kmsg` from the boot hook, before `omci_app` starts): the same line, after `omci platform attached!` |
@@ -2837,10 +2920,18 @@ Settled by the owner (trial guard):
     sending rolls back with `no unicast to br0 (link up, <n> other
     frames)` ([The trial guard](#the-trial-guard)).
 
+Settled by the owner (login shell):
+
+33. **Root's SSH login shell is yash; `/bin/sh` stays BusyBox ash.** yash
+    for its programmable completion and line editing; boot scripts,
+    `odi`'s own commands and the `ttyS0` console keep ash, and safe mode
+    logs in with ash. An image whose login shell could not run is refused
+    at build time ([Login shell](#login-shell)).
+
 ## Building
 
 [fw/README.md](../fw/README.md) describes the build: `fw/build.sh` builds
-BusyBox, dropbear and `odi` with the RLX toolchain, and `fw/build-image.sh`
+BusyBox, dropbear, yash and `odi` with the RLX toolchain, and `fw/build-image.sh`
 assembles the keep set from the owner's dumped stock rootfs (no vendor files
 are committed) and packs it with `-comp lzma -b 131072 -all-root -no-xattrs`,
 reproducibly. [first-flash.md](first-flash.md) takes an image from a backup
