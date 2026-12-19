@@ -18,7 +18,7 @@ read-only output of a running stick.
 
 | | Stock | New |
 |---|---|---|
-| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,449,984 bytes, 1.12 MB free, before the patched copies and the current `odi` ([sizes](#image-size)) |
+| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,589,248 bytes, 983 KB free ([sizes](#image-size)) |
 | Resident processes | configd, omci_app, pondetect, sfpapp, systemd, spppd, boa, udhcpd, dnsmasq, inetd, login | omci_app, dropbear, `odi` daemon, init, console shell |
 | Settings | `lastgood.xml` + `lastgood_hs.xml`, read through configd | `/var/config/odi.toml` |
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |
@@ -310,19 +310,19 @@ standing in for `dropbearmulti` and `odi`.
 Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
-The image `fw/build-image.sh` built from a stock `r1` dump (128 KiB blocks)
-on 2026-12-16 measured **1,449,984 bytes, 1,122,304 free** (44 % of the
-partition). That was before the four patched copies in `/lib/odi`
-(450,340 bytes uncompressed) and before `odi` grew to 410,332 bytes, so
-today's image is larger; `fw/build-image.sh` prints its size breakdown.
-Each part of that build packed on its own:
+The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
+blocks, one ed25519 key) measures **1,589,248 bytes, 983,040 free** (38 %
+of the partition; main 4e26712, 2026-12-20). The debug image is 1,609,728
+bytes. Each part packed on its own, from an earlier build without the four
+`/lib/odi` copies (450,340 bytes uncompressed) and with the smaller `odi`
+and `dropbearmulti` shown:
 
 | Part | Bytes |
 |---|---|
 | Vendor keep set (libraries, OMCI, modules, `/etc` files) | 835,584 |
 | `busybox` (825,788 uncompressed) | 327,680 |
-| `dropbearmulti` (342,720 then; 403,164 and 163,840 with RSA and DH group14) | 143,360 |
-| `odi` (363,076 then) | 143,360 |
+| `dropbearmulti` (342,720; 403,164 and 163,840 with RSA and DH group14) | 143,360 |
+| `odi` (363,076) | 143,360 |
 | `fw/image/root` + keys | 4,096 |
 
 The free space is smaller than the trial tree's because the static BusyBox
@@ -335,7 +335,7 @@ life of the mount, so its fixed cost is four blocks: 1 MiB at the stock
 256 KiB, 512 KiB at 128 KiB, and 4 MiB with the 1 MiB blocks that
 [tools/build-rootfs.sh](../tools/build-rootfs.sh) and the SSH firmware
 currently use. Smaller blocks also mean less to decompress per page fault. The
-128 KiB image left 1.12 MB free on 2026-12-16. Realtek's LZMA squashfs may differ
+128 KiB image leaves 983 KB free. Realtek's LZMA squashfs may differ
 from mainline here; the live SSH-image stick shows 8 MB of unreclaimable slab,
 and comparing it with the stock bank settles it
 ([Verify](#verify-on-a-stick)).
