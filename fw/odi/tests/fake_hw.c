@@ -504,6 +504,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 						  : 1000);
 		break;
 	case RT_METER_MODE_GET: rt_put32(b + 0x34, fake.meter_bits ? 0 : 1); break;
+	case RT_METER_BUCKET_GET: rt_put32(b + 0x2c, 0x3fff); break; /* RG's init value */
 	case RT_STORM_PORT_GET: { /* every port/type enabled, unless the test says */
 		uint32_t p = rt_be32(b), t = rt_be32(b + 0x18);
 

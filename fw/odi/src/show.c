@@ -1217,11 +1217,16 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 		if (!n)
 			fprintf(out, "rg-storm none (%s)\n", rc ? rterr(rc) : "-");
 	}
+	/* each with the switch meter's bucket (burst, bytes), which
+	 * rtk_rg_shareMeter_get does not give */
 	for (j = 0; j < nm; j++) {
 		r2 = get_at(h, RT_RG_METER_GET, b, 0, meters[j]);
-		fprintf(out, "rg-meter %u rate=%s ifg=%s\n", meters[j],
+		fprintf(out, "rg-meter %u rate=%s ifg=%s ", meters[j],
 			u32s(r2, rt_be32(b + 4), s[0], sizeof(s[0])),
 			u32s(r2, rt_be32(b + 8), s[1], sizeof(s[1])));
+		rt_enc_meter_bucket_get(b, (int)meters[j]);
+		r2 = rt_do_get(&h->rt, RT_METER_BUCKET_GET, b);
+		fprintf(out, "bucket=%s\n", u32s(r2, rt_dec_meter_bucket(b), s[0], sizeof(s[0])));
 	}
 	rg_acls(h, out);
 	ports_ingress(h, out);

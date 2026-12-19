@@ -18,6 +18,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	[RT_PVID_GET] = { "rtk_vlan_portPvid_get", 'g', 12434, 132, 0 },
 	[RT_METER_GET] = { "rtk_rate_shareMeter_get", 'g', 12729, 64, 0 },
 	[RT_METER_MODE_GET] = { "rtk_rate_shareMeterMode_get", 'g', 12732, 64, 0 },
+	[RT_METER_BUCKET_GET] = { "rtk_rate_shareMeterBucket_get", 'g', 12730, 64, 0 },
 	[RT_STORM_PORT_GET] = { "rtk_rate_stormControlPortEnable_get", 'g', 12726, 64, 0 },
 	[RT_STORM_IDX_GET] = { "rtk_rate_stormControlMeterIdx_get", 'g', 12725, 64, 0 },
 	[RT_MAXPKT_GET] = { "rtk_switch_maxPktLenByPort_get", 'g', 12127, 656, 0 },
@@ -426,6 +427,19 @@ void rt_enc_meter_mode_get(uint8_t *buf, int idx)
 uint32_t rt_dec_meter_mode(const uint8_t *buf)
 {
 	return rt_be32(buf + 0x34);
+}
+
+/* rate_shareMeterBucket_get: buffer sp+0x24; index at 0x40(sp) (97394);
+ * bucket read from 0x50(sp) (973f8). */
+void rt_enc_meter_bucket_get(uint8_t *buf, int idx)
+{
+	rt_enc(buf, RT_METER_BUCKET_GET);
+	rt_put32(buf + 0x1c, (uint32_t)idx);
+}
+
+uint32_t rt_dec_meter_bucket(const uint8_t *buf)
+{
+	return rt_be32(buf + 0x2c);
 }
 
 void rt_enc_meter_mode_set(uint8_t *buf, int idx, int mode)

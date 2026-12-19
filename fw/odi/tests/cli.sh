@@ -502,6 +502,8 @@ has 'rtk_rg_aclFilterAndQos_find(index 0 @0x1a0)  get opt 13251 len 424: ok' "$T
 has '^bridge capture ' "$T/out"
 has '^vlan 66 member=9 ' "$T/out"
 has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
+# the meter's bucket beside RG's rate (fake: RG's init 0x3fff)
+has '^rg-meter 30 rate=2000 ifg=1 bucket=16383$' "$T/out"
 # RG decoded as odi init sets it (the fake answers stock's values)
 has '^    value igmp_snooping=1 mac_based_tag=1 wan_gpon_mode=1 ivl_multicast=0 (@0x0)$' "$T/out"
 has '^    value fwd_vlan cpu=4001 cpu_svlan=4002 proto_block=4000 bind_internet=4005 bind_other=4012 ' "$T/out"
