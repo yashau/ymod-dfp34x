@@ -23,8 +23,6 @@ const char *const xml_names[X_NVALS] = {
 	[X_MAC] = "ELAN_MAC_ADDR",
 	[X_MAC_KEY] = "MAC_KEY",
 	[X_OLT_MODE] = "OMCI_OLT_MODE",
-	[X_SW_VER1] = "OMCI_SW_VER1",
-	[X_SW_VER2] = "OMCI_SW_VER2",
 	[X_OMCC_VER] = "OMCC_VER",
 	[X_TM_OPT] = "OMCI_TM_OPT",
 	[X_BDP] = "OMCI_CUSTOM_BDP",
@@ -377,35 +375,15 @@ int import_map(const struct xmlvals *x, struct cfg *c, FILE *warnf)
 			warn(&ix, "%s: unknown OMCI_OLT_MODE %lld; kept generic", "omci.olt_mode", v);
 		} else {
 			set_s(&ix, "omci.olt_mode", en_olt_mode[v], X_OLT_MODE);
-			/* Stock mode 0 takes the versions from U-Boot and makes
-			 * the fields read-only: only modes 1-3 carry values of
-			 * their own. */
-			if (v && x->found[X_SW_VER1] && x->found[X_SW_VER2]) {
-				struct tval t;
-				char lst[40], e[160];
-				size_t a = strlen(x->v[X_SW_VER1]) + 1,
-				       b = strlen(x->v[X_SW_VER2]) + 1;
-
-				if (a + b <= sizeof(lst)) {
-					memcpy(lst, x->v[X_SW_VER1], a);
-					memcpy(lst + a, x->v[X_SW_VER2], b);
-					memset(&t, 0, sizeof(t));
-					t.type = TV_LIST;
-					t.s = lst;
-					t.len = a + b;
-					t.n = 2;
-					if (cfg_set_tval(c, K("omci.sw_version"), &t, e, sizeof(e)))
-						warn(&ix, "omci.sw_version not imported: %s", e);
-					else
-						ix.n++;
-				}
-			}
 		}
 	}
-	/* Stock keeps the stored OMCC_VER in every mode: its boot runs
-	 * checkOMCImib(-1) (libmib 3ce70, from checkOMCI_startup), which
-	 * rewrites the versions and returns before OMCC_VER (mib 289);
-	 * only a call with a new mode sets that mode's own. */
+	/* Stock's boot runs checkOMCImib(-1) (libmib 3ce70, from
+	 * checkOMCI_startup): in every mode it rewrites OMCI_SW_VER1/2
+	 * (U-Boot's sw_version0/1 in mode 0, the mode's table in 1-3) and
+	 * returns before OMCC_VER (mib 289); only a call with a new mode sets
+	 * that mode's own. So a stored OMCC_VER is kept and imported in every
+	 * mode, and the stored versions never reach the wire: not imported,
+	 * omci.sw_version stays "" (from olt_mode), what stock reports. */
 	if ((v = num(x, X_OMCC_VER)) >= 0)
 		set_i(&ix, "omci.omcc_version", v, X_OMCC_VER);
 

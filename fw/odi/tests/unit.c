@@ -1808,7 +1808,7 @@ static void test_import(void)
 	cfg_init(&c1);
 	w = import_warn(&x, &c1, &n);
 	CHECK_STR(w, "");
-	CHECK(n == 18);
+	CHECK(n == 17);
 	CHECK_STR(cfg_str(&c1, K("identity.gpon_sn")), "ABCD12345678");
 	/* hex whatever boa's format: odi's 20-digit form */
 	CHECK_STR(cfg_str(&c1, K("identity.ploam_password")), "0a1b0000000000000000");
@@ -1821,8 +1821,11 @@ static void test_import(void)
 	/* stock boa searches from any LAN_SDS_MODE: imported as auto */
 	CHECK_STR(cfg_str(&c1, K("host.sds_mode")), "auto");
 	CHECK_STR(cfg_str(&c1, K("omci.olt_mode")), "huawei");
-	CHECK_STR(cfg_list_item(&c1, K("omci.sw_version"), 0), "S1");
-	CHECK_STR(cfg_list_item(&c1, K("omci.sw_version"), 1), "S2");
+	/* OMCI_SW_VER1/2 are not imported in any mode: stock's boot rewrites
+	 * them from the mode (libmib checkOMCImib(-1): U-Boot's in mode 0, the
+	 * mode's table in 1-3), so a stored value never reaches the wire */
+	CHECK_STR(cfg_list_item(&c1, K("omci.sw_version"), 0), "");
+	CHECK_STR(cfg_list_item(&c1, K("omci.sw_version"), 1), "");
 	CHECK(cfg_int(&c1, K("omci.omcc_version")) == 160);
 	CHECK_STR(cfg_str(&c1, K("omci.log")), "both");
 	CHECK_STR(cfg_str(&c1, K("omci.debug")), "warn");
