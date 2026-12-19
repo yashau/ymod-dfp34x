@@ -18,7 +18,7 @@ read-only output of a running stick.
 
 | | Stock | New |
 |---|---|---|
-| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,449,984 bytes, 1.12 MB free ([sizes](#image-size)) |
+| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,449,984 bytes, 1.12 MB free, before the patched copies and the current `odi` ([sizes](#image-size)) |
 | Resident processes | configd, omci_app, pondetect, sfpapp, systemd, spppd, boa, udhcpd, dnsmasq, inetd, login | omci_app, dropbear, `odi` daemon, init, console shell |
 | Settings | `lastgood.xml` + `lastgood_hs.xml`, read through configd | `/var/config/odi.toml` |
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |
@@ -51,9 +51,11 @@ every program finds the `flash` script. Then `inittab` respawns `login` on
      `_bak` copies, the factory `lastgood_mp_hs2.xml` and `config_default*.xml`.
    - `chk_swver.sh`: if U-Boot's `sw_version0` and `sw_version1` are both `0`,
      set them to `/etc/version`.
-   - `checkomci` → `libmib` `checkOMCImib()`: translates `OMCI_OLT_MODE` into
-     `OMCI_SW_VER1/2` (mode 0: the U-Boot `sw_version0/1`; modes 1–3: a table,
-     mode 1 = `V1R007C00S001`) and commits.
+   - `checkomci` → `libmib` `checkOMCI_startup()` → `checkOMCImib(-1)`:
+     rewrites `OMCI_SW_VER1/2` from `OMCI_OLT_MODE` (mode 0: the U-Boot
+     `sw_version0/1`; modes 1–3: a table, mode 1 = `V1R007C00S001`) and
+     commits. `OMCC_VER` and `OMCI_TM_OPT` keep their stored values here
+     ([What the OLT mode changes](#what-omciolt_mode-changes)).
    - `initRGapi` → `libmib` `Init_rg_api()`: `rtk_rg_initParam_set` (RG = the
      Realtek "Rome Gateway" forwarding engine built into this kernel),
      `echo 1 > /proc/rg/layer2LookupMissFlood2CPU`, `"10000 12000"` into
@@ -141,6 +143,7 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_gpon_ponStatus_get(&state)` | get | 12519 | 4 | the int itself; O1..O7 |
 | `rtk_gpon_alarmStatus_get(type, &st)` | get | 12520 | 8 | type @0, status @4 |
 | `rtk_gpon_serialNumber_get(&sn)` | get | 12517 | 8 | 4 vendor characters @0, 4 serial bytes @4 |
+| `rtk_gpon_activate(state)`, `rtk_gpon_deActivate()` | set | 12519, 12520 | 4 | the initial state @0 (activate); the [PON stall recovery](#pon-stall-recovery)'s reset |
 | `rtk_gpon_flowCounter_get(flow, type, &c)` | get | 12549 | 24 | flow @0 |
 | `rtk_ponmac_mode_get(&mode)` | get | 11322 | 100 | mode @0x40 |
 | `rtk_ponmac_linkState_get(mode, &sd, &sync)` | get | 11323 | 100 | mode @0x40 (from `rtk_ponmac_mode_get`, as `pondetect` does), sd @0x44, sync @0x48 |
@@ -151,6 +154,7 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_switch_deviceInfo_get(&info)` | get | 12119 | 656 | shared meter count @0xb4 (stock uses the last meter, count − 1) |
 | `rtk_rate_shareMeter_get/set(idx, rate, ifg)` | get, set | 12729 | 64 | rate @4, ifg @8, idx @0x1c |
 | `rtk_rate_shareMeterMode_get/set(idx, mode)` | get, set | 12732 | 64 | idx @0x1c, mode @0x34 (0 = bit, 1 = packet) |
+| `rtk_rate_shareMeterBucket_get(idx, &bucket)` | get | 12730 | 64 | idx @0x1c, bucket @0x2c; `odi probe`'s `rg-meter` lines |
 | `rtk_rate_stormControlEnable_get/set(&en)` | get, set | 12727 | 64 | one byte per storm type @0x20..0x26, the global enable; stock read-modify-writes bytes 0, 1 and 3. A no-op on the RTL9602C (the SDK's dal sets nothing, RG never calls it): `odi` doesn't call it |
 | `rtk_rate_stormControlPortEnable_get/set(port, type, en)` | get, set | 12726 | 64 | port @0, enable @0xc, type @0x18 |
 | `rtk_rate_stormControlMeterIdx_get/set(port, type, idx)` | get, set | 12725 | 64 | port @0, type @0x18, idx @0x1c |
@@ -166,12 +170,12 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_rg_softwareSourceAddrLearningLimit_get/set(info, port)` | get 13275, set 13239 | — | 12 | limit (int, -1 none) @0, action @4 (2 drop, the only one RG takes), port @8 (2IY3 `librtk` cf494, c9f9c; the stock `diag` imports both); unverified on a stick |
 | `rtk_acl_igrRuleEntry_get(&entry)` | get | 10221 | 500 | the entry @0x30: index (u16) @0, template (u16) @0x48, port mask @0x84, forward enable @0x98, action @0xd0 (0 copy, 3 trap), its port mask @0xd4, valid @0xfc; unverified |
 | `rtk_acl_igrRuleEntry_add(&entry)` | set 10222 per field, then 10223 | — | 500 | the entry as the get; the field @0x130: type @0 (1 DMAC: the MAC @4, mask @10; 9 ethertype: value @4, mask @8). `odi` makes no raw ACL adds: on the 2IY3 the add answers RT_ERR_FAILED, which shows as EPERM, while RG runs (a stick, 2026-12-18). No stock 2IY3 program but `diag` adds one; `pf_rg.ko`, `libmib` and `omci_app` use RG ACLs, and the one module that adds raw rules (`bdp_00000010.ko`) first puts its field in template 1 (`rtk_acl_template_set`). The kernel, which holds the check, is not in the dumps |
-| `rtk_acl_igrRuleEntry_del(idx)` | set | 10224 | 500 | index @0x158; no encoder, unverified |
+| `rtk_acl_igrRuleEntry_del(idx)` | set | 10224 | 500 | index @0x158; no caller, unverified |
 | `rtk_acl_igrState_get(port, &state)` | get | 10223 | 500 | port @0x15c, state @0x164; unverified |
 | `rtk_vlan_portAcceptFrameType_get(port, &type)` | get | 12428 | 132 | port @0x34, type @0x38 (0 all); unverified |
 | `rtk_vlan_portIgrFilterEnable_get(port, &en)` | get | 12430 | 132 | port @0x34, enable @0x2c; unverified |
-| `rtk_vlan_port_set(vid, &member, &untag)` | set | 12425 | 132 | vid @0, member @0x18, untag @0x1c (the get reads them @0x10, @0x14); no encoder yet, unverified |
-| `rtk_vlan_vlanFunctionEnable_set(en)` | set | 12433 | 132 | enable @0x2c; no encoder yet, unverified |
+| `rtk_vlan_port_set(vid, &member, &untag)` | set | 12425 | 132 | vid @0, member @0x18, untag @0x1c (the get reads them @0x10, @0x14); the debug image's ladder only, unverified |
+| `rtk_vlan_vlanFunctionEnable_set(en)` | set | 12433 | 132 | enable @0x2c; the debug image's ladder only, unverified |
 | `rtk_switch_maxPktLenByPort_get/set(port, len)` | get, set | 12127 | 656 | port @0x240, len @0x24c |
 | `rtk_switch_maxPktLenLinkSpeed_set(speed, len)` | set | 12124 | 656 | @0x248, @0x24c; `diag` says "Not support" on this chip, so `odi` uses `ByPort` |
 | `rtk_pon_led_SpecType_set(type)` | set | 13719 | 12 | type @0 |
@@ -184,6 +188,12 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_port_adminEnable_get(port, &en)` | get | 11442 | 260 | port @0, enable @0x18 |
 | `rtk_port_adminEnable_set(port, en)` | set | 11439 | 260 | port @0, enable @0x18; the [host link drop](#host-link-drop), the host search's port flap |
 | `rtk_port_link_get(port, &up)` | get | 11419 | 260 | port @0, link @4 |
+| `rtk_port_macForceAbility_get/set(port, &ab)` | get 11450, set 11445 | — | 260 | port @0, the ability words @0xcc; `host.speed`, `duplex`, `flow_control`; unverified (no 2IY3 binary calls them) |
+| `rtk_port_macForceAbilityState_get/set(port, en)` | get 11451, set 11446 | — | 260 | port @0, enable @0x18; unverified |
+| `rtk_gpio_databit_set(pin, value)` | set | 12920 | 20 | pin @0, value @12; the two laser pins (decision 17) |
+| `rtk_rg_aclFilterAndQos_add(&rule, &idx)` | get | 13250 | 424 | the 416-byte rule, the index @0x1a0 (`fw/odi/src/rtdrv.h`) |
+| `rtk_rg_aclFilterAndQos_find(&rule, &idx)` | get | 13251 | 424 | the index in and out @0x1a0; the rule at it or the next one |
+| `rtk_rg_shareMeter_set(idx, rate, ifg)` | set | 13253 | 12 | the three in order; the DHCPv6 control-packet meter |
 | `rtusr_reg_address_get(addr, &v)` | get | 12822 | 8 | address @0 (with the `0xbb000000` base), value @4 |
 | `rtusr_reg_address_set(addr, v)` | set | 12819 | 8 | address @0, value @4 |
 
@@ -213,11 +223,13 @@ Enumerations read from `diag`'s parser:
   those.
 
 The offsets come from tracing which stack slots each wrapper fills before the
-call and reads after it. They're the same for every caller, but they are only
-proven when a call returns the value `diag` shows for the same thing
-([Testing on a stick](#testing-on-a-stick)). Until then every call is marked
-`verified = 0` in `fw/odi/src/rtdrv.c`, and `odi show` prints `[unverified]`
-after each value it read through RTDRV.
+call and reads after it. They're the same for every caller, but a call is
+only proven when it returns the value `diag` shows for the same thing
+([Testing on a stick](#testing-on-a-stick)), or when both sticks'
+`librtk.so` agree and both sticks' stock binaries make it. `rtdrv.c`'s call
+table marks the proven ones (the four `rtk_l2_*` gets, `rtk_port_link_get`,
+`rtk_l2_portLookupMissAction_set`, `rtk_pon_led_SpecType_set`); `odi show`
+prints `[unverified]` after each value it read through any other call.
 
 Cheap `/proc` interfaces already exposing state (one `open`/`read` each):
 
@@ -241,7 +253,7 @@ each first touch decompresses a whole block. On a stick with about 1 MB free,
 in, and everything stalls while it's read back. A burst of `diag` calls is
 enough to delay OMCI past the OLT's timeouts.
 
-`odi` makes the same calls directly: a static MIPS-I binary of 295,600 bytes
+`odi` makes the same calls directly: a static MIPS-I binary of 410,332 bytes
 (stripped), no shared libraries, one syscall per value.
 
 ## What is kept
@@ -259,10 +271,11 @@ enough to delay OMCI past the OLT's timeouts.
 | `bin/nv` | 15,572 | U-Boot environment (banks); wrapped, see [OMCI hazards](#omci-hazards) |
 | `etc/omci_mib.cfg`, `etc/omci_custom_opt.conf`, `etc/version`, `etc/buildtime` | ~8 KB | `omci_app` reads them |
 | new: `lib/odi/mib_ExtVlanTagOperCfgData.so` | 26,221 | the stock ME 171 plugin with 8 bytes patched, for `vlan.mode = "pvid"` ([Patched stock binaries](#patched-stock-binaries)) |
-| new: `lib/odi/mib_Dot1RateLimiter.so` | same as stock | the stock ME 298 plugin, the OLT's rate limits as max(CIR,PIR) ([Patched stock binaries](#patched-stock-binaries)) |
+| new: `lib/odi/mib_Dot1RateLimiter.so` | 21,443 | the stock ME 298 plugin, the OLT's rate limits as max(CIR,PIR) ([Patched stock binaries](#patched-stock-binaries)) |
+| new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](#patched-stock-binaries)) |
-| new: `bin/odi` | 363,076 | CLI, init helper, daemon, `flash` and `nv` shims |
-| new: `bin/dropbearmulti` | 342,720 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)) |
+| new: `bin/odi` | 410,332 | CLI, init helper, daemon, `flash` and `nv` shims |
+| new: `bin/dropbearmulti` | 340,124 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)) |
 | new: `bin/busybox` + applet links | 825,788 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
 
 ## What is dropped
@@ -297,16 +310,19 @@ standing in for `dropbearmulti` and `odi`.
 Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
-The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB blocks)
-measures **1,449,984 bytes, 1,122,304 free** (44 % of the partition). Each
-part packed on its own:
+The image `fw/build-image.sh` built from a stock `r1` dump (128 KiB blocks)
+on 2026-12-16 measured **1,449,984 bytes, 1,122,304 free** (44 % of the
+partition). That was before the four patched copies in `/lib/odi`
+(450,340 bytes uncompressed) and before `odi` grew to 410,332 bytes, so
+today's image is larger; `fw/build-image.sh` prints its size breakdown.
+Each part of that build packed on its own:
 
 | Part | Bytes |
 |---|---|
 | Vendor keep set (libraries, OMCI, modules, `/etc` files) | 835,584 |
 | `busybox` (825,788 uncompressed) | 327,680 |
-| `dropbearmulti` (342,720; 403,164 and 163,840 with RSA and DH group14) | 143,360 |
-| `odi` (363,076) | 143,360 |
+| `dropbearmulti` (342,720 then; 403,164 and 163,840 with RSA and DH group14) | 143,360 |
+| `odi` (363,076 then) | 143,360 |
 | `fw/image/root` + keys | 4,096 |
 
 The free space is smaller than the trial tree's because the static BusyBox
@@ -319,7 +335,7 @@ life of the mount, so its fixed cost is four blocks: 1 MiB at the stock
 256 KiB, 512 KiB at 128 KiB, and 4 MiB with the 1 MiB blocks that
 [tools/build-rootfs.sh](../tools/build-rootfs.sh) and the SSH firmware
 currently use. Smaller blocks also mean less to decompress per page fault. The
-128 KiB image still leaves 1.12 MB free. Realtek's LZMA squashfs may differ
+128 KiB image left 1.12 MB free on 2026-12-16. Realtek's LZMA squashfs may differ
 from mainline here; the live SSH-image stick shows 8 MB of unreclaimable slab,
 and comparing it with the stock bank settles it
 ([Verify](#verify-on-a-stick)).
@@ -339,7 +355,7 @@ before heap and stack:
 | `systemd` | 173 KB | — |
 | `sfpapp`, `pondetect` | 164 KB each | — |
 | `inetd` | 21 KB | — |
-| `odi daemon` (static musl, measured on the host build: see [odi daemon](#odi-daemon)) | | about 130 KB anonymous with the SNMP agent, plus the 16 KB log ring; 296 KB binary shared with page cache |
+| `odi daemon` (static musl, measured on the host build: see [odi daemon](#odi-daemon)) | | about 130 KB anonymous with the SNMP agent, plus the 16 KB log ring; the 410 KB binary shared with page cache |
 | `dropbear` (static musl) | | tens of KB |
 
 Every process linked to `librtk.so` carries its 115 KB writable segment,
@@ -394,7 +410,9 @@ resident for it.
 | `HW_CWMP_MANUFACTURER` | `Realtek` | configd default (hsq plugin only) |
 
 `omci.olt_mode`, from libmib `checkOMCImib()` (`OMCI_SW_VER_DEF`,
-`OMCC_VER_DEF`; the mode names are boa's: Default, Huawei, ZTE, Customized):
+`OMCC_VER_DEF`; the mode names are the web UI's: Default, Huawei OLT,
+ZTE OLT, Customized). This is all the mode changes, in stock and in `odi`
+([What the OLT mode changes](#what-omciolt_mode-changes)):
 
 | Mode | `OMCI_SW_VER1`, `OMCI_SW_VER2` | `OMCC_VER` |
 |---|---|---|
@@ -434,7 +452,7 @@ What bypassing loses, and how it's covered:
 
 | Stock behaviour lost | Covered by |
 |---|---|
-| `checkomci`'s `OMCI_OLT_MODE` → `OMCI_SW_VER1/2` table | `odi` renders the same table (`omci.olt_mode`), overridable per key |
+| `checkomci`'s `OMCI_OLT_MODE` → `OMCI_SW_VER1/2` table | `odi` renders the same table (`omci.olt_mode`), overridable per key ([What the OLT mode changes](#what-omciolt_mode-changes)) |
 | `Init_rg_api`: RG init params | `odi init` sets stock's factory values ([RG init](#rg-init-and-the-lan-interface)) |
 | `Init_rg_api`: storm control (last shared meter at 1000 pps, packet mode, unknown unicast, unknown multicast and broadcast on ports 0–2) | `switch.storm_control` |
 | `Init_RG_ELan`: RG LAN interface | `odi init`, one interface per management address ([RG init](#rg-init-and-the-lan-interface)) |
@@ -443,15 +461,70 @@ What bypassing loses, and how it's covered:
 | `pondetect`'s CDR reset | `odi` daemon |
 | Fiber Reset (replug 5–6 times → factory defaults) | gone, deliberately |
 
+### What `omci.olt_mode` changes
+
+Only the software versions and the OMCC version the ONU reports. Stock
+never gives the mode to the OMCI stack; `odi` does what stock does with it.
+Addresses are in the stock 2IY3 `V1.1.4-250620` files: `libmib.so`'s
+as loaded at 0, `boa`'s at its link address, `omci_app`'s and `bin/mib`'s
+as file offsets.
+
+- **Nothing in the OMCI stack reads it** (verified). `runomci.sh` gives
+  `omci_app` no mode argument (its command line is
+  [above](#how-the-stock-firmware-boots)). No file of `omci_app`,
+  `libomci_{gos,fal,mib,api}.so`, `libpr.so`, `lib/omci/`, `lib/features/`
+  or `lib/modules/` holds the string `OMCI_OLT_MODE` (none links
+  `libmib`). A scan of every stock ELF for its MIB id as `mib_get`'s or
+  `mib_set`'s first argument (`li a0, 286`; id 286 from the key table in
+  `bin/mib`, 0xcae8) finds it in `libmib.so` and `boa`, and otherwise only
+  in files that don't link `libmib` (`librtk.so`, `radvd`,
+  `europa_drv.ko`). `omci_app` takes its settings through
+  `flash get %s` (0x1bf0f); the version keys it names are `OMCC_VER`,
+  `OMCI_SW_VER1` and `OMCI_SW_VER2` (0x1d07c, 0x1d0b4, 0x1d0c4).
+- **`checkOMCImib(mode)`** (`libmib` 0x3ce70) is the one reader that
+  acts on it. It writes MIB ids 287..290, `OMCI_SW_VER1`, `OMCI_SW_VER2`,
+  `OMCC_VER` and `OMCI_TM_OPT`, from `OMCI_SW_VER_DEF` (0x5aa60:
+  `V1.7.1`, `V1R007C00S001`, `V1.7.1`, `V1.7.1`), `OMCC_VER_DEF`
+  (0x47260: 0x80, 0x86, 0xa0, 0x80) and `OMCI_TM_OPT_DEF` (0x47264: 2 in
+  all four), indexed by the mode; mode 0 takes the two versions from
+  `nv getenv sw_version0/1` (0x47100, 0x47154) instead (verified, the
+  tables through the GOT entries the function loads).
+- **At boot only the versions are rewritten** (verified). `checkomci`
+  calls `checkOMCI_startup` (0x3d214), which calls `checkOMCImib(-1)`:
+  the stored mode, and a return right after the two version writes
+  (0x3d090 for mode 0, 0x3d15c for 1–3). `OMCC_VER` and `OMCI_TM_OPT`
+  are written only when `boa`'s GPON form changes the mode
+  (`formgponConf` calls `checkOMCImib(new)` at 0x41c4ec and stores the
+  mode with `mib_set(286)` at 0x41c504 when it changed). Their defaults
+  are the table's mode-0 values, `128` and `2` (`bin/mib` key table).
+- **The rest only shows it**: `boa`'s `fmOmciInfo_checkWrite` (0x419fd8;
+  the page makes the version fields read-only in mode 0) and `showOMCI_OLT_mode`
+  (0x41a1b4); `configd`, `xmlconfig`, `mib` and `led` carry it in their
+  copies of the key table.
+
+`odi` answers `flash get OMCI_SW_VER1/2` and `OMCC_VER` from the same
+tables (`fw/odi/src/omci.c` `omci_versions`), with `OMCI_TM_OPT` from
+`omci.tm_option` (2, what every mode writes), and builds `omci_app`'s
+arguments the same way in every mode. So no stock behaviour is lost. One
+difference, from the boot path above: stock keeps a stored `OMCC_VER` in
+every mode, `odi` derives it from the mode unless `omci.omcc_version` is
+set, and `odi import` takes `OMCC_VER` only in modes 1–3. A stock stick in
+mode 0 with a hand-set `OMCC_VER` (`flash set`; the web UI field is
+read-only there) imports as 0x80. What an OLT does differently with each
+version (inferred: vendor-specific checks) is not in the dumps.
+
 ## New boot sequence
 
 `inittab` runs `/etc/init.d/rcS`, a short shell script that does the base
 system and then runs `odi init` once; nothing of the stock `rc*` survives.
 In order:
 
-1. **Base system** (rcS). Mount `proc`, `sysfs`, `ramfs` on `/var`, `tmpfs`
-   on `/dev`, `mdev -s`, create the `/var` directories, `lo` up, `nas0` up.
-   Sysctls for a bridge: `ip_forward=0`, IPv6 disabled on all interfaces.
+1. **Base system** (rcS). Export `PATH=/bin:/sbin:/usr/bin:/usr/sbin:/etc/scripts`,
+   mount `proc`, `sysfs`, `ramfs` on `/var`, `tmpfs` on `/dev`, `mdev` as
+   the hotplug helper, `mdev -s` (which makes the kernel's two BSD PTYs),
+   `devpts` only if the kernel has it (it doesn't), create
+   `/var/{tmp,log,run,lock,mnt}`, `lo` up. No sysctls and no `nas0`: the
+   kernel's defaults stand, and `odi` makes no WAN interface.
    No `syslogd` or `klogd`: `odi daemon` reads `/dev/log` and `/proc/kmsg`
    itself ([Logging and time](#logging-and-time)). From here on `odi init`
    writes each line to the kernel log too, so the daemon finds the boot.
@@ -515,8 +588,10 @@ In order:
 8. **RG and OMCI driver.** In `Init_rg_api`'s order:
    `/proc/rg/layer2LookupMissFlood2CPU=1`, `rtk_rg_initParam_set`,
    `port_range_used_by_ps=10000 12000`, `proc_to_pipe=1`, storm control,
-   the control-packet ACLs; then `insmod omcidrv.ko`; `insmod pf_rg.ko`
-   ([RG init](#rg-init-and-the-lan-interface)).
+   the control-packet ACLs; then `insmod omcidrv.ko`, the patched `pf_rg.ko`
+   bind-mounted over the stock one (not in safe mode), `insmod pf_rg.ko`
+   ([RG init](#rg-init-and-the-lan-interface), [Patched stock
+   binaries](#patched-stock-binaries)).
 9. **Management.** `br0` with `eth0.2`, MAC from `identity.mac` (`auto`: the
    stock XML's `ELAN_MAC_ADDR`, else the kernel's), set on `eth0.2` too
    before it joins `br0` (down and up around the change), forward delay 0.
@@ -531,20 +606,24 @@ In order:
    The stock dumps don't show how stock avoids this (its `startup` sets
    the MAC on `br0` only, before `addif`; the kernel is not in them).
    Then `0 eth0.2` into `/proc/rtl8686gmac/dev_port_mapping`; an RG LAN
-   interface for each management address and the gateway service ports
-   ([RG init](#rg-init-and-the-lan-interface)); `management.address`
+   interface for each management address, the gateway service ports and
+   the management trap ([RG init](#rg-init-and-the-lan-interface)); `management.address`
    on `br0`, or on `br0.<vid>` if `management.vlan` is set, and each of
    `management.extra_addresses` on the untagged alias `br0:<n>`; `0` into
    `/proc/power_flag`.
-10. **Switch.** Frame size: a direct call.
+10. **Switch.** The frame size, RG's learning limit on the LAN port
+   (`switch.learning_limit`), and the host port's forced speed, duplex and
+   pause only when a `host.*` key forces them (stock never forces it).
 11. **OMCI.** Write `/var/config/omci_custom_opt.conf` from
    `omci.feature_options` and `/var/config/omci_mib.cfg` as the image's file
    plus the `omci.mib_cfg` lines, only if they differ (the stock copy
    rewrites JFFS2 on every boot), and keep a copy whose `DEBUG_MODE` is
    non-zero, as `runomci.sh` does (`config apply` of an omci key rewrites
-   them the same way, for the next boot); then
-   start `omci_app` with arguments rendered from the config (`-t bridge`
-   always; `-m disable` unless TR-069 over OMCI is wanted). Then stock
+   them the same way, for the next boot); bind-mount the patched OMCI
+   libraries (`mib_ExtVlanTagOperCfgData.so` in pvid mode only,
+   `mib_Dot1RateLimiter.so` and `libomci_mib.so` always); then start
+   `omci_app` with arguments rendered from the config (`-t bridge` and
+   `-m disable` always). Safe mode skips the mounts and `omci_app`. Then stock
    `startup`'s fixed writes, in its order: the PON LED spec (decision 29),
    the two laser pins (decision 17), and unknown IPv4 multicast flooding
    on ports 2 and 0 (decision 28). IPv6 multicast lookup-miss is left as
@@ -562,10 +641,11 @@ In order:
     stick](#trial-guard-and-watchdog)).
 14. **Daemons** (`inittab`). `odi daemon` and `odi sshd` are respawned by
     init: the log ring and remote syslog, NTP, the PON link watch with the
-    CDR reset, the management trap and storm-control re-assertion after OMCI
-    provisioning (the Calix case, [calix-axos.md](calix-axos.md)), the
-    `apply --confirm` deadline,
-    restarting `omci_app` if it dies; dropbear in the foreground, key-only.
+    CDR reset, br0's port and the management trap put back after OMCI
+    removes them, storm control and the learning limit re-asserted when
+    `switch.enforce_*` asks, the `apply --confirm` deadline, restarting
+    `omci_app` if it dies ([odi daemon](#odi-daemon)); dropbear in the
+    foreground, key-only.
 15. **Console.** `inittab` respawns a root shell on `ttyS0` with no password
     (decided: physical access to the serial pins is already full control).
 
@@ -747,8 +827,6 @@ Calix TrafficDescriptor into a 0-kbps meter, see [calix-axos.md](calix-axos.md#d
 It matches only frames to br0's MAC, which nothing on the PON side is
 waiting for:
 
-`odi init` adds one ACL right after the gateway service ports:
-
 - `rtk_rg_aclFilterAndQos_add`, filter: ingress port mask 0x1 (the LAN
   port) and the destination MAC = br0's MAC (mask ff:ff:ff:ff:ff:ff).
 - Weight 500, above the control-packet rules' 400.
@@ -772,9 +850,12 @@ every normal build, the action is 4.
 
 ARP stays out of the trap. The router's ARP request for the stick is a
 broadcast, and RG hands it to the stack once the broadcast meter lets it
-through. With the rate-limiter patch Calix's meter is 16 kbps, so no static
-ARP entry is needed; only in safe mode (no patches, a 0-kbps meter) does
-the router need one ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+through. With the rate-limiter and `libomci_mib` patches Calix's meter is
+16 kbps, so the router needs no static ARP entry for the stick. Safe mode
+starts no `omci_app`, so the OLT sets no meter there either. One would only
+matter on a boot where `odi init` reports that one of those two patches
+failed to mount, leaving the stock 0-kbps meter
+([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
 
 A call that fails is reported on the console with the SDK's code, the rest
 of `odi init` still runs, and it exits non-zero; if management is then
@@ -947,10 +1028,11 @@ rule's filter tags (S and C, `{pri, vid, tpid}` each), it takes the rule for
 "no change" and sets both tag actions to TRANSPARENT. The downstream filter
 is the add action's tag, `{vlan.priority, vlan.vid}`; the rewrite leaves the
 upstream filter C tag as the base rule had it, `{p-bit index, vlan.vid}`.
-Whenever the index equals `vlan.priority` (0 and 0 on a trial), the two are
-equal and the classify entry keeps the tag (RG's TRANSPARENT; a CF action
-overrides the VLAN's untag set), so the router sees VID 66. Verified on a
-stick (`/proc/omci/l2`: `Ctag action: Transparent`) and under Unicorn.
+Whenever the index equals `vlan.priority` (0 and 0 on the Calix line), the
+two are equal and the stock classify entry keeps the tag (RG's TRANSPARENT;
+a CF action overrides the VLAN's untag set), so the router sees VID 66
+(stock library on a stick: `/proc/omci/l2` `Ctag action: Transparent`;
+also under Unicorn).
 
 The `libomci-mib` patch stores 8 (ignore the p-bit) into that filter C pri.
 The upstream filter is untagged (filter mode 4), so `pf_rg` reads no filter
@@ -960,8 +1042,10 @@ and the entry untags. The downstream rule still filters TCI
 `{vlan.priority, vlan.vid}` (TagPri = `vlan.priority`): pri 8 changes the
 upstream filter only. A downstream frame with another p-bit misses that
 rule, is permitted as unmatched, and leaves by the VLAN table, where the
-`pf-rg-untag` untag set strips it (inferred; no stick has sent one). Only
-pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and Tagging); in
+`pf-rg-untag` untag set strips it (inferred; no stick has sent one). With
+the patch the stick's downstream rule deletes both tags (`Ctag action:
+Delete`), and PPPoE runs over an untagged router (Calix line, `vlan.vid`
+66, 2026-12-19). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and Tagging); in
 `auto` the rule is left as it was.
 
 **What the OLT expects.** In O5 `odi daemon` reads `/proc/omci/l2` (pf_rg
@@ -1009,9 +1093,8 @@ while the bridge has no UNI (port mask 0). When the UNI joins,
 `mib_MacBriPortCfgData.so` calls `libomci_mib.so`'s
 `omci_update_dot1_rate_limiter_port_mask` (0x28b64), which rewrites every ME
 298 row of the bridge with the new mask, and the rates from CIR and CBS
-alone. On a Calix line the meters came out 0 kbps with only
-`rate-limiter-pir` mounted (trial: `rg-meter 0..2 rate=0`). Both patches
-pass max(CIR,PIR) and max(CBS,PBS). When neither CBS nor PBS is set (Calix),
+alone, so with only `rate-limiter-pir` a Calix line's meters are 0 kbps
+again once the UNI joins. Both patches pass max(CIR,PIR) and max(CBS,PBS). When neither CBS nor PBS is set (Calix),
 the burst is 0x3fff instead of 0: `pf_rg` gives the burst to
 `rtk_rate_shareMeterBucket_set`, and 0x3fff is the bucket RG gives every
 share meter at init (SDK `_rtk_rg_initParam_set`, "make sharemeter burst
@@ -1035,21 +1118,27 @@ The interface the image follows (`fw/image` builds it):
 ::respawn:/bin/odi daemon
 ::respawn:/bin/odi sshd
 ttyS0::respawn:-/bin/sh
+::restart:/bin/init
 ::shutdown:/bin/odi clock save
+::shutdown:/bin/sync
+::shutdown:/bin/umount -a -r
 
 # /etc/init.d/rcS: base system (step 1), then
-/bin/odi init
+/bin/odi init > /var/log/odi-init.log 2>&1
+cat /var/log/odi-init.log
 ```
 
 | Path in the image | What |
 |---|---|
 | `/bin/odi` | the binary |
-| `/bin/flash`, `/etc/scripts/flash` | links to `odi` (`omci_app` and its plugin `popen("flash ...")`; init's `PATH` is `/sbin:/usr/sbin:/bin:/usr/bin`, and `odi init` sets `/bin:/sbin:/usr/bin:/usr/sbin:/etc/scripts` when it has none) |
+| `/bin/flash`, `/etc/scripts/flash` | links to `odi` (`omci_app` and its plugin `popen("flash ...")`; rcS exports `PATH=/bin:/sbin:/usr/bin:/usr/sbin:/etc/scripts`, `odi init` sets the same when it has none, and the daemons init respawns have `/bin` in theirs) |
 | `/bin/nv` | link to `odi` (refuses bank variables, passes the rest on) |
 | `/bin/nv.real` | the stock `nv` |
 | `/bin/dropbear`, `/bin/dropbearkey` | what `odi sshd` and `odi init` run |
 | `/lib/modules/omcidrv.ko`, `pf_rg.ko` | loaded by `odi init` |
-| `/etc/omci_mib.cfg`, `/etc/omci_custom_opt.conf` | copied to `/var/config` by `odi init` |
+| `/lib/odi/` | the four patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](#patched-stock-binaries)) |
+| `/etc/omci_mib.cfg`, `/etc/omci_custom_opt.conf` | stock's; `odi init` writes `/var/config/omci_mib.cfg` as the first plus `omci.mib_cfg`, and `omci_custom_opt.conf` from `omci.feature_options` (stock's two lines by default) |
+| `/etc/scripts/fwu_starter.sh` | refuses an OLT software download ([OMCI hazards](#omci-hazards)) |
 | `/etc/version` | the stock release odi is built on; its first word is the "stock base" in sysDescr, `odiStockBase` and the `stock_base` metrics label |
 | `/etc/odi/authorized_keys` | baked-in keys |
 | `/.ssh/authorized_keys` | link to `/var/run/odi/authorized_keys` (root's home is `/`) |
@@ -1104,7 +1193,7 @@ One process, one thread, a `poll()` loop with a 1-second pass:
 | 5 s | the ONU stuck in O2..O4 with `omci_app` running → [PON stall recovery](#pon-stall-recovery) |
 | 10 s | the [management trap](#rg-init-and-the-lan-interface) missing from RG's ACL table → added again; after 3 checks in a row without it, no longer checked |
 | O5 +15, +45, +120 s, then 600 s | the OLT's upstream VLAN rules for the LAN port read and kept for `show status` and `probe`; a change is logged ([The LAN port's VLAN](#the-lan-ports-vlan)) |
-| 10 s | storm control differs from the config → re-asserted (`switch.enforce_storm_control`). It compares each port/type enable, the meter index of each enabled one, and each meter's rate (in kbps to the 8 kbps the switch holds) and mode. Calix's `Dot1RateLimiter` can change any of these: an RG share meter at 0 kbps on the LAN port |
+| 10 s | storm control differs from the config → re-asserted (`switch.enforce_storm_control`). It compares each port/type enable, the meter index of each enabled one, and each meter's rate (in kbps to the 8 kbps the switch holds) and mode. The OLT's `Dot1RateLimiter` can change any of these (a Calix line binds the LAN port to its own 16 kbps meters); off by default |
 | 10 s | RG's learning limit on the LAN port differs from `switch.learning_limit` → re-asserted (`switch.enforce_mac_table`; `pf_rg.ko` sends the OLT's MAC learning depth to RG) |
 | 60 s | the fake-hwclock: the clock saved if a day has passed ([No RTC](#no-rtc-what-the-clock-says)) |
 | 1 s | the status snapshot (ONU state, alarms, PON link; optics every 5 s), [events](#snmp-and-events) to the log and SNMP traps, the [host link drop](#host-link-drop); outside the lock, so events keep coming while a command runs |
@@ -1146,12 +1235,11 @@ The applied config is re-read only when `applied.toml` changes; its reboot
 keys come from `booted.toml`, so restarts of `omci_app` use what the boot
 started with. All state is
 static; nothing is allocated after start. Resident size: the MIPS binary is
-296 KB (text 285 KB, data 8 KB, `.bss` 465 KB of which the daemon touches
-only the config, log, DNS, SNMP and file buffers; the 64 KB firmware
-buffers and the 32 KB U-Boot environment copies stay untouched). Logging,
-NTP and DNS added 46 KB to the binary. A host build of the same code
-(`-Os`, glibc), run as `odi daemon --foreground`, has 196 KB anonymous
-memory, 24 KB more than before logging, NTP and DNS, next to its text; the log ring adds its
+410 KB; of its `.bss` the daemon touches only the config, log, DNS, SNMP
+and file buffers (the 64 KB firmware buffers and the 32 KB U-Boot
+environment copies stay untouched). A host build (`-Os`, glibc), run as
+`odi daemon --foreground`, had 196 KB anonymous memory when logging, NTP
+and DNS went in, next to its text; the log ring adds its
 `log.ring_kb` (16 KB) of RAM-file pages, counted once for the daemon and any
 `odi log`. Expect about 130 KB of private memory on the stick plus the ring
 and the text pages in use, which are shared with the page cache. `VmRSS` on
@@ -1410,6 +1498,7 @@ calls above. v1 = exposed in the first release.
 | `management.address` | `LAN_IP_ADDR`, `LAN_SUBNET` | `br0`; the RG LAN interface | live + confirm | yes |
 | `management.vlan` | `LAN_VLAN_ID1` | `br0.<vid>`; the RG LAN interface's VLAN | live + confirm | yes |
 | `management.extra_addresses` | `LAN_IP_ADDR2`, `LAN_SUBNET2` (`LAN_ENABLE_IP2`) | untagged aliases `br0:0`..`br0:3`; an RG LAN interface each | live + confirm | yes |
+| `management.gateway` | — | `br0`'s default route; the DNS fallback | live | yes |
 | `management.dns` | — | odi's DNS client, `/etc/resolv.conf` | live | yes |
 | `log.ring_kb`, `targets`, `format`, `level`, `hostname` | (`syslogd -C64`) | `odi daemon` | live | yes |
 | `ntp.servers`, `interval`, `step_ms` | `NTP_*` (stock never ran it on this image) | `odi daemon` | live | yes |
@@ -1432,6 +1521,7 @@ calls above. v1 = exposed in the first release.
 | — (dropped) | `LBD_*` | not offered: a loop can only form on the host side of the one host link, where the host's STP handles it | — | no |
 | `system.watchdog` | (`rc34`) | `/proc/watchdog/watchdog_flag` | reboot | yes |
 | `system.trial_timeout`, `trial_omci` | — | the trial guard | reboot | yes |
+| `system.safe_mode.boots` | — | [safe mode](#safe-mode) | reboot | yes |
 | `ssh.port` | — | dropbear | reboot + confirm | yes |
 | `ssh.authorized_keys` | — | dropbear | live + confirm | yes |
 | `PON_MODE`, `PON_DETECT_ENABLE`, `FIBER_MODE` | | always GPON, detection off | — | fixed |
@@ -1579,8 +1669,8 @@ sign-extends larger sub-identifiers, so `snmpwalk`, `snmptrapd` and tools
 built on net-snmp could not resolve ODI-MIB names. One constant, `ODI_PEN`
 in `fw/odi/src/snmp_mib.h`, and the MIB.
 
-Cost: 29 KB of MIPS code (the stripped binary grows from 220,000 to
-249,560 bytes: text +27 KB, `.data` +0.9 KB) and 7 KB of `.bss`: 1.5 KB of
+Cost: 29 KB of MIPS code (text +27 KB, `.data` +0.9 KB when it went in)
+and 7 KB of `.bss`: 1.5 KB of
 datagram buffers, 2.8 KB of parsed request, 3 KB of state. A host build
 answering walks has 20 KB more anonymous memory than one without the agent.
 
@@ -1809,7 +1899,7 @@ version = "<fw/VERSION>+g<12 hex digits>"  # e.g. 0.1.0+g411080a1b2c3
 commit = "<40 hex digits>"
 build_time = <SOURCE_DATE_EPOCH: the commit's time>
 payload_sha256 = "<sha256 of the tree>"
-image_size = 1417216                  # sidecar only, from here on
+image_size = <bytes of rootfs.bin>    # sidecar only, from here on
 image_sha256 = "<sha256 of rootfs.bin>"
 partition_size = 2572288
 padded_md5 = "<md5 of the image padded with 0xff to the partition>"
@@ -2453,9 +2543,11 @@ the trap receiver, within a second or two of pulling it: `odiGponDown`
 (`odiGponState` not `o5Operation`), `odiAlarmRaised` with `odiEventAlarm =
 los(1)` (perhaps `lof` too) and `odiRxPowerLow`; after putting it back and
 ranging: `odiAlarmCleared`, `odiRxPowerNormal`, `odiGponUp`. On the stick,
-`cat /proc/kmsg` in the background (see
-[diagnostics](diagnostics.md)) shows the same events as lines like
-`GPON down: the ONU is in O1, not O5 [gponDown@1187710599 state="1" since="0"]`.
+`timeout 120 odi log -f` shows the same events as lines like
+`GPON down: the ONU is in O1, not O5` with `[gponDown@1187710599 state="1"
+since="0"]` (they go to the log ring, not the kernel log; don't read
+`/proc/kmsg` on this firmware: `odi daemon` reads it, and a second reader
+takes lines from it).
 Report what arrived and how many seconds after the pull.
 
 **5. The host link drop.** Only with someone at the router, and the user's
@@ -2606,7 +2698,7 @@ Settled by the owner:
 Settled by the coordinator (technical):
 
 12. **`host.sds_mode` defaults to `auto`** (owner: it has worked on every
-    host they tried; replaces the earlier fixed `sgmii-mac` default). Any
+    host they tried). Any
     change needs `--confirm <time>`. `odi import` turns any stock
     `LAN_SDS_MODE` 0..7 into `auto`: stock `boa` searches whatever it holds
     (the 2IY3 holds 0). `auto` is `boa`'s search exactly (owner): the same
