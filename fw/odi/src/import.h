@@ -32,8 +32,6 @@ enum {
 	X_MAC,
 	X_MAC_KEY,
 	X_OLT_MODE,
-	X_SW_VER1,
-	X_SW_VER2,
 	X_OMCC_VER,
 	X_TM_OPT,
 	X_BDP,

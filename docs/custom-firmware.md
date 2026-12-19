@@ -418,7 +418,7 @@ ZTE OLT, Customized). This is all the mode changes, in stock and in `odi`
 | `generic` (0) | U-Boot `sw_version0`, `sw_version1`; a `0` or unset one is stock 2IY3's `V1.1.4-250620` (what `chk_swver.sh` fills in), never `0` and never odi's version (decision 30) | 0x80 |
 | `huawei` (1) | `V1R007C00S001` both | 0x86 |
 | `zte` (2) | `V1.7.1` both | 0xa0 |
-| `custom` (3) | `V1.7.1` both (editable in stock) | 0x80 |
+| `custom` (3) | `V1.7.1` both (stock's web UI edits them, but every boot rewrites them) | 0x80 |
 
 A non-empty `omci.sw_version` item or a non-zero `omci.omcc_version` overrides
 the table in any mode.
@@ -435,7 +435,7 @@ stock bank still boots with its own settings.
 | `GPON_PLOAM_PASSWD` | `identity.ploam_password` | hex in both of boa's formats (ASCII is stored `%02x` × 10); imported as the 10 bytes `omci_app` makes of it, in 20 hex digits (a shorter value zero-padded). A value `omci_app` would misread (not hex, more than 23 characters) is reported and not imported |
 | `LOID`, `LOID_PASSWD`, `LOID_OLD`, `LOID_PASSWD_OLD` | `identity.loid`, `loid_password` | `runomci.sh`: the `_OLD` pair wins when it differs |
 | `ELAN_MAC_ADDR`, `MAC_KEY` | `identity.mac`, `mac_key` | only as a pair (a MAC without its key stays `auto`) |
-| `OMCI_OLT_MODE` | `omci.olt_mode` | 0–3; `OMCI_SW_VER1/2` and `OMCC_VER` only for modes 1–3 (generic takes them from U-Boot) |
+| `OMCI_OLT_MODE` | `omci.olt_mode` | 0–3; `OMCC_VER` in every mode, as stock's boot keeps it; `OMCI_SW_VER1/2` in none, as stock's boot rewrites them from the mode (`omci.sw_version` stays `""`, from `olt_mode`) |
 | `OMCI_VENDOR_PRODUCT_CODE`, `OMCI_TM_OPT`, `OMCI_CUSTOM_*`, `OMCI_VEIP_SLOT_ID` | `identity.vendor_product_code`, `omci.*` | as is |
 | `OMCI_LOGFILE`, `OMCI_LOGFILE_MASK`, `OMCI_DBGLVL` | `omci.log`, `log_mask`, `debug` | `runomci.sh`'s names |
 | `VLAN_CFG_TYPE` 1 with `VLAN_MANU_MODE` 1 | `vlan.mode` `pvid` + `vid`, `priority` | other manual modes are reported and stay `auto` |
@@ -504,13 +504,16 @@ as file offsets.
 `odi` answers `flash get OMCI_SW_VER1/2` and `OMCC_VER` from the same
 tables (`fw/odi/src/omci.c` `omci_versions`), with `OMCI_TM_OPT` from
 `omci.tm_option` (2, what every mode writes), and builds `omci_app`'s
-arguments the same way in every mode. So no stock behaviour is lost. One
-difference, from the boot path above: stock keeps a stored `OMCC_VER` in
-every mode, `odi` derives it from the mode unless `omci.omcc_version` is
-set, and `odi import` takes `OMCC_VER` only in modes 1–3. A stock stick in
-mode 0 with a hand-set `OMCC_VER` (`flash set`; the web UI field is
-read-only there) imports as 0x80. What an OLT does differently with each
-version (inferred: vendor-specific checks) is not in the dumps.
+arguments the same way in every mode. So no stock behaviour is lost. Stock
+keeps a stored `OMCC_VER` in every mode (the boot path above), so `odi
+import` takes it in every mode into `omci.omcc_version`: a hand-set value
+(`flash set`; the web UI field is read-only in mode 0) carries over. The
+versions are the other way round: stock's boot rewrites `OMCI_SW_VER1/2`
+in every mode (U-Boot's in mode 0, the mode's table in 1–3), so a stored
+value never reaches the wire, and `odi import` takes neither:
+`omci.sw_version` stays `""` and `odi` reports what stock would. What an
+OLT does differently with each version (inferred: vendor-specific
+checks) is not in the dumps.
 
 ## New boot sequence
 
@@ -563,9 +566,12 @@ In order:
    passwd file is the image's own (`root` with no password, for the console).
 6. **Host SerDes.** Write `host.sds_mode` to `/proc/lan_sds/lan_sds_cfg`:
    for `auto` that is 0, what stock `runlansds.sh` writes on the 2IY3 (its
-   `LAN_SDS_MODE`), before `boa`'s search takes over (`odi daemon`). Then
-   write 1 to `/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does next;
-   don't start `sfpapp`. The kernel then redirects host commands to user
+   `LAN_SDS_MODE`), before `boa`'s search takes over (`odi daemon`). A
+   fixed `1000base-x` (1) is followed by register `0x021808 = 0x70e0`, as
+   `boa`'s "change to fiber mode" makes it and as the search does with 1
+   (one function, `sds_mode_set`). Then write 1 to
+   `/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does next; don't start
+   `sfpapp`. The kernel then redirects host commands to user
    app 5, which is `sfpapp` (libpr `ptk_redirect_userApp_reg(sock, 5,
    1600)` on a NETLINK protocol 2 socket), and with no one registered says
    `send to user app (5) fail (-1)` every 1.2 s. The command is the

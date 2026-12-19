@@ -353,24 +353,16 @@ static int sds_linked(const struct hw *h, struct dstate *d, FILE *o, char *why, 
 }
 
 /* boa's step: the next of 1, 3, 4, 7, with the register write that
- * comes with 1; 4 and 7 are forced modes, which boa keeps checking
+ * comes with 1 (sds_mode_set); 4 and 7 are forced modes, which boa keeps checking
  * while linked. */
 static void sds_step(const struct hw *h, struct dstate *d, FILE *o, const char *why)
 {
-	uint8_t b[RT_BUF_MAX];
-	char num[4], e[48];
-	int m = sds_auto_cycle[d->sds_idx], rc;
+	char e[200];
+	int m = sds_auto_cycle[d->sds_idx];
 
 	sds_say(o, "no host link in LAN_SDS_MODE %d (%s): LAN_SDS_MODE %d", d->sds_mode, why, m);
-	snprintf(num, sizeof(num), "%d", m);
-	if ((rc = h->write_proc(h->ctx, "/proc/lan_sds/lan_sds_cfg", num)))
-		sds_say(o, "/proc/lan_sds/lan_sds_cfg %s: %s", num, strerror(-rc));
-	if (m == 1) {
-		rt_enc_reg_set(b, RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL);
-		if ((rc = rt_do_set(&h->rt, RT_REG_SET, b)))
-			sds_say(o, "register 0x%08x = 0x%x: %s", RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL,
-				rt_strerr(rc, e, sizeof(e)));
-	}
+	if (sds_mode_set(h, m, e, sizeof(e)))
+		sds_say(o, "%s", e);
 	d->sds_mode = m;
 	d->sds_force = m == 4 || m == 7;
 	d->sds_idx = (d->sds_idx + 1) % SDS_AUTO_N;

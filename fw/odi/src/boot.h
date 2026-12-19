@@ -1,8 +1,9 @@
 /* `odi init` and `odi daemon`: what the image's init runs.
  *
  * The image's /etc/init.d/rcS does the base system first (mount proc,
- * sysfs, ramfs on /var, tmpfs on /dev, mdev -s, the /var directories,
- * lo and nas0 up): one busybox command each, nothing config-dependent.
+ * sysfs, ramfs on /var, tmpfs on /dev, mdev -s, devpts if the kernel
+ * has it, the /var directories, lo up): one busybox command each,
+ * nothing config-dependent.
  * Then it runs `odi init` once, and inittab respawns `odi daemon` and
  * `odi sshd`. See docs/custom-firmware.md, "odi init and odi daemon". */
 #ifndef ODI_BOOT_H
@@ -63,6 +64,20 @@ int mgmt_trap_present(const struct hw *h);
  * pfx; returns the number of steps that failed. */
 int rg_lan_set(const struct hw *h, const struct cfg *c, const unsigned char *macp, const char *pfx,
 	       FILE *o);
+
+/* Put the host SerDes in LAN_SDS_MODE mode as stock boa does: it
+ * writes the mode to /proc/lan_sds/lan_sds_cfg, and with 1 ("change to
+ * fiber mode") then switch register 0x021808 = 0x70e0 (2IY3 boa
+ * 40c240..40c280: system("echo 1 > /proc/lan_sds/lan_sds_cfg"), then
+ * system("diag register set 0x021808 0x000070e0"); boa has no other
+ * 0x021808 write and no register write with 3, 4 or 7). odi init (the
+ * boot's mode, fixed or auto's 0) and odi daemon's auto search both
+ * set the mode through here, so a fixed 1000base-x gets the same
+ * writes as the search's 1. Both writes are made even when the first
+ * fails, as boa's two system() calls are. Returns the number of writes
+ * that failed and says what failed into err (empty if none). */
+#define SDS_MODE_FIBER 1
+int sds_mode_set(const struct hw *h, int mode, char *err, size_t cap);
 
 /* exec dropbear with the configured port and host key; returns only on
  * failure. */

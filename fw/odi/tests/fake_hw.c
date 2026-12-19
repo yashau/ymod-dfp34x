@@ -825,6 +825,8 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 	if (k == RT_REG_SET) {
 		logf_("reg set 0x%08x 0x%08x", rt_be32((const uint8_t *)buf),
 		      rt_be32((const uint8_t *)buf + 4));
+		if (getenv("FAKE_REGSET_FAIL"))
+			return 3; /* an RT_ERR code */
 		fiber_reg |= rt_be32((const uint8_t *)buf) == RT_SDS_FIBER_REG &&
 			     rt_be32((const uint8_t *)buf + 4) == RT_SDS_FIBER_VAL;
 	}
