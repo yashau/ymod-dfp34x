@@ -10,8 +10,10 @@ ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 T=$(mktemp -d "${TMPDIR:-.}/odi-debug.XXXXXX") || exit 1
 R=$T/root
 D=$T/cfg/odi-debug
+# edit the guard state as its writers do: under its lock (src/guard.c)
+gedit() { flock "$T/run/trial-guard.lock" sed -i "$1" "$T/run/trial-guard"; }
 cleanup() {
-	[ -f "$T/run/trial-guard" ] && sed -i 's/^state=armed$/state=committed/' "$T/run/trial-guard"
+	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
 	sleep 0.3
 	rm -rf "$T"
 }
@@ -39,7 +41,7 @@ size() { wc -c <"$1" | tr -d ' '; }
 total() { cat "$D"/* 2>/dev/null | wc -c | tr -d ' '; }
 # a fresh boot: RAM gone, empty fake log
 boot() {
-	[ -f "$T/run/trial-guard" ] && sed -i 's/^state=armed$/state=committed/' "$T/run/trial-guard"
+	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
 	rm -rf "${T:?}/run"
 	: >"$T/log"
 	mkdir -p "$T/run"

@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -92,6 +93,22 @@ int guard_save(const struct gstate *g)
 			 g->unicast, g->why);
 
 	return atomic_write(odi_path(P_GUARD), t, (size_t)n) < 0 ? -1 : 0;
+}
+
+/* The state is written whole, from what its writer loaded: odi init's
+ * guard_configure, `--commit`'s guard_stop and the guard's own checks
+ * each load, change and save it under this lock, or one of them saves
+ * over a change another made in between (the guard saving its first
+ * unicast over the timeout odi init has just set). The fd, or -1. */
+static int glock(void)
+{
+	int fd = open(odi_path(P_GUARDLOCK), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+
+	if (fd >= 0 && flock(fd, LOCK_EX) < 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
 }
 
 /* A LISTEN socket on port in /proc/net/tcp or tcp6. */
@@ -249,71 +266,86 @@ int guard_decide(const struct gstate *g, const struct ghealth *x, int init_gone,
 	return GA_WAIT;
 }
 
-static void guard_loop(const struct hw *h)
+enum { TICK_WAIT, TICK_STOP, TICK_REBOOT };
+
+/* One check, under glock(), by the guard odi init initpid armed:
+ * TICK_REBOOT once the state says so. */
+static int guard_tick(const struct hw *h, int initpid, struct gframes *fr, int *good)
 {
 	struct hw_ro ro = hw_readonly(h);
+	struct gstate g;
+	struct ghealth x;
+	char err[128], why[320];
+	int bank, a;
+
+	/* not armed, or armed by another odi init: not this guard's */
+	if (guard_load(&g) || g.st != G_ARMED || g.initpid != initpid)
+		return TICK_STOP;
+	/* committed meanwhile (sw_commit is the running bank now) */
+	if (guard_trial(&ro, &bank, err, sizeof(err)) == 0) {
+		g.st = G_COMMITTED;
+		guard_save(&g);
+		return TICK_STOP;
+	}
+	/* once seen, kept in the state for `odi system firmware status` */
+	guard_frames(h, fr);
+	if (fr->seen && !g.unicast) {
+		g.unicast = 1;
+		guard_save(&g);
+	}
+	guard_health(&ro, &g, fr, &x);
+	a = guard_decide(&g, &x, getppid() != g.initpid, mono_now(), why, sizeof(why));
+	if (a == GA_OK) {
+		if (++*good < 2)
+			return TICK_WAIT;
+		g.st = G_HEALTHY;
+		guard_save(&g);
+		kmsg_line(5,
+			  "odi: trial guard: bank %d is healthy; make it permanent with "
+			  "`odi system firmware install --commit`",
+			  g.bank);
+		return TICK_STOP;
+	}
+	*good = 0;
+	if (a != GA_REBOOT)
+		return TICK_WAIT;
+	g.st = G_REBOOT;
+	snprintf(g.why, sizeof(g.why), "%s", why);
+	guard_save(&g);
+	kmsg_line(2, "odi: trial guard: %s; rebooting to the committed bank (trial bank %d)", why,
+		  g.bank);
+#ifdef ODI_DEBUG
+	{
+		char r[352];
+
+		snprintf(r, sizeof(r), "trial guard: %s", why);
+		dbg_reboot(r);
+	}
+#endif
+	return TICK_REBOOT;
+}
+
+static void guard_loop(const struct hw *h, int initpid)
+{
 	const char *e = getenv("ODI_GUARD_TICK_MS");
 	long ms = e ? (long)str_num(e, 1, 3600000) : 5000;
 	struct timespec ts;
-	struct gstate g;
-	struct ghealth x;
 	struct gframes fr;
-	char err[128], why[320];
-	int good = 0, bank, a;
+	int good = 0, lk, t;
 
 	ts.tv_sec = ms / 1000;
 	ts.tv_nsec = (ms % 1000) * 1000000L;
 	memset(&fr, 0, sizeof(fr));
 	for (;;) {
 		nanosleep(&ts, NULL);
-		if (guard_load(&g) || g.st != G_ARMED)
+		if ((lk = glock()) < 0)
 			return;
-		/* committed meanwhile (sw_commit is the running bank now) */
-		if (guard_trial(&ro, &bank, err, sizeof(err)) == 0) {
-			g.st = G_COMMITTED;
-			guard_save(&g);
-			return;
-		}
-		/* once seen, kept in the state for `odi system firmware status`
-		 * (fr.seen too: a concurrent save must not lose it) */
-		guard_frames(h, &fr);
-		if (fr.seen && !g.unicast) {
-			g.unicast = 1;
-			guard_save(&g);
-		}
-		guard_health(&ro, &g, &fr, &x);
-		a = guard_decide(&g, &x, getppid() != g.initpid, mono_now(), why, sizeof(why));
-		if (a == GA_OK) {
-			if (++good < 2)
-				continue;
-			g.st = G_HEALTHY;
-			guard_save(&g);
-			kmsg_line(5,
-				  "odi: trial guard: bank %d is healthy; make it permanent with "
-				  "`odi system firmware install --commit`",
-				  g.bank);
-			return;
-		}
-		good = 0;
-		if (a == GA_REBOOT) {
-			g.st = G_REBOOT;
-			snprintf(g.why, sizeof(g.why), "%s", why);
-			guard_save(&g);
-			kmsg_line(2,
-				  "odi: trial guard: %s; rebooting to the committed bank "
-				  "(trial bank %d)",
-				  why, g.bank);
-#ifdef ODI_DEBUG
-			{
-				char r[352];
-
-				snprintf(r, sizeof(r), "trial guard: %s", why);
-				dbg_reboot(r);
-			}
-#endif
+		t = guard_tick(h, initpid, &fr, &good);
+		close(lk);
+		if (t == TICK_REBOOT)
 			sys_reboot(h);
+		if (t != TICK_WAIT)
 			return;
-		}
 	}
 }
 
@@ -321,7 +353,7 @@ int guard_arm(const struct hw *h, int bank, unsigned timeout, int omci, int port
 {
 	struct gstate g;
 	pid_t c;
-	int fd;
+	int fd, r;
 
 	memset(&g, 0, sizeof(g));
 	g.st = G_ARMED;
@@ -331,7 +363,11 @@ int guard_arm(const struct hw *h, int bank, unsigned timeout, int omci, int port
 	g.omci = omci;
 	g.port = port;
 	g.initpid = (int)getpid();
-	if (guard_save(&g))
+	if ((fd = glock()) < 0)
+		return -1;
+	r = guard_save(&g);
+	close(fd);
+	if (r)
 		return -1;
 	fflush(NULL);
 	if ((c = fork()) < 0)
@@ -351,20 +387,24 @@ int guard_arm(const struct hw *h, int bank, unsigned timeout, int omci, int port
 	 * odi command, --commit too). */
 	for (fd = 3; fd < 256; fd++)
 		close(fd);
-	guard_loop(h);
+	guard_loop(h, g.initpid);
 	_exit(0);
 }
 
 void guard_configure(unsigned timeout, int omci, int port)
 {
 	struct gstate g;
+	int lk = glock();
 
-	if (guard_load(&g) || g.st != G_ARMED)
+	if (lk < 0)
 		return;
-	g.timeout = timeout;
-	g.omci = omci;
-	g.port = port;
-	guard_save(&g);
+	if (guard_load(&g) == 0 && g.st == G_ARMED) {
+		g.timeout = timeout;
+		g.omci = omci;
+		g.port = port;
+		guard_save(&g);
+	}
+	close(lk);
 }
 
 void guard_init_done(int rc)
@@ -378,11 +418,16 @@ void guard_init_done(int rc)
 int guard_stop(void)
 {
 	struct gstate g;
+	int lk = glock(), r = 0;
 
-	if (guard_load(&g) || (g.st != G_ARMED && g.st != G_HEALTHY))
+	if (lk < 0)
 		return 0;
-	g.st = G_COMMITTED;
-	return guard_save(&g) == 0;
+	if (guard_load(&g) == 0 && (g.st == G_ARMED || g.st == G_HEALTHY)) {
+		g.st = G_COMMITTED;
+		r = guard_save(&g) == 0;
+	}
+	close(lk);
+	return r;
 }
 
 void guard_status(const struct hw_ro *h, int running, int commit, FILE *o)

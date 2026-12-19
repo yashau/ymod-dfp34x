@@ -9,10 +9,12 @@ ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 T=$(mktemp -d "${TMPDIR:-.}/odi-guard.XXXXXX") || exit 1
 R=$T/root
 SLEEPER=
+# edit the guard state as its writers do: under its lock (src/guard.c)
+gedit() { flock "$T/run/trial-guard.lock" sed -i "$1" "$T/run/trial-guard"; }
 cleanup() {
 	[ -n "$SLEEPER" ] && kill "$SLEEPER" 2>/dev/null
 	# stop any guard still armed, then let it see that
-	[ -f "$T/run/trial-guard" ] && sed -i 's/^state=armed$/state=committed/' "$T/run/trial-guard"
+	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
 	sleep 0.3
 	rm -rf "$T"
 }
@@ -55,7 +57,7 @@ wait_state() {
 }
 # a fresh boot: RAM gone, empty log
 boot() {
-	[ -f "$T/run/trial-guard" ] && sed -i 's/^state=armed$/state=committed/' "$T/run/trial-guard"
+	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
 	sleep 0.3
 	rm -rf "${T:?}/run"
 	: >"$T/log"
@@ -158,7 +160,7 @@ lacks '^reboot' "$T/log"
 run 0 system firmware status
 has '^guard       armed: reboots in 1[0-9][0-9] s unless healthy (timeout 180 s)$' "$T/out"
 has '^  health    init ok, ssh ok, daemon missing, omci_app ok, host link ok, host unicast ok$' "$T/out"
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: odi daemon not running$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
@@ -173,7 +175,7 @@ sleep 0.5
 has '^state=armed$' "$T/run/trial-guard"
 FAKE_HOST_DOWN=1 run 0 system firmware status
 has '^  health    init ok, ssh ok, daemon ok, omci_app ok, host link down (port down), host unicast ok$' "$T/out"
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port down)$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
@@ -182,14 +184,14 @@ boot
 daemon_up
 FAKE_SDS_SEQ=d FAKE_OMCI=1 run 0 init
 sleep 0.5
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port up, SerDes status 0x00000000)$' "$T/run/trial-guard"
 boot
 daemon_up
 FAKE_LINK_FAIL=1 FAKE_OMCI=1 run 0 init
 sleep 0.5
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port unreadable)$' "$T/run/trial-guard"
 
@@ -217,7 +219,7 @@ has '^state=armed$' "$T/run/trial-guard"
 has '^unicast=0$' "$T/run/trial-guard"
 run 0 system firmware status
 has '^  health    init ok, ssh ok, daemon ok, omci_app ok, host link ok, host unicast none yet$' "$T/out"
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no unicast to br0 (link up, 3 other frames)$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
@@ -229,7 +231,7 @@ frames "host 02:00:00:00:00:99"
 FAKE_OMCI=1 run 0 init
 sleep 0.5
 has '^state=armed$' "$T/run/trial-guard"
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no unicast to br0 (link up, 1 other frame)$' "$T/run/trial-guard"
 # br0 can't be read at all; and both the link and the unicast missing
@@ -237,7 +239,7 @@ boot
 daemon_up
 FAKE_FRAME_FAIL=1 FAKE_OMCI=1 run 0 init
 sleep 0.5
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no unicast to br0 (link up, br0 unreadable: No such device)$' "$T/run/trial-guard"
 boot
@@ -245,7 +247,7 @@ daemon_up
 frames
 FAKE_HOST_DOWN=1 FAKE_OMCI=1 run 0 init
 sleep 0.5
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port down), no unicast to br0 (link down, 0 other frames)$' "$T/run/trial-guard"
 
@@ -268,7 +270,7 @@ daemon_up
 frames
 FAKE_OMCI=1 run 0 init
 sleep 0.5
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 printf 'host %s\n' "$BR0" >>"$R/fake/frames"
 sleep 0.5
@@ -283,7 +285,7 @@ daemon_up
 FAKE_OMCI=0 run 0 init
 sleep 0.5
 has '^state=armed$' "$T/run/trial-guard"
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has 'omci_app not running' "$T/run/trial-guard"
 printf '[system]\ntrial_omci = false\ntrial_timeout = 600\n' >>"$T/cfg/odi.toml"
@@ -301,7 +303,7 @@ daemon_up
 mv "$R/proc/net/tcp" "$T/tcp"
 FAKE_OMCI=1 run 0 init
 sleep 0.5
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has 'nothing listening on the SSH port' "$T/run/trial-guard"
 mv "$T/tcp" "$R/proc/net/tcp"
@@ -314,7 +316,7 @@ run 0 system firmware install --commit
 has '^committed: bank 1 boots from now on$' "$T/out"
 has '^trial guard stopped$' "$T/out"
 has '^state=committed$' "$T/run/trial-guard"
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 sleep 0.5
 has '^state=committed$' "$T/run/trial-guard"
 lacks '^reboot' "$T/log"
@@ -327,7 +329,7 @@ sleep 0.3
 mkdir -p "$R/fake"
 echo 1 >"$R/fake/sw_commit"
 wait_state committed
-sed -i 's/^armed=.*/armed=-1000/' "$T/run/trial-guard"
+gedit 's/^armed=.*/armed=-1000/'
 sleep 0.5
 lacks '^reboot' "$T/log"
 rm "$R/fake/sw_commit"
