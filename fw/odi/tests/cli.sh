@@ -478,6 +478,15 @@ has '^part          (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out
 eeprom 0x30
 run 0 show optics
 has '^vendor        (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
+# a word that is not a byte (three digits, a non-hex digit) ends its row:
+# row 0010 from its first byte (not one of the fields) on missing
+for w in 000 0g; do
+	eeprom
+	sed -i "s/^0010  00 /0010  $w /" "$T/root/proc/lan_sds/dump_eeprom"
+	grep -q "^0010  $w 00 " "$T/root/proc/lan_sds/dump_eeprom" || bad "no $w in row 0010"
+	run 0 show optics
+	has '^vendor        (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
+done
 printf 'garbage\n' >"$T/root/proc/lan_sds/dump_eeprom"
 run 0 show optics
 has '^part          (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"

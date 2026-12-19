@@ -193,17 +193,21 @@ size_t sfp_eeprom_parse(const char *s, size_t n, uint8_t *mem, size_t cap)
 		for (k = 0; k < 4 && i + k < e && hexval(s[i + k]) >= 0; k++)
 			off = off << 4 | (size_t)hexval(s[i + k]);
 		if (k == 4 && i + 4 < e && blank(s[i + 4])) {
-			for (k = i + 4; k < e; k += 2, off++) {
+			for (k = i + 4;; off++) {
+				size_t t;
+
 				while (k < e && blank(s[k]))
 					k++;
-				/* two hex digits, then a blank or the line's end */
-				if (e - k < 2 || hexval(s[k]) < 0 || hexval(s[k + 1]) < 0 ||
-				    (e - k > 2 && !blank(s[k + 2])))
+				for (t = k; t < e && !blank(s[t]); t++)
+					;
+				/* a byte: a word of exactly two hex digits */
+				if (t != k + 2 || hexval(s[k]) < 0 || hexval(s[k + 1]) < 0)
 					break;
 				if (off < cap) {
 					mem[off] = (uint8_t)(hexval(s[k]) << 4 | hexval(s[k + 1]));
 					seen[off] = 1;
 				}
+				k = t;
 			}
 		}
 		i = e;
