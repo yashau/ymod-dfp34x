@@ -1023,8 +1023,7 @@ rg_done:
 	fails += apply_omci_files(c, h, o) != 0;
 	if (!safe)
 		fails += (ev_sync(c, h, "odi init:   ", o) != 0) +
-			 (rl_sync(h, "odi init:   ", o) != 0) +
-			 (lm_sync(h, "odi init:   ", o) != 0);
+			 (rl_sync(h, "odi init:   ", o) != 0) + (lm_sync(h, "odi init:   ", o) != 0);
 	if (safe) {
 		fprintf(o, "odi init:   SAFE MODE: omci_app not started\n");
 	} else if (omci_build_argv(c, &av, e, sizeof(e))) {

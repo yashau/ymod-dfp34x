@@ -145,8 +145,8 @@ void lm_state(const struct hw_ro *h, FILE *out)
 {
 	fprintf(out, "%s\n",
 		lib_mounted(h, LM_STOCK)
-			? "patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)"
-			: "stock (UNI join sets CIR alone; pvid downstream keeps the tag)");
+		    ? "patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)"
+		    : "stock (UNI join sets CIR alone; pvid downstream keeps the tag)");
 }
 
 void rg_state(const struct hw_ro *h, FILE *out)
