@@ -98,7 +98,7 @@ one times out.
 The router runs its WAN client untagged on the SFP port. The stick answers on
 its management IP untagged as well.
 
-For a Calix AXOS OLT, see the untested notes in
+For a Calix AXOS OLT, see
 [calix-axos.md](calix-axos.md#dfp-34x-2iy3).
 
 ### Why bridge mode

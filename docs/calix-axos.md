@@ -144,6 +144,8 @@ interface facing the stick, with no VLAN interface.
 
 ### yMod (2IY3)
 
+Both modes carry PPPoE on a stick on a Calix AXOS line, at the same speed:
+
 - `vlan.mode = "auto"`: the OLT's rules as given; the router tags VLAN 10.
 - `vlan.mode = "pvid"`, `vlan.vid = 66`: untagged router, as on the 2C3.
   `vid` is the PON-side VID (66), never 10. On the 2IY3 this needs the ME 171
@@ -151,7 +153,8 @@ interface facing the stick, with no VLAN interface.
   ([odi-toml.md](odi-toml.md#vlan); design in
   [custom-firmware.md](custom-firmware.md#the-lan-ports-vlan)). Downstream
   the tag comes off only with the `libomci-mib` patch: stock, the downstream
-  rule keeps VID 66 (`/proc/omci/l2`: `Ctag action: Transparent`).
+  rule keeps VID 66 (`/proc/omci/l2`: `Ctag action: Transparent`); patched,
+  it reads `Ctag action: Delete` and the router gets the frames untagged.
 
 ## DFP-34X-2IY3
 
@@ -199,10 +202,12 @@ yMod does four things about it:
   both, in every mode, that use max(CIR, PIR) for the rate and max(CBS, PBS)
   for the burst, or RG's default bucket 0x3fff when, as on Calix, the OLT
   gives neither
-  ([custom-firmware.md](custom-firmware.md#patched-stock-binaries)). pf_rg
-  turns PIR 3000 into a meter of about 23 kbps (3000 × 8 / 1024), not 0. The
-  rate and bucket on a stick are still to be read (`odi probe`'s `rg-meter`
-  lines).
+  ([custom-firmware.md](custom-firmware.md#patched-stock-binaries)). The
+  TrafficDescriptor's rates are bytes/s. pf_rg turns them into kbps as
+  rate × 8 / 1024, rounded down, and puts the meter in bit mode. The switch
+  holds a bit-mode rate in steps of 8 kbps, rounded down. So PIR 3000 becomes
+  23 kbps, held as 16 kbps: `odi probe` shows
+  `rg-meter 0 rate=16 kbps ifg=0 bucket=16383` for each of the three meters.
 
 - **The management trap.** An RG ACL sends frames from the LAN port to br0's
   MAC to the CPU, whatever the VLAN or the meter. `odi init` adds it, and
@@ -223,13 +228,15 @@ odi set switch.enforce_storm_control true
 odi config apply
 ```
 
-**Add a static ARP entry for the stick on the router.** The trap matches
-frames addressed to br0's MAC. The router's ARP request for the stick is a
-broadcast, which a 0-kbps broadcast meter drops for as long as it is in
-place: at least until `enforce_storm_control`'s next pass, and for good with it
-off. With the rate-limiter patch the meter is about 23 kbps, which should let
-ARP through; until a stick shows it, keep the entry. Without an ARP entry the router never learns the MAC, and management fails
-even with the trap. On a MikroTik, with the stick's management address and the
+**Without the rate-limiter patch (safe mode), add a static ARP entry for the
+stick on the router.** The trap matches frames addressed to br0's MAC. The
+router's ARP request for the stick is a broadcast, which a 0-kbps broadcast
+meter drops for as long as it is in place: at least until
+`enforce_storm_control`'s next pass, and for good with it off. With the patch
+the meter is 16 kbps and lets ARP through: a stick answered with no static
+entry, and the LAN port's `dot1dTpPortInDiscards` no longer tracked its
+broadcasts. Without an ARP entry and the patch the router never learns the
+MAC, and management fails even with the trap. On a MikroTik, with the stick's management address and the
 MAC `odi init` logs on its `management trap:` line (br0's MAC, the identity
 MAC):
 
