@@ -119,6 +119,8 @@ absent "$T/run/config-unmounted"
 # auto boots in 0, what stock 2IY3's runlansds.sh writes (its
 # LAN_SDS_MODE); boa's search then takes over (odi daemon)
 has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
+# boa writes 0x021808 only with 1 (fiber mode)
+lacks 'reg set 0xbb021808' "$T/log"
 # stock runlansds.sh: sfp_app 1 right after the SerDes mode
 order=$(grep 'write /proc/lan_sds/' "$T/log" | tr '\n' ,)
 if [ "$order" = "write /proc/lan_sds/lan_sds_cfg 0,write /proc/lan_sds/sfp_app 1," ]; then ok; else bad "lan_sds writes: $order"; fi
@@ -340,6 +342,10 @@ reboot
 run 0 init
 has 'trial boot' "$T/out"
 has 'write /proc/lan_sds/lan_sds_cfg 1' "$T/log"
+# a fixed 1000base-x makes boa's fiber mode writes, as auto's search
+# does with 1: the mode, then register 0x021808 = 0x70e0
+order=$(grep -o 'write /proc/lan_sds/lan_sds_cfg 1\|reg set 0xbb021808 0x000070e0' "$T/log" | tr '\n' ,)
+if [ "$order" = "write /proc/lan_sds/lan_sds_cfg 1,reg set 0xbb021808 0x000070e0," ]; then ok; else bad "1000base-x writes: $order"; cat "$T/log" >&2; fi
 # power-cycled without a confirm: restored before anything is applied
 reboot
 run 0 init
@@ -348,6 +354,7 @@ same "$T/cfg/odi.toml" "$T/prev"
 lacks '^reboot' "$T/log"
 has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
 lacks 'lan_sds_cfg 1' "$T/log"
+lacks 'reg set 0xbb021808' "$T/log"
 
 # -- odi sshd
 ODI_SSHD_DRYRUN=1 run 0 sshd
@@ -1068,6 +1075,22 @@ FAKE_LINK_FAIL=1 sds 70
 has 'rtk_port_link_get failed (1 in a row)' "$T/out"
 has 'no host link in LAN_SDS_MODE 0 (port unreadable): LAN_SDS_MODE 1' "$T/out"
 if [ "$(steps)" = "lan_sds_cfg 1lan_sds_cfg 3lan_sds_cfg 4" ]; then ok; else bad "steps on a failed read"; cat "$T/log" >&2; fi
+# the fiber register write fails: said, and the search goes on
+FAKE_REGSET_FAIL=1 FAKE_HOST_DOWN=1 sds 46
+has 'odi daemon: register 0xbb021808 = 0x70e0 failed: ' "$T/out"
+if [ "$(steps)" = "lan_sds_cfg 1lan_sds_cfg 3" ]; then ok; else bad "steps on a failed write"; cat "$T/log" >&2; fi
+# a fixed 1000base-x whose register write fails: odi init says so and
+# counts it as a failed step
+printf '[identity]\ngpon_sn = "WXYZ00000001"\n[host]\nsds_mode = "1000base-x"\n' >"$T/auto/odi.toml"
+rm -rf "${T:?}/auto/run"
+: >"$T/log"
+run 0 init
+rm -rf "${T:?}/auto/run"
+: >"$T/log"
+FAKE_REGSET_FAIL=1 run 1 init
+has 'odi init:   register 0xbb021808 = 0x70e0 failed: ' "$T/out"
+has 'odi init: done, 1 failure' "$T/out"
+has 'write /proc/lan_sds/lan_sds_cfg 1' "$T/log"
 export ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run"
 # a --confirm deadline is the daemon's job: it rolls back
 run 0 set management.address 10.0.3.1/24

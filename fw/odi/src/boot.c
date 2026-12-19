@@ -204,6 +204,30 @@ static int wproc(const struct hw *h, FILE *o, const char *path, const char *val)
 	return 0;
 }
 
+int sds_mode_set(const struct hw *h, int mode, char *err, size_t cap)
+{
+	uint8_t b[RT_BUF_MAX];
+	char num[12], w[96] = "", r[96] = "", e[48];
+	int rc, fails = 0;
+
+	snprintf(num, sizeof(num), "%d", mode);
+	if ((rc = h->write_proc(h->ctx, "/proc/lan_sds/lan_sds_cfg", num))) {
+		snprintf(w, sizeof(w), "/proc/lan_sds/lan_sds_cfg %s failed: %s", num,
+			 strerror(rc < 0 ? -rc : rc));
+		fails++;
+	}
+	if (mode == SDS_MODE_FIBER) {
+		rt_enc_reg_set(b, RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL);
+		if ((rc = rt_do_set(&h->rt, RT_REG_SET, b))) {
+			snprintf(r, sizeof(r), "register 0x%08x = 0x%x failed: %s",
+				 RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL, rt_strerr(rc, e, sizeof(e)));
+			fails++;
+		}
+	}
+	snprintf(err, cap, "%s%s%s", w, *w && *r ? "; " : "", r);
+	return fails;
+}
+
 #ifdef ODI_DEBUG
 /* Debug build, right after the trial guard is forked: the kernel feeds
  * the hardware watchdog U-Boot arms for a trial boot once this flag is
@@ -857,7 +881,7 @@ static int init_steps(const struct hw *h, FILE *o)
 {
 	struct cfg *c = &ca;
 	struct omci_argv av;
-	char e[160], num[16], why[128];
+	char e[200], why[128];
 	unsigned char mac[6], *macp = NULL;
 	int fails = 0, cfg_ok, safe = 0, r;
 #ifdef ODI_DEBUG
@@ -899,8 +923,10 @@ static int init_steps(const struct hw *h, FILE *o)
 			(int)cfg_int(c, K("system.trial_omci")), (int)cfg_int(c, K("ssh.port")));
 
 	STEP(o, "host SerDes");
-	snprintf(num, sizeof(num), "%d", sds_mode_value(cfg_str(c, K("host.sds_mode"))));
-	fails += wproc(h, o, "/proc/lan_sds/lan_sds_cfg", num);
+	if ((r = sds_mode_set(h, sds_mode_value(cfg_str(c, K("host.sds_mode"))), e, sizeof(e)))) {
+		fprintf(o, "odi init:   %s\n", e);
+		fails += r;
+	}
 	/* stock runlansds.sh's next line (2IY3; the 2C3 has no such entry).
 	 * No userland binary reads it, so what the kernel does with it is
 	 * not in the dumps: written as stock leaves it. sfpapp, which stock

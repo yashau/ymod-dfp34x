@@ -150,7 +150,8 @@ link. On the 2IY3, stock settles on 1 with a host that auto-negotiates and on
 7 with one that doesn't. The new firmware drops `boa`, so this is
 `host.sds_mode = "auto"`, the default: `odi daemon` runs `boa`'s search as
 `boa` does, with the register reads and writes `diag` makes, through RTDRV
-([custom-firmware.md](custom-firmware.md#odi-daemon)).
+([custom-firmware.md](custom-firmware.md#odi-daemon)). A fixed `1000base-x`
+gets the same two writes from `odi init`.
 
 A 2.5G host can send more than the ~1.24 Gbit/s GPON upstream, so limit
 egress on the host. Neither rootfs changes port bandwidth or flow control
@@ -167,11 +168,10 @@ logic or stick verification first). Each batch is independent.
    `omci.port_remapping`, `omci.fake_ok`, `identity.manufacturer`,
    `omci.feature_options`, `omci.mib_cfg`).
 2. **SerDes**: done (`mode2`, `auto` as the default, forced 2.5G not
-   offered). Left: the 2C3's `mode0` (with the per-device value table of
-   the 2C3 build), and the register write that comes with 1000BASE-X for a
-   fixed `1000base-x` (`auto`'s search already makes it, through
-   `rtusr_reg_address_set`; `odi init` only writes `lan_sds_cfg`). Rename 5
-   and 6 only once the stick test names them.
+   offered, and `boa`'s register write `0x021808 = 0x70e0` with 1, made by
+   `odi init` for a fixed `1000base-x` and by `auto`'s search alike). Left:
+   the 2C3's `mode0` (with the per-device value table of the 2C3 build).
+   Rename 5 and 6 only once the stick test names them.
 3. **Port settings**: done (`host.speed`, `host.duplex`,
    `host.flow_control`; the force calls are unverified on a stick).
 4. **QoS / rate limits**: dropped (see Decisions).
