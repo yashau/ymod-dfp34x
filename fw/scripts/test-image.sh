@@ -161,7 +161,9 @@ for want in "/bin/nv.real" "/bin/nv -> odi" "/etc/scripts/flash -> /bin/odi" \
 	"/etc/passwd" "/bin/flash -> odi" "/dev/console" "/sbin -> bin" "/bin/sh -> busybox" \
 	"/bin/dropbear -> dropbearmulti" "/etc/init.d/rcS" "/lib/omci/me_a.so" "/$EV" \
 	"/lib/odi/mib_ExtVlanTagOperCfgData.so" "/$RL" "/lib/odi/mib_Dot1RateLimiter.so" "/$RG" \
-	"/lib/odi/pf_rg.ko"; do
+	"/lib/odi/pf_rg.ko" "/bin/yash" "/usr/share/yash/completion/INIT" \
+	"/usr/share/yash/completion/odi" "/usr/share/yash/completion/cd" "/.yashrc" "/.yash_profile" \
+	"/etc/shells" "/etc/odi/passwd.safe"; do
 	if [ -f "$tree" ] && awk '{ $1 = ""; print substr($0, 2) }' "$tree" | grep -qxF "$want"; then
 		pass "has $want"
 	else
@@ -171,6 +173,40 @@ done
 for no in /bin/boa /bin/diag /bin/configd /home/httpd /lib/libmib.so; do
 	if [ -f "$tree" ] && awk '{ print $2 }' "$tree" | grep -qx "$no"; then fail "lacks $no"; else pass "lacks $no"; fi
 done
+
+# The shells (docs/custom-firmware.md, "Login shell"): yash is root's
+# login shell for SSH, executable, in /etc/shells, and runs a command;
+# safe mode's passwd, the ttyS0 console and /bin/sh stay BusyBox ash.
+S=$D/s
+rm -rf "$S" && unsquashfs -n -d "$S" "$D/rootfs.bin" etc bin/yash > /dev/null 2>&1 || true
+if grep -qxF 'root:*:0:0::/:/bin/yash' "$S/etc/passwd" 2>/dev/null; then
+	pass "root's login shell is /bin/yash"
+else
+	fail "root's login shell is /bin/yash ($(cat "$S/etc/passwd" 2>/dev/null))"
+fi
+if grep -qxF /bin/yash "$S/etc/shells" 2>/dev/null; then pass "/bin/yash in /etc/shells"; else fail "/bin/yash in /etc/shells"; fi
+if [ -f "$tree" ] && grep -qE '^-rwxr-xr-x /bin/yash$' "$tree"; then
+	pass "/bin/yash is executable"
+else
+	fail "/bin/yash is executable"
+fi
+if [ "$(qemu-mips "$S/bin/yash" -c 'echo ok' 2>&1)" = ok ]; then pass "yash -c 'echo ok'"; else fail "yash -c 'echo ok'"; fi
+if grep -qxF 'root:*:0:0::/:/bin/sh' "$S/etc/odi/passwd.safe" 2>/dev/null; then
+	pass "safe mode's login shell is /bin/sh"
+else
+	fail "safe mode's login shell is /bin/sh"
+fi
+if grep -qxF 'ttyS0::respawn:-/bin/sh' "$S/etc/inittab" 2>/dev/null &&
+	[ -f "$tree" ] && grep -qE ' /bin/sh -> busybox$' "$tree"; then
+	pass "the ttyS0 console and /bin/sh are BusyBox ash"
+else
+	fail "the ttyS0 console and /bin/sh are BusyBox ash"
+fi
+if grep -qF 'and the console'"'"'s /bin/sh run' "$D/ok.log"; then
+	pass "check-image ran the shells"
+else
+	fail "check-image ran the shells"
+fi
 
 # The patched copy has the new bytes; the stock library is untouched.
 P=$D/p
@@ -397,6 +433,33 @@ elif grep -qF "has 'ptmx'" "$D/ptmx.log" && grep -qF 'bin/dropbearmulti: not BSD
 else
 	cat "$D/ptmx.log" >&2; fail "dropbear with UNIX98 PTYs rejected (for the right reason)"
 fi
+
+# ... and an image that would lock root out: a login shell that is not in
+# the image, not executable, not in /etc/shells, or does not run, in
+# /etc/passwd or in safe mode's passwd, and a console without a shell.
+# Each is the good image with one change (sh -c, in the unpacked tree).
+lockout() { # <name> <command, run in the tree> <message check-image must print>
+	rm -rf "$D/tamper" && unsquashfs -n -d "$D/tamper" "$D/rootfs.bin" > /dev/null 2>&1 || true
+	(cd "$D/tamper" && sh -c "$2")
+	mksquashfs "$D/tamper" "$D/$1.bin" -comp lzma -b 131072 -all-root -no-xattrs -noappend -quiet -no-progress
+	if sh "$FW/scripts/check-image.sh" "$D/$1.bin" > "$D/$1.log" 2>&1; then
+		fail "lockout rejected: $1"
+	elif grep -qF "$3" "$D/$1.log"; then
+		pass "lockout rejected: $1"
+	else
+		cat "$D/$1.log" >&2; fail "lockout rejected: $1 (for the right reason)"
+	fi
+}
+lockout no-shell 'echo "root:*:0:0::/:/bin/nosuch" > etc/passwd' \
+	"/etc/passwd (root's login shell): /bin/nosuch is not in the image"
+lockout no-exec 'chmod 644 bin/yash' "/etc/passwd (root's login shell): /bin/yash is not executable"
+lockout not-in-shells 'grep -vx /bin/yash etc/shells > s; mv s etc/shells' \
+	"/bin/yash is not in /etc/shells: dropbear would refuse the login"
+lockout no-run 'printf "#!/bin/nosuch\n" > bin/yash' "/etc/passwd (root's login shell): /bin/yash -c 'echo ok' printed"
+lockout safe-shell 'echo "root:*:0:0::/:/bin/nosuch" > etc/odi/passwd.safe' \
+	"/etc/odi/passwd.safe (root's login shell): /bin/nosuch is not in the image"
+lockout no-root 'echo "nobody:*:65534:65534::/:/bin/sh" > etc/passwd' "/etc/passwd: no root entry (uid 0) with a shell"
+lockout no-console 'grep -v ^ttyS0 etc/inittab > i; mv i etc/inittab' "/etc/inittab: no shell respawned on ttyS0"
 
 # The checks must catch a keep list that ships something dropped, and one
 # that drops a library a vendor binary needs.

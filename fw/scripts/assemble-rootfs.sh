@@ -1,7 +1,7 @@
 #!/bin/sh
 # Assemble the custom firmware's rootfs (docs/custom-firmware.md): the keep
-# set from the owner's stock rootfs dump, our BusyBox, dropbear and odi from
-# $OUT, and fw/image/root. Runs in the builder container (fw/build-image.sh).
+# set from the owner's stock rootfs dump, our BusyBox, dropbear, odi and
+# yash (with its completion scripts) from $OUT, and fw/image/root. Runs in the builder container (fw/build-image.sh).
 # ODI_DEBUG=1 assembles the debug image (docs/first-flash.md, "Debug
 # image"): fw/image/debug over fw/image/root, and $OUT/odi must be the debug
 # build; without it $OUT/odi must not be.
@@ -48,7 +48,7 @@ sq() { env -u SOURCE_DATE_EPOCH mksquashfs "$@"; }
 R=$WORK/rootfs
 fail() { echo "assemble: $*" >&2; exit 1; }
 
-for b in busybox dropbearmulti odi; do
+for b in busybox dropbearmulti odi yash yash-lib/completion/INIT; do
 	[ -f "$OUT/$b" ] || fail "$OUT/$b missing: run fw/build.sh first"
 done
 echo "$COMMIT" | grep -qxE '[0-9a-f]{40}' || fail "ODI_COMMIT is not 40 hex digits: $COMMIT"
@@ -97,7 +97,10 @@ for p in "$PATCHES"/*.patch; do
 done
 
 # 2. Our programs and their links.
-install -m 755 "$OUT/busybox" "$OUT/dropbearmulti" "$OUT/odi" "$R/bin/"
+install -m 755 "$OUT/busybox" "$OUT/dropbearmulti" "$OUT/odi" "$OUT/yash" "$R/bin/"
+# yash's load path (fw/scripts/build-yash.sh): the completion scripts
+mkdir -p "$R/usr/share/yash/completion"
+install -m 644 "$OUT"/yash-lib/completion/* "$R/usr/share/yash/completion/"
 for a in $(qemu-mips "$OUT/busybox" --list); do
 	[ -e "$R/bin/$a" ] || ln -s busybox "$R/bin/$a"
 done
@@ -167,7 +170,10 @@ part_size "vendor keep set (lib, OMCI, etc)" lib bin/omci_app bin/omcicli bin/nv
 part_size "busybox" bin/busybox
 part_size "dropbearmulti" bin/dropbearmulti
 part_size "odi" bin/odi
-part_size "fw/image/root + keys" etc/inittab etc/init.d etc/profile etc/scripts etc/odi
+part_size "yash (with libtinfo)" bin/yash
+part_size "yash completion (/usr/share/yash)" usr/share/yash
+part_size "fw/image/root + keys" etc/inittab etc/init.d etc/profile etc/passwd etc/shells \
+	etc/scripts etc/odi .yash_profile .yashrc
 rm -rf "$WORK/part" "$WORK/part.sq"
 
 [ "$size" -le "$PART" ] || fail "image too large: $size > $PART"
