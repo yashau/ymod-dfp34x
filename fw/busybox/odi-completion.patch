@@ -179,13 +179,12 @@ fw/scripts/test-busybox-complete.py tests it through a pty.
  # if ENABLE_FEATURE_USERNAME_COMPLETION
  	/* If the word starts with ~ and there is no slash in the word,
  	 * then try completing this word as a username. */
-@@ -1331,7 +1462,9 @@
+@@ -1331,7 +1462,8 @@
  
  		chosen_match = quote_special_chars(matches[0]);
  		len_found = strlen(chosen_match);
 -		if (chosen_match[len_found-1] != '/') {
 +		if (chosen_match[len_found-1] != '/'
-+		 && !(odi_mode && chosen_match[len_found-1] == '.')
 +		) {
  			chosen_match[len_found] = ' ';
  			chosen_match[++len_found] = '\0';
