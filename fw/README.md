@@ -17,19 +17,22 @@ This:
    the cross toolchain, qemu-user). The toolchain takes 15-25 minutes; the image
    is tagged `dfp34x-builder:<hash of fw/build/>` and reused until a file in
    `fw/build/` changes;
-2. builds static BusyBox (`fw/busybox/config`), dropbear
+2. builds static BusyBox (`fw/busybox/config`, with the patches in
+   `fw/busybox/*.patch`: ash's Tab completion of odi's words), dropbear
    (`fw/dropbear/localoptions.h`) and yash (below) into `fw/out/`; runs
    odi's host tests (`make -C fw/odi test`, under ASan and UBSan) and
    builds `fw/out/odi`;
 3. audits every binary in `fw/out/` (`fw/build/audit.sh`);
 4. checks the toolchain and audit themselves (`fw/scripts/test-audit.sh`);
 5. runs the binaries under qemu-user (`fw/scripts/smoke.sh`);
-6. runs yash on a pseudo-terminal under qemu-user
+6. drives an interactive ash through a pty to test Tab completion of odi's
+   words, with BusyBox and odi built for the host
+   (`fw/scripts/test-busybox-complete.sh`);
+7. runs yash on a pseudo-terminal under qemu-user
    (`fw/scripts/test-yash.sh`, `test-yash.py`): line editing with each
    compiled-in terminal type, history across sessions, and Tab completion
-   of yash's built-ins and of `odi` (against a stub that answers
-   `odi __complete`);
-7. tests the image assembler on a synthetic stock rootfs
+   of yash's built-ins and of `odi` (the built `fw/out/odi`, under qemu);
+8. tests the image assembler on a synthetic stock rootfs
    (`fw/scripts/test-image.sh`).
 
 ### yash

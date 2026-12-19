@@ -1,12 +1,12 @@
 """yash on a pseudo-terminal, as an SSH session gives it one: line editing
 with each terminal type compiled into its libtinfo, history across
 sessions, and completion, yash's own and odi's (fw/yash/completion/odi)
-against a stub odi that answers `odi __complete` in the format cli.h
-gives. Runs the MIPS yash under qemu-user, in the builder container
+from the built odi's `odi __complete` (docs/odi-cli.md, "Shorthand and
+completion"), run under qemu-user like yash. Runs in the builder container
 (fw/scripts/test-yash.sh); only os, re, sys and time, which the image's
 python3-minimal has.
 
-    test-yash.py <yash> <yash-lib dir> <yashrc> <scratch dir>
+    test-yash.py <yash> <yash-lib dir> <yashrc> <odi> <scratch dir>
 """
 
 import os
@@ -14,47 +14,20 @@ import re
 import sys
 import time
 
-YASH, LIB, RC, TMP = sys.argv[1:5]
+YASH, LIB, RC, ODI, TMP = sys.argv[1:6]
 TERMS = ["linux", "vt100", "xterm", "xterm-256color"]
 TIMEOUT = 60
 fails = 0
 
-# A stub odi: `odi __complete <words>` answers like odi's cli_complete (the
-# candidates for the last word, filtered by it, "word<TAB>description"; a
-# key table ends in "."); any other call prints its arguments. Every
-# __complete call is logged.
-STUB = r"""#!/bin/sh
-if [ "${1-}" = __complete ]; then
-	printf '%s|' "$@" >> "$TMP/complete.log"; echo >> "$TMP/complete.log"
-	# an odi without __complete: its usage on stdout, status 2
-	if [ -e "$TMP/old-odi" ]; then echo "usage: odi <command>"; exit 2; fi
-	shift
-	ctx=
-	while [ $# -gt 1 ]; do ctx="$ctx $1"; shift; done
-	p=${1-}
-	case $ctx in
-	"") list='set	change a config key
-show	show state
-system	firmware, backup, safe mode
-version	the version' ;;
-	" set")
-		case $p in
-		vlan.*) list='vlan.mode	VLAN mode
-vlan.pvid	the LAN port VLAN' ;;
-		*) list='ssh.	1 keys
-system.	4 keys
-vlan.	2 keys' ;;
-		esac ;;
-	" set vlan.mode") list='auto	the default
-pvid' ;;
-	*) list= ;;
-	esac
-	printf '%s\n' "$list" | while IFS= read -r l; do
-		case $l in "$p"*) [ -n "$l" ] && printf '%s\n' "$l" ;; esac
-	done
-	exit 0
-fi
-printf 'odi-stub:'; printf ' [%s]' "$@"; echo
+# odi on PATH: the built odi under qemu, for `odi __complete` only (the
+# tests never run an odi command: the line is echoed instead). Each call is
+# logged, to check the words yash passes. With $TMP/old-odi it acts as an
+# odi from before __complete: its usage and status 2.
+WRAP = r"""#!/bin/sh
+[ "${1-}" = __complete ] || { echo "test-yash: odi run as a command: $*" >&2; exit 2; }
+printf '%%s|' "$@" >> "$TMP/complete.log"; echo >> "$TMP/complete.log"
+if [ -e "$TMP/old-odi" ]; then echo "usage: odi <command>"; exit 2; fi
+exec qemu-mips '%s' "$@"
 """
 
 ESC = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78DEHMNOZc])")
@@ -154,7 +127,7 @@ def line(s, text, since=0):
 os.makedirs(TMP + "/bin", exist_ok=True)
 os.makedirs(TMP + "/home", exist_ok=True)
 with open(TMP + "/bin/odi", "w") as f:
-    f.write(STUB)
+    f.write(WRAP % ODI)
 os.chmod(TMP + "/bin/odi", 0o755)
 
 # The image's yashrc, with the history file moved out of /var/run.
@@ -214,40 +187,73 @@ m = s.type("set --hist-sp\t", 1)
 check("yash's completion: set --hist-sp -> --hist-space", s.expect("--hist-space", m), s)
 s.type("\x15")  # ^U: drop the line
 
-# odi: Tab lists the commands with their descriptions, a second Tab
-# picks the first.
+# odi, from the built odi's tables. Each case types keys, then shows the
+# line the editor holds by turning it into echo 'LINE:<line>@E' (^A, ^E),
+# trailing space included; so no case has a ' or a \.
+with open(TMP + "/home/zzfile1", "w") as f:
+    f.write("x\n")
+
+
+def held(s):
+    m = s.type("\x01echo 'LINE:\x05@E'\r")
+    end = time.time() + TIMEOUT
+    while True:
+        r = re.search(r"(?:^|\n)LINE:(.*?)@E\n", plain(s.out[m:]), re.S)
+        if r or time.time() > end or not s.read():
+            return r.group(1) if r else None
+        time.sleep(0.02)
+
+
+def case(s, name, keys, want, listing=()):
+    m = len(s.out)
+    for k in keys:
+        s.type(k, 1 if "\t" in k else 0.3)
+    shown = plain(s.out[m:])
+    for w in listing:
+        check("%s: lists %r" % (name, w), w in shown, s)
+    got = held(s)
+    check("%s: %r" % (name, want), got == want, s)
+    if got != want:
+        print("    line %r" % got, file=sys.stderr)
+
+
 open(TMP + "/complete.log", "w").close()
-m = s.type("odi \t", 1)
-check("odi Tab: lists the commands", all(s.expect(w, m) for w in ["set", "show", "system", "version"]), s)
-check("odi Tab: with descriptions", s.expect("change a config key", m) and s.expect("show state", m), s)
-s.type("\t", 1)
-m = s.type("\r")
-check("odi Tab Tab: picks the first, set", line(s, "odi-stub: [set]", m), s)
-
-# a partial word with one candidate
-s.type("odi sh\t", 1)
-m = s.type("\r")
-check("odi sh Tab: show", line(s, "odi-stub: [show]", m), s)
-
-# a key table: "vlan." takes no space, so the key goes on; then its values
-s.type("odi set vl\t", 1)
-s.type("mo\t", 1)
-s.type("pv\t", 1)
-m = s.type("\r")
-check("odi set vl Tab mo Tab pv Tab: set vlan.mode pvid", line(s, "odi-stub: [set] [vlan.mode] [pvid]", m), s)
+case(s, "odi Tab", ["odi \t"], "odi ",
+     ["show", "the stick's state", "config", "diff, apply, confirm, save", "set",
+      "change the pending config"])
+case(s, "partial command", ["odi sh\t"], "odi show ")
+case(s, "nested", ["odi sh co\t"], "odi sh counters ")
+case(s, "nested twice", ["odi system firmware st\t"], "odi system firmware status ")
+case(s, "option", ["odi config apply --c\t"], "odi config apply --confirm ")
+case(s, "ambiguous: lists, keeps the prefix", ["odi s\t"], "odi s", ["set", "show", "system", "sshd"])
+case(s, "ambiguous, then one more letter", ["odi s\t", "e\t"], "odi set ")
+# dotted keys: a table takes no space, the next Tab goes on into it
+case(s, "key table: no space after .", ["odi set vl\t"], "odi set vlan.")
+case(s, "key path, enum value", ["odi set vl\t", "m\t", "p\t"], "odi set vlan.mode pvid ")
+case(s, "enum values with the default", ["odi set vlan.mode \t"], "odi set vlan.mode ",
+     ["auto", "the default", "pvid"])
+case(s, "bool", ["odi set snmp.enable f\t"], "odi set snmp.enable false ")
+case(s, "abbreviated words before", ["odi se vl.mo a\t"], "odi se vl.mo auto ")
+# nothing from odi: file names, as in ash
+case(s, "free-form word: file names", ["odi system backup zzf\t"], "odi system backup zzfile1 ")
+# words are parsed, never run
+s.type("odi set $(touch pwned1) `touch pwned2` vl\t", 1)
+held(s)
+for f in ("pwned1", "pwned2"):
+    check("nothing ran: %s" % f, not os.path.exists(TMP + "/home/" + f))
 calls = open(TMP + "/complete.log").read().split("\n")
-for c in ["__complete||", "__complete|sh|", "__complete|set|vl|", "__complete|set|vlan.mo|",
-          "__complete|set|vlan.mode|pv|"]:
+for c in ["__complete||", "__complete|sh|", "__complete|sh|co|", "__complete|set|vl|",
+          "__complete|set|vlan.m|", "__complete|set|vlan.mode|p|", "__complete|se|vl.mo|a|"]:
     check("odi __complete called as %s" % c, c in calls)
 
-# an odi without __complete offers nothing (not its usage text)
+# an odi without __complete: its usage never shows; file names instead
 open(TMP + "/old-odi", "w").close()
 open(TMP + "/complete.log", "w").close()
-m = s.type("odi \t", 2)
-check("odi without __complete: asked, no candidates",
+m = len(s.out)
+case(s, "odi without __complete: file names", ["odi zzf\t"], "odi zzfile1 ")
+check("odi without __complete: asked, no usage text",
       open(TMP + "/complete.log").read() != "" and "usage" not in plain(s.out[m:]), s)
 os.remove(TMP + "/old-odi")
-s.type("\x15")
 status = s.close()
 check("exit status 0", os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0)
 

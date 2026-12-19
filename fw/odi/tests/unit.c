@@ -2751,6 +2751,7 @@ int main(void)
 	test_snmp();
 	test_health();
 	test_raw_acl();
+	test_cli();
 	printf("unit: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

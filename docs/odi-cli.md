@@ -16,7 +16,7 @@ root over SSH or on the serial console. It reads the hardware directly
 |---|---|
 | 0 | done (also "nothing to apply", "no changes", "already up to date") |
 | 1 | failed; the reason is on stderr, prefixed `odi: ` |
-| 2 | bad usage; the usage text is printed on stderr |
+| 2 | bad usage; the usage text is printed on stderr (an [ambiguous or refused abbreviation](#shorthand-and-completion): one line saying why) |
 
 Exceptions are noted per command. Commands that change state take
 `/var/run/odi/lock` (`flock`): they run one at a time, and `odi daemon` skips
@@ -55,6 +55,69 @@ stick](custom-firmware.md#verify-on-a-stick)).
 | [daemon and init](#init-daemon-sshd-clock) | `odi init`, `odi daemon`, `odi sshd`, `odi clock save` | run by the image's init |
 | [shims](#shims-nv-and-flash) | `nv ...`, `flash ...`, `odi flash ...` | called by `omci_app` |
 | [debug image](#debug-image-only) | `odi debug-log ...`, `odi debug-probe ...` | debug image only |
+
+## Shorthand and completion
+
+Every word odi knows may be cut short, as on NVIDIA's NVUE: commands,
+subcommands, options, config keys and enum or bool values.
+`odi sh co --a` is `odi show counters --all`; `odi se vl.mo pv` is
+`odi set vlan.mode pvid`.
+
+- A prefix that fits one word is that word. A word typed in full wins over
+  longer ones it begins: `100` is `100`, not `1000`.
+- A prefix that fits several fails with exit status 2 and the candidates,
+  sorted; nothing runs: `odi: ambiguous "s": set, show, system`.
+- Keys: each dotted segment may be cut short (`vl.mo`), and the last may
+  stop short of the key's end when only one key fits (`system.safe` is
+  `system.safe_mode.boots`). A segment typed in full wins over longer ones
+  (`o.log` is `omci.log`, not `omci.log_mask`). An ambiguous key fails the
+  same way: `odi: ambiguous key "s.p": snmp.port, ssh.port`.
+- Free-form words are never expanded: values other than enums and bools,
+  file names, times, numbers, `show dns` names, `debug-log` text and the
+  words after `odi flash`. A word odi does not know is left as typed, for
+  the command to reject as before.
+- These must be typed in full, as they change things that are hard to take
+  back or are run by the image itself: `config rollback`, `system firmware
+  install` and its `--commit`, `system restore` and its `--force`,
+  `system safe-mode off`, `show counters --clear`, `config boot|tick`,
+  `init`, `daemon`, `sshd`, `clock`, `flash`, and the debug image's
+  `debug-log --fresh`. A prefix of one fails with exit status 2:
+  `odi: no abbreviation for rollback: type it in full, not "r"`. They do
+  not count toward ambiguity: `s` fits `set`, `show` and `system`, not
+  `sshd`. `config apply` stays abbreviable (`odi c a`): it is the normal
+  workflow, and keys that can cut off management need `--confirm` anyway.
+
+Tab completes the next word at every level in BusyBox ash (`/bin/sh`;
+`fw/busybox/odi-completion.patch`) after `odi` or `/bin/odi`: one
+fit completes, with a space unless it is a key table (`vlan.`); several
+complete their common prefix, and a second Tab lists them with a short
+description. Where odi offers nothing (a file name, a free-form value),
+Tab completes file names as usual. Other commands complete as before.
+root's SSH login shell, yash, completes the same words through
+`/usr/share/yash/completion/odi`: a first Tab completes or lists the
+candidates with their descriptions, a second steps through them
+([Login shell](custom-firmware.md#login-shell)).
+
+Shells get the candidates from `odi __complete <word>... <partial>`: the
+words typed so far (abbreviated ones too), then the word being completed
+(empty after a space). It prints one candidate per line, the whole word,
+optionally followed by a tab and a description; a candidate ending in `.`
+is a key table, to be completed further without a space. It prints nothing
+when nothing fits, always exits 0, and reads no config and no hardware.
+
+```
+$ odi __complete sh co ''
+lan	the LAN port only
+pon	the PON port only
+--all	every counter, zeros too
+--clear	zero them after showing
+$ odi __complete set vlan
+vlan.	3 keys
+```
+
+The words, completion and the usage text come from one table
+(`fw/odi/src/cli.c`) and the key registry, so completion never offers a
+word the parser rejects, nor misses one it takes.
 
 ## show
 

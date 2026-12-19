@@ -1,4 +1,4 @@
-/* The unit tests' checks, shared by unit.c and unit_net.c. */
+/* The unit tests' checks, shared by unit.c, unit_net.c and unit_cli.c. */
 #ifndef ODI_CHECK_H
 #define ODI_CHECK_H
 
@@ -33,5 +33,8 @@ void test_sntp(void);
 void test_clock(void);
 void test_safe(void);
 void test_backup(void);
+
+/* unit_cli.c */
+void test_cli(void);
 
 #endif

@@ -158,6 +158,9 @@ in `odi show` have not been proven on a stick yet.
   ([time](docs/monitoring.md#time)).
 - `odi show`: status, PON, optics, OMCI, identity, time, DNS
   ([odi-cli.md](docs/odi-cli.md#show)).
+- Shorthand (`odi sh co`, `odi se vl.mo pv`) and Tab completion of every
+  word, key and value in ash and yash
+  ([odi-cli.md](docs/odi-cli.md#shorthand-and-completion)).
 
 #### Configuration ([odi-cli.md, Config](docs/odi-cli.md#config))
 

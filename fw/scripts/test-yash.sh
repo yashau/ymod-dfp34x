@@ -3,7 +3,8 @@
 # builder container (fw/build.sh), after build-yash.sh: the scripts the
 # image gives it parse, and fw/scripts/test-yash.py drives it on a
 # pseudo-terminal (line editing per terminal type, history, completion of
-# yash's built-ins and of odi).
+# yash's built-ins and of odi, from the built odi's __complete). After
+# build-odi.sh.
 set -eu
 # shellcheck source=env.sh
 . "${FW:-/repo/fw}/scripts/env.sh"
@@ -19,7 +20,7 @@ for f in "$OUT"/yash-lib/completion/* "$FW/image/root/.yashrc" "$FW/image/root/.
 		fails=$((fails + 1))
 	fi
 done
-python3 -I "$FW/scripts/test-yash.py" "$OUT/yash" "$OUT/yash-lib" "$FW/image/root/.yashrc" "$TMP" ||
+python3 -I "$FW/scripts/test-yash.py" "$OUT/yash" "$OUT/yash-lib" "$FW/image/root/.yashrc" "$OUT/odi" "$TMP" ||
 	fails=$((fails + 1))
 rm -rf "$TMP"
 [ $fails -eq 0 ] || { echo "test-yash: failed" >&2; exit 1; }

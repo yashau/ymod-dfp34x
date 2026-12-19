@@ -4,14 +4,20 @@
 # for the last word, one per line, the word, then a tab and a description
 # if it has one (docs/odi-cli.md, "Shorthand and completion"). A word that
 # ends in "." is a table of config keys: it gets no space after it, so the
-# next Tab goes on into the table. The nv and flash links to odi are the
-# vendor tools' shims, which pass their words through: no completion.
+# next Tab goes on into the table. Where odi offers nothing (a file name, a
+# free-form value) Tab completes file names, as in ash. The nv and flash
+# links to odi are the vendor tools' shims, which pass their words
+# through: no completion.
 
 function completion/odi {
 	typeset out line word desc tab='	' # a tab
-	# an odi without __complete prints its usage and fails: no candidates
-	out=$(command "${WORDS[1]}" __complete "${WORDS[2,-1]}" "$TARGETWORD" 2>/dev/null) ||
+	out=$(command "${WORDS[1]}" __complete "${WORDS[2,-1]}" "$TARGETWORD" 2>/dev/null)
+	# nothing to offer; or an odi too old for __complete, which prints its
+	# usage and fails
+	if [ $? -ne 0 ] || [ -z "$out" ]; then
+		complete -f
 		return 0
+	fi
 	while IFS= read -r line; do
 		[ "$line" ] || continue
 		word=${line%%"$tab"*}

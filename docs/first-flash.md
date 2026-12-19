@@ -505,8 +505,8 @@ output to a file (names in brackets). Mask identities before sending.
 8. The login shell [`shell.txt`]: `ssh root@$STICK` (interactive), then
    `echo $YASH_VERSION`, `odi <Tab><Tab>`, Up for the last command, and
    `grep -E 'VmRSS|VmHWM' /proc/$$/status; grep MemFree /proc/meminfo`.
-   Expected: the version, `odi`'s commands with descriptions (once `odi`
-   has `__complete`), the history, and the memory lines as they are.
+   Expected: the version, `odi`'s commands with descriptions, the
+   history, and the memory lines as they are.
 
 Leave it running for a while (an hour if the owner agrees) and repeat checks
 2 and 3, then decide with the owner.
