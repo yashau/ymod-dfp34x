@@ -149,7 +149,9 @@ interface facing the stick, with no VLAN interface.
   `vid` is the PON-side VID (66), never 10. On the 2IY3 this needs the ME 171
   attach patch, which turns off the OLT's VLAN translation for the port
   ([odi-toml.md](odi-toml.md#vlan); design in
-  [custom-firmware.md](custom-firmware.md#the-lan-ports-vlan)).
+  [custom-firmware.md](custom-firmware.md#the-lan-ports-vlan)). Downstream
+  the tag comes off only with the `libomci-mib` patch: stock, the downstream
+  rule keeps VID 66 (`/proc/omci/l2`: `Ctag action: Transparent`).
 
 ## DFP-34X-2IY3
 
@@ -190,11 +192,17 @@ yMod does four things about it:
 
 - **The OLT's rate limits as it asks.** The stock `mib_Dot1RateLimiter.so`
   reads each TrafficDescriptor's CIR alone; Calix sets only PIR, hence the
-  0-kbps meters. yMod mounts a patched copy that uses max(CIR, PIR) (and
-  max(CBS, PBS) for the burst), in every mode
+  0-kbps meters. A second writer sets the same meters when the UNI joins the
+  bridge, again from CIR alone: `libomci_mib.so`'s
+  `omci_update_dot1_rate_limiter_port_mask`. With only the first patched, a
+  stick still showed `rg-meter 0..2 rate=0`. yMod mounts patched copies of
+  both, in every mode, that use max(CIR, PIR) for the rate and max(CBS, PBS)
+  for the burst, or RG's default bucket 0x3fff when, as on Calix, the OLT
+  gives neither
   ([custom-firmware.md](custom-firmware.md#patched-stock-binaries)). pf_rg
   turns PIR 3000 into a meter of about 23 kbps (3000 × 8 / 1024), not 0. The
-  rate on a stick is still to be read (`diag meter get`).
+  rate and bucket on a stick are still to be read (`odi probe`'s `rg-meter`
+  lines).
 
 - **The management trap.** An RG ACL sends frames from the LAN port to br0's
   MAC to the CPU, whatever the VLAN or the meter. `odi init` adds it, and
