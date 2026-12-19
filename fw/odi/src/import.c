@@ -400,10 +400,14 @@ int import_map(const struct xmlvals *x, struct cfg *c, FILE *warnf)
 						ix.n++;
 				}
 			}
-			if (v && (v = num(x, X_OMCC_VER)) >= 0)
-				set_i(&ix, "omci.omcc_version", v, X_OMCC_VER);
 		}
 	}
+	/* Stock keeps the stored OMCC_VER in every mode: its boot runs
+	 * checkOMCImib(-1) (libmib 3ce70, from checkOMCI_startup), which
+	 * rewrites the versions and returns before OMCC_VER (mib 289);
+	 * only a call with a new mode sets that mode's own. */
+	if ((v = num(x, X_OMCC_VER)) >= 0)
+		set_i(&ix, "omci.omcc_version", v, X_OMCC_VER);
 
 	if ((v = num(x, X_LOGFILE)) >= 0) {
 		if (v < 9 && logname[v])

@@ -1839,12 +1839,20 @@ static void test_import(void)
 	CHECK_STR(cfg_str(&c1, K("identity.loid")), "new");
 	CHECK_STR(cfg_str(&c1, K("identity.loid_password")), "npw");
 
-	/* generic mode: versions and OMCC stay with the table */
+	/* generic mode: the versions stay with U-Boot's; OMCC_VER is kept in
+	 * every mode, as stock's boot keeps it (libmib checkOMCImib(-1)
+	 * returns after the versions) */
 	strcpy(x.v[X_OLT_MODE], "0");
 	cfg_init(&c1);
 	import_warn(&x, &c1, &n);
 	CHECK_STR(cfg_list_item(&c1, K("omci.sw_version"), 0), "");
-	CHECK(cfg_int(&c1, K("omci.omcc_version")) == 0);
+	CHECK(cfg_int(&c1, K("omci.omcc_version")) == 160);
+	/* and with an OMCI_OLT_MODE odi does not know */
+	strcpy(x.v[X_OLT_MODE], "9");
+	cfg_init(&c1);
+	import_warn(&x, &c1, &n);
+	CHECK(cfg_int(&c1, K("omci.omcc_version")) == 160);
+	strcpy(x.v[X_OLT_MODE], "0");
 
 	/* what does not map warns and keeps the default; secrets masked */
 	strcpy(x.v[X_SDS_MODE], "9");
