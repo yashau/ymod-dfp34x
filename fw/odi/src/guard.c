@@ -1,6 +1,7 @@
 /* The trial guard; see guard.h. */
 #include "guard.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -349,6 +350,36 @@ static void guard_loop(const struct hw *h, int initpid)
 	}
 }
 
+/* Closes every fd above 2 that the process has open, as /proc/self/fd
+ * lists them: only those, so no close lands on a number that is not
+ * open. Below the fd limit: a tool watching the process (valgrind) may
+ * keep its own above it. */
+static void close_inherited(void)
+{
+	long max = sysconf(_SC_OPEN_MAX);
+	int fds[64], n, k;
+
+	do {
+		DIR *d = opendir("/proc/self/fd");
+		const struct dirent *e;
+
+		if (!d)
+			return;
+		n = 0;
+		while (n < (int)(sizeof(fds) / sizeof(fds[0])) && (e = readdir(d))) {
+			int fd = e->d_name[0] >= '0' && e->d_name[0] <= '9'
+				     ? (int)str_num(e->d_name, -1, INT_MAX)
+				     : -1;
+
+			if (fd > 2 && fd != dirfd(d) && (max < 0 || fd < max))
+				fds[n++] = fd;
+		}
+		closedir(d);
+		for (k = 0; k < n; k++)
+			close(fds[k]);
+	} while (n == (int)(sizeof(fds) / sizeof(fds[0])));
+}
+
 int guard_arm(const struct hw *h, int bank, unsigned timeout, int omci, int port)
 {
 	struct gstate g;
@@ -384,9 +415,10 @@ int guard_arm(const struct hw *h, int bank, unsigned timeout, int omci, int port
 	}
 	/* Nothing else from odi init (the /dev/null fd above included), above
 	 * all not the run-directory lock (a guard holding it would block every
-	 * odi command, --commit too). */
-	for (fd = 3; fd < 256; fd++)
-		close(fd);
+	 * odi command, --commit too): that one by its owner, whatever
+	 * /proc says. */
+	unlock_run();
+	close_inherited();
 	guard_loop(h, g.initpid);
 	_exit(0);
 }
