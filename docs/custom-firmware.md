@@ -18,7 +18,7 @@ read-only output of a running stick.
 
 | | Stock | New |
 |---|---|---|
-| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,589,248 bytes, 983 KB free ([sizes](#image-size)) |
+| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,806,336 bytes, 766 KB free ([sizes](#image-size)) |
 | Resident processes | configd, omci_app, pondetect, sfpapp, systemd, spppd, boa, udhcpd, dnsmasq, inetd, login | omci_app, dropbear, `odi` daemon, init, console shell |
 | Settings | `lastgood.xml` + `lastgood_hs.xml`, read through configd | `/var/config/odi.toml` |
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |
@@ -312,18 +312,20 @@ Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
 The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
-blocks, one ed25519 key) measures **1,589,248 bytes, 983,040 free** (38 %
-of the partition; main 4e26712, 2026-12-20). The debug image is 1,609,728
-bytes. Each part packed on its own (LZMA, 128 KiB blocks; the build log
-prints these):
+blocks, one ed25519 key) measures **1,806,336 bytes, 765,952 free** (30 %
+of the partition; feat/yash 81865ef, 2026-12-20). Before yash (main
+4e26712) it was 1,589,248 bytes, 983,040 free, and the debug image
+1,609,728 bytes. Each part packed on its own (LZMA, 128 KiB blocks; the
+build log prints these):
 
 | Part | Bytes |
 |---|---|
 | Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 962,560 |
-| `busybox` (825,788 uncompressed) | 327,680 |
-| `dropbearmulti` (340,124) | 139,264 |
-| `odi` (410,332) | 159,744 |
-| `yash` with `libtinfo`, and `/usr/share/yash` ([Login shell](#login-shell)) | two rows of the build log; not in the image measured above |
+| `busybox` | 331,776 |
+| `dropbearmulti` (340,124 uncompressed) | 139,264 |
+| `odi` | 163,840 |
+| `yash` with `libtinfo` (583,088; [Login shell](#login-shell)) | 204,800 |
+| yash's completion scripts, `/usr/share/yash` (9 files, 57,434) | 12,288 |
 | `fw/image/root` + keys | 4,096 |
 
 The free space is smaller than the trial tree's because the static BusyBox
@@ -336,7 +338,7 @@ life of the mount, so its fixed cost is four blocks: 1 MiB at the stock
 256 KiB, 512 KiB at 128 KiB, and 4 MiB with the 1 MiB blocks that
 [tools/build-rootfs.sh](../tools/build-rootfs.sh) and the SSH firmware
 currently use. Smaller blocks also mean less to decompress per page fault. The
-128 KiB image leaves 983 KB free. Realtek's LZMA squashfs may differ
+128 KiB image leaves 766 KB free. Realtek's LZMA squashfs may differ
 from mainline here; the live SSH-image stick shows 8 MB of unreclaimable slab,
 and comparing it with the stock bank settles it
 ([Verify](#verify-on-a-stick)).
