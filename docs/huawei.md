@@ -11,10 +11,11 @@ and hardware version strings were not needed.
 
 ## 1. OLT mode
 
-Not in the web UI; set it over SSH:
+Not in the web UI; set it from the shell (SSH on the 2C3, telnet on a stock
+2IY3):
 
 ```sh
-flash set OMCI_OLT_MODE 1    # 1 = Huawei (0 = stock, 2 = ZTE, 3 = custom)
+flash set OMCI_OLT_MODE 1    # 1 = Huawei (0 = generic, 2 = ZTE, 3 = custom)
 flash set DEVICE_TYPE 0      # bridge (see stock-firmware.md); the 2IY3 ships with 1
 mib commit
 ```
@@ -73,5 +74,37 @@ same as with the original ONT.
 
 ## SFP host interface
 
-In a MikroTik hEX S `sfp1` cage: firmware default `LAN_SDS_MODE` (1000BASE-X),
+DFP-34X-2C3 in a MikroTik hEX S `sfp1` cage: `LAN_SDS_MODE` as shipped (1, 1000BASE-X),
 `sfp1` set to `auto-negotiation=no speed=1G-baseT-full`. See [mikrotik.md](mikrotik.md).
+
+## yMod (2IY3)
+
+**Untested on yMod**: no yMod stick has run on a Huawei OLT yet. What the
+code supports:
+
+```toml
+[omci]
+olt_mode = "huawei"               # Huawei's software and OMCC versions
+
+[vlan]
+mode = "auto"                     # router tags the service VLAN, e.g. 100
+```
+
+The identity goes in `[identity]` as in [odi-toml.md](odi-toml.md#identity).
+yMod is always a bridge (no `DEVICE_TYPE`). A stick set up on stock as above
+imports all of it on yMod's first boot, PVID mode included.
+
+- `vlan.mode = "auto"` (the default): the OLT's rules as given, and the
+  router tags the service VLAN (a VLAN interface, as with the original ONT
+  when it bridges). Expected to work; untested on yMod.
+- Fallback, `vlan.mode = "pvid"` with `vlan.vid = 100`: the router runs its
+  WAN client untagged. `vid` is the PON-side VID; `odi show status`'s
+  `vlan` line shows what the OLT expects ([odi-toml.md](odi-toml.md#vlan)).
+
+```sh
+odi set vlan.mode pvid
+odi set vlan.vid 100
+odi config apply                  # [vlan] is used from the next boot
+```
+
+Then reboot.
