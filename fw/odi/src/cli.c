@@ -10,215 +10,215 @@
 #define NAMES_MAX CLI_WORDS_MAX
 #define SEGS_MAX 8    /* dotted segments in a key */
 
-/* ---- the grammar ---- */
+/* ---- the grammar ----
+ *
+ * Every node and option is written with all its fields, in order: the
+ * macro's arity (and -Wmissing-field-initializers on these positional
+ * initializers) leaves no field to a compiler's view of designated
+ * ones, which differs between gcc versions. Lists are named arrays, as
+ * a compound literal's commas cannot sit inside a macro's argument. */
+#define NODE(name, help, subs, opts, flags, arg, usage) \
+	{ name, help, subs, opts, flags, arg, usage }
+#define NODE_END NODE(NULL, NULL, NULL, NULL, 0, CA_NONE, NULL)
+#define OPT(name, arg, help, flags, group) { name, arg, help, flags, group }
+#define OPT_END OPT(NULL, NULL, NULL, 0, 0)
+
+static const struct cli_opt counters_opts[] = {
+	OPT("lan", NULL, "the LAN port only", 0, 1),
+	OPT("pon", NULL, "the PON port only", 0, 1),
+	OPT("--all", NULL, "every counter, zeros too", 0, 0),
+	OPT("--clear", NULL, "zero them after showing", CF_FULL, 0),
+	OPT_END,
+};
 
 static const struct cli_node show_subs[] = {
-	{ .name = "status", .help = "summary (the default)" },
-	{ .name = "system", .help = "odi, firmware banks, safe mode" },
-	{ .name = "identity", .help = "GPON identity and MAC" },
-	{ .name = "pon", .help = "PON state and recovery" },
-	{ .name = "optics", .help = "optical module readings" },
-	{ .name = "omci", .help = "OMCI: omci_app and the OLT's settings" },
-	{ .name = "time", .help = "clock and NTP" },
-	{ .name = "dns", .help = "resolvers; resolve a name once", .arg = CA_FREE },
-	{ .name = "counters",
-	  .help = "port counters",
-	  .opts = (const struct cli_opt[]){ { "lan", NULL, "the LAN port only", 0, 1 },
-					    { "pon", NULL, "the PON port only", 0, 1 },
-					    { "--all", NULL, "every counter, zeros too", 0, 0 },
-					    { "--clear", NULL, "zero them after showing", CF_FULL, 0 },
-					    { NULL, NULL, NULL, 0, 0 } } },
-	{ .name = NULL },
+	NODE("status", "summary (the default)", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("system", "odi, firmware banks, safe mode", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("identity", "GPON identity and MAC", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("pon", "PON state and recovery", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("optics", "optical module readings", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("omci", "OMCI: omci_app and the OLT's settings", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("time", "clock and NTP", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("dns", "resolvers; resolve a name once", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("counters", "port counters", NULL, counters_opts, 0, CA_NONE, NULL),
+	NODE_END,
 };
 
 static const struct cli_opt which_diff[] = {
-	{ "applied", NULL, "against the applied config (the default)", 0, 1 },
-	{ "startup", NULL, "against odi.toml", 0, 1 },
-	{ NULL, NULL, NULL, 0, 0 },
+	OPT("applied", NULL, "against the applied config (the default)", 0, 1),
+	OPT("startup", NULL, "against odi.toml", 0, 1),
+	OPT_END,
 };
 
 static const struct cli_opt confirm_opt[] = {
-	{ "--confirm", "<time>", "roll back unless confirmed in time (30s..24h)", 0, 0 },
-	{ NULL, NULL, NULL, 0, 0 },
+	OPT("--confirm", "<time>", "roll back unless confirmed in time (30s..24h)", 0, 0),
+	OPT_END,
+};
+
+static const struct cli_opt config_show_opts[] = {
+	OPT("pending", NULL, "the pending one (the default)", 0, 1),
+	OPT("applied", NULL, "the applied one", 0, 1),
+	OPT("startup", NULL, "odi.toml", 0, 1),
+	OPT("--all", NULL, "defaults too", 0, 0),
+	OPT("--reveal", NULL, "secrets unmasked", 0, 0),
+	OPT_END,
+};
+
+static const struct cli_opt config_keys_opts[] = {
+	OPT("--markdown", NULL, "as docs/odi-reference.md", 0, 0),
+	OPT_END,
 };
 
 static const struct cli_node config_subs[] = {
-	{ .name = "diff", .help = "pending changes", .opts = which_diff },
-	{ .name = "apply", .help = "apply the pending config", .opts = confirm_opt },
-	{ .name = "confirm", .help = "keep an apply --confirm" },
-	{ .name = "rollback", .help = "undo an apply --confirm now", .flags = CF_FULL },
-	{ .name = "save", .help = "write the applied config to odi.toml" },
-	{ .name = "show",
-	  .help = "a config as TOML",
-	  .opts = (const struct cli_opt[]){ { "pending", NULL, "the pending one (the default)", 0, 1 },
-					    { "applied", NULL, "the applied one", 0, 1 },
-					    { "startup", NULL, "odi.toml", 0, 1 },
-					    { "--all", NULL, "defaults too", 0, 0 },
-					    { "--reveal", NULL, "secrets unmasked", 0, 0 },
-					    { NULL, NULL, NULL, 0, 0 } } },
-	{ .name = "keys",
-	  .help = "every config key",
-	  .opts = (const struct cli_opt[]){ { "--markdown", NULL, "as docs/odi-reference.md", 0, 0 },
-					    { NULL, NULL, NULL, 0, 0 } } },
-	{ .name = "boot", .help = "(for init)", .flags = CF_FULL },
-	{ .name = "tick", .help = "(for the daemon)", .flags = CF_FULL },
-	{ .name = NULL },
+	NODE("diff", "pending changes", NULL, which_diff, 0, CA_NONE, NULL),
+	NODE("apply", "apply the pending config", NULL, confirm_opt, 0, CA_NONE, NULL),
+	NODE("confirm", "keep an apply --confirm", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("rollback", "undo an apply --confirm now", NULL, NULL, CF_FULL, CA_NONE, NULL),
+	NODE("save", "write the applied config to odi.toml", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("show", "a config as TOML", NULL, config_show_opts, 0, CA_NONE, NULL),
+	NODE("keys", "every config key", NULL, config_keys_opts, 0, CA_NONE, NULL),
+	NODE("boot", "(for init)", NULL, NULL, CF_FULL, CA_NONE, NULL),
+	NODE("tick", "(for the daemon)", NULL, NULL, CF_FULL, CA_NONE, NULL),
+	NODE_END,
+};
+
+static const struct cli_opt install_opts[] = {
+	OPT("--manifest", "<rootfs.bin.manifest>", "the build's manifest", 0, 1),
+	OPT("--commit", NULL, "keep the bank running on trial", CF_FULL, 1),
+	OPT_END,
 };
 
 static const struct cli_node firmware_subs[] = {
-	{ .name = "install",
-	  .help = "write the other bank and trial-boot it",
-	  .flags = CF_FULL,
-	  .arg = CA_FREE,
-	  .opts =
-	      (const struct cli_opt[]){
-		  { "--manifest", "<rootfs.bin.manifest>", "the build's manifest", 0, 1 },
-		  { "--commit", NULL, "keep the bank running on trial", CF_FULL, 1 },
-		  { NULL, NULL, NULL, 0, 0 } } },
-	{ .name = "status", .help = "both banks" },
-	{ .name = NULL },
+	NODE("install", "write the other bank and trial-boot it", NULL, install_opts, CF_FULL,
+	     CA_FREE, NULL),
+	NODE("status", "both banks", NULL, NULL, 0, CA_NONE, NULL),
+	NODE_END,
+};
+
+static const struct cli_node safe_mode_subs[] = {
+	NODE("off", "the next boot is normal", NULL, NULL, CF_FULL, CA_NONE, NULL),
+	NODE_END,
+};
+
+static const struct cli_opt restore_opts[] = {
+	OPT("--force", NULL, "without asking", CF_FULL, 0),
+	OPT("--confirm", "<time>", "roll back unless confirmed in time (30s..24h)", 0, 0),
+	OPT_END,
 };
 
 static const struct cli_node system_subs[] = {
-	{ .name = "firmware", .help = "firmware banks", .subs = firmware_subs },
-	{ .name = "safe-mode",
-	  .help = "boot-loop safe mode",
-	  .subs = (const struct cli_node[]){ { .name = "off",
-					       .help = "the next boot is normal",
-					       .flags = CF_FULL },
-					     { .name = NULL } } },
-	{ .name = "backup", .help = "odi.toml, identity, host key, stock XML", .arg = CA_FREE },
-	{ .name = "restore",
-	  .help = "restore a backup",
-	  .flags = CF_FULL,
-	  .arg = CA_FREE,
-	  .opts = (const struct cli_opt[]){ { "--force", NULL, "without asking", CF_FULL, 0 },
-					    { "--confirm", "<time>",
-					      "roll back unless confirmed in time (30s..24h)", 0, 0 },
-					    { NULL, NULL, NULL, 0, 0 } } },
-	{ .name = NULL },
+	NODE("firmware", "firmware banks", firmware_subs, NULL, 0, CA_NONE, NULL),
+	NODE("safe-mode", "boot-loop safe mode", safe_mode_subs, NULL, 0, CA_NONE, NULL),
+	NODE("backup", "odi.toml, identity, host key, stock XML", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("restore", "restore a backup", NULL, restore_opts, CF_FULL, CA_FREE, NULL),
+	NODE_END,
 };
 
 #ifdef ODI_DEBUG
 /* --fresh is for the ring kinds only: a word of its own before them */
 static const struct cli_node debug_log_rings[] = {
-	{ .name = "snap", .help = "snapshots", .arg = CA_FREE },
-	{ .name = "fast", .help = "the fast ring", .arg = CA_FREE },
-	{ .name = "link", .help = "link events", .arg = CA_FREE },
-	{ .name = NULL },
+	NODE("snap", "snapshots", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("fast", "the fast ring", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("link", "link events", NULL, NULL, 0, CA_FREE, NULL),
+	NODE_END,
 };
 
 static const struct cli_node debug_log_subs[] = {
-	{ .name = "--fresh", .help = "start the ring afresh", .flags = CF_FULL, .subs = debug_log_rings },
-	{ .name = "boot", .help = "the boot log", .arg = CA_FREE },
-	{ .name = "snap", .help = "snapshots", .arg = CA_FREE },
-	{ .name = "fast", .help = "the fast ring", .arg = CA_FREE },
-	{ .name = "link", .help = "link events", .arg = CA_FREE },
-	{ .name = "pon", .help = "PON events", .arg = CA_FREE },
-	{ .name = NULL },
+	NODE("--fresh", "start the ring afresh", debug_log_rings, NULL, CF_FULL, CA_NONE, NULL),
+	NODE("boot", "the boot log", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("snap", "snapshots", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("fast", "the fast ring", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("link", "link events", NULL, NULL, 0, CA_FREE, NULL),
+	NODE("pon", "PON events", NULL, NULL, 0, CA_FREE, NULL),
+	NODE_END,
+};
+
+static const struct cli_node debug_probe_subs[] = {
+	NODE("state", "the boot state", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("switch", "switch registers", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("pon", "PON registers", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("counters", "counters", NULL, NULL, 0, CA_NONE, NULL),
+	NODE_END,
 };
 #endif
+
+static const struct cli_opt log_opts[] = {
+	OPT("-f", NULL, "follow", 0, 0),
+	OPT("-n", "<lines>", "the last lines only", 0, 0),
+	OPT_END,
+};
+
+static const struct cli_opt probe_opts[] = {
+	OPT("-v", NULL, "verbose", 0, 0),
+	OPT_END,
+};
+
+static const struct cli_opt daemon_opts[] = {
+	OPT("--foreground", NULL, "log to stderr too", 0, 0),
+	OPT("--passes", "<n>", "stop after n passes (tests)", 0, 0),
+	OPT_END,
+};
+
+static const struct cli_node clock_subs[] = {
+	NODE("save", "save the fake-hwclock", NULL, NULL, 0, CA_NONE, NULL),
+	NODE_END,
+};
 
 static const struct cli_node commands[] = {
-	{ .name = "show",
-	  .help = "the stick's state",
-	  .subs = show_subs,
-	  .usage = "odi show [status|system|identity|pon|optics|omci|time]\n"
-		   "odi show dns [<name>]         resolvers; resolve a name once\n"
-		   "odi show counters [lan|pon] [--all] [--clear]\n" },
-	{ .name = "log",
-	  .help = "the log ring",
-	  .opts = (const struct cli_opt[]){ { "-f", NULL, "follow", 0, 0 },
-					    { "-n", "<lines>", "the last lines only", 0, 0 },
-					    { NULL, NULL, NULL, 0, 0 } },
-	  .usage = "odi log [-f] [-n <lines>]     the log ring (odi daemon keeps it in RAM)\n" },
-	{ .name = "set",
-	  .help = "change the pending config",
-	  .arg = CA_KEYVAL,
-	  .usage =
-	      "odi set <key> <value>...      change the pending config (values literal: -15)\n" },
-	{ .name = "unset",
-	  .help = "a key back to its default",
-	  .arg = CA_KEY,
-	  .usage = "odi unset <key>               back to the default\n" },
-	{ .name = "config",
-	  .help = "diff, apply, confirm, save",
-	  .subs = config_subs,
-	  .usage = "odi config diff [applied|startup]\n"
-		   "odi config apply [--confirm <time>]\n"
-		   "odi config confirm | rollback | save\n"
-		   "odi config show [pending|applied|startup] [--all] [--reveal]\n"
-		   "odi config keys [--markdown]  --markdown: docs/odi-reference.md\n"
-		   "odi config boot | tick        (for init and the daemon)\n" },
-	{ .name = "import",
-	  .help = "stock settings into the pending config",
-	  .usage = "odi import                    stock lastgood*.xml -> pending config\n" },
-	{ .name = "system",
-	  .help = "firmware, safe mode, backup",
-	  .subs = system_subs,
-	  .usage = "odi system firmware install --manifest <rootfs.bin.manifest> [<image>]  (stdin "
-		   "if no file)\n"
-		   "odi system firmware install --commit\n"
-		   "odi system firmware status\n"
-		   "odi system safe-mode [off]    boot-loop safe mode; off: next boot normal\n"
-		   "odi system backup [<file>]    odi.toml, identity, host key, stock XML\n"
-		   "odi system restore [<file>] [--force] [--confirm <time>]\n" },
-	{ .name = "probe",
-	  .help = "read-only RTDRV layout check",
-	  .opts = (const struct cli_opt[]){ { "-v", NULL, "verbose", 0, 0 },
-					    { NULL, NULL, NULL, 0, 0 } },
-	  .usage = "odi probe [-v]                read-only RTDRV layout check\n" },
-	{ .name = "version",
-	  .help = "version and image manifest",
-	  .usage = "odi version                   odi's version and the image's manifest\n" },
-	{ .name = "--version",
-	  .help = "odi's version only",
-	  .usage = "odi --version                 odi's version only\n" },
-	{ .name = "init",
-	  .help = "(run by the image's init)",
-	  .flags = CF_FULL,
-	  .usage = "odi init                      (run by the image's init)\n" },
-	{ .name = "daemon",
-	  .help = "(run by the image's init)",
-	  .flags = CF_FULL,
-	  .opts = (const struct cli_opt[]){ { "--foreground", NULL, "log to stderr too", 0, 0 },
-					    { "--passes", "<n>", "stop after n passes (tests)", 0, 0 },
-					    { NULL, NULL, NULL, 0, 0 } },
-	  .usage = "odi daemon [--foreground] [--passes <n>]  (run by the image's init; --passes: "
-		   "tests)\n" },
-	{ .name = "sshd",
-	  .help = "(run by the image's init)",
-	  .flags = CF_FULL,
-	  .usage = "odi sshd                      (run by the image's init)\n" },
-	{ .name = "clock",
-	  .help = "(at shutdown)",
-	  .flags = CF_FULL,
-	  .subs = (const struct cli_node[]){ { .name = "save", .help = "save the fake-hwclock" },
-					     { .name = NULL } },
-	  .usage = "odi clock save                (at shutdown: the fake-hwclock)\n" },
-	{ .name = "flash",
-	  .help = "(the flash shim omci_app calls)",
-	  .flags = CF_FULL | CF_RAW,
-	  .usage =
-	      "odi flash get|set|all ...     the flash shim omci_app calls (also run as flash)\n" },
+	NODE("show", "the stick's state", show_subs, NULL, 0, CA_NONE,
+	     "odi show [status|system|identity|pon|optics|omci|time]\n"
+	     "odi show dns [<name>]         resolvers; resolve a name once\n"
+	     "odi show counters [lan|pon] [--all] [--clear]\n"),
+	NODE("log", "the log ring", NULL, log_opts, 0, CA_NONE,
+	     "odi log [-f] [-n <lines>]     the log ring (odi daemon keeps it in RAM)\n"),
+	NODE("set", "change the pending config", NULL, NULL, 0, CA_KEYVAL,
+	     "odi set <key> <value>...      change the pending config (values literal: -15)\n"),
+	NODE("unset", "a key back to its default", NULL, NULL, 0, CA_KEY,
+	     "odi unset <key>               back to the default\n"),
+	NODE("config", "diff, apply, confirm, save", config_subs, NULL, 0, CA_NONE,
+	     "odi config diff [applied|startup]\n"
+	     "odi config apply [--confirm <time>]\n"
+	     "odi config confirm | rollback | save\n"
+	     "odi config show [pending|applied|startup] [--all] [--reveal]\n"
+	     "odi config keys [--markdown]  --markdown: docs/odi-reference.md\n"
+	     "odi config boot | tick        (for init and the daemon)\n"),
+	NODE("import", "stock settings into the pending config", NULL, NULL, 0, CA_NONE,
+	     "odi import                    stock lastgood*.xml -> pending config\n"),
+	NODE("system", "firmware, safe mode, backup", system_subs, NULL, 0, CA_NONE,
+	     "odi system firmware install --manifest <rootfs.bin.manifest> [<image>]  (stdin "
+	     "if no file)\n"
+	     "odi system firmware install --commit\n"
+	     "odi system firmware status\n"
+	     "odi system safe-mode [off]    boot-loop safe mode; off: next boot normal\n"
+	     "odi system backup [<file>]    odi.toml, identity, host key, stock XML\n"
+	     "odi system restore [<file>] [--force] [--confirm <time>]\n"),
+	NODE("probe", "read-only RTDRV layout check", NULL, probe_opts, 0, CA_NONE,
+	     "odi probe [-v]                read-only RTDRV layout check\n"),
+	NODE("version", "version and image manifest", NULL, NULL, 0, CA_NONE,
+	     "odi version                   odi's version and the image's manifest\n"),
+	NODE("--version", "odi's version only", NULL, NULL, 0, CA_NONE,
+	     "odi --version                 odi's version only\n"),
+	NODE("init", "(run by the image's init)", NULL, NULL, CF_FULL, CA_NONE,
+	     "odi init                      (run by the image's init)\n"),
+	NODE("daemon", "(run by the image's init)", NULL, daemon_opts, CF_FULL, CA_NONE,
+	     "odi daemon [--foreground] [--passes <n>]  (run by the image's init; --passes: "
+	     "tests)\n"),
+	NODE("sshd", "(run by the image's init)", NULL, NULL, CF_FULL, CA_NONE,
+	     "odi sshd                      (run by the image's init)\n"),
+	NODE("clock", "(at shutdown)", clock_subs, NULL, CF_FULL, CA_NONE,
+	     "odi clock save                (at shutdown: the fake-hwclock)\n"),
+	NODE("flash", "(the flash shim omci_app calls)", NULL, NULL, CF_FULL | CF_RAW, CA_NONE,
+	     "odi flash get|set|all ...     the flash shim omci_app calls (also run as flash)\n"),
 #ifdef ODI_DEBUG
-	{ .name = "debug-log",
-	  .help = "the debug log (debug image)",
-	  .subs = debug_log_subs,
-	  .usage = "odi debug-log [--fresh] boot|snap|fast|link|pon [text...]  (debug image)\n" },
-	{ .name = "debug-probe",
-	  .help = "debug probes (debug image)",
-	  .subs = (const struct cli_node[]){ { .name = "state", .help = "the boot state" },
-					     { .name = "switch", .help = "switch registers" },
-					     { .name = "pon", .help = "PON registers" },
-					     { .name = "counters", .help = "counters" },
-					     { .name = NULL } },
-	  .usage = "odi debug-probe state|switch|pon|counters  (debug image)\n" },
+	NODE("debug-log", "the debug log (debug image)", debug_log_subs, NULL, 0, CA_NONE,
+	     "odi debug-log [--fresh] boot|snap|fast|link|pon [text...]  (debug image)\n"),
+	NODE("debug-probe", "debug probes (debug image)", debug_probe_subs, NULL, 0, CA_NONE,
+	     "odi debug-probe state|switch|pon|counters  (debug image)\n"),
 #endif
-	{ .name = NULL },
+	NODE_END,
 };
 
-const struct cli_node cli_root = { .subs = commands };
+const struct cli_node cli_root = NODE(NULL, NULL, commands, NULL, 0, CA_NONE, NULL);
 
 static const char *const bools[] = { "true", "false", NULL };
 
