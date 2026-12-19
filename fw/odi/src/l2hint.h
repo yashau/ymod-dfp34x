@@ -48,16 +48,4 @@ int l2_save(const struct l2rule *r, int n, int vid);
  * when it is not the one vlan.vid asks for. */
 void l2_hint(const char *lead, FILE *out);
 
-/* /proc/lan_sds/eeprom gives a read nothing back on a stick: like
- * /proc/omci/l2, what it has goes to the kernel log. odi daemon starts a
- * capture, reads the file, and a few seconds later keeps every kernel
- * line logd fed it meanwhile (level and stamp cut) in P_EEPROMLOG, which
- * `odi show optics` parses (sfp_a0_parse) when the file itself is
- * empty. At most EEP_LOG_MAX bytes; lines past it are dropped. */
-#define EEP_LOG_MAX 4096
-void eep_scan_start(void);
-void eep_kmsg(const char *line);
-/* The bytes kept, or -1 (no capture running, or the write failed). */
-int eep_scan_end(void);
-
 #endif

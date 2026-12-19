@@ -739,24 +739,6 @@ static void pass_sfp_app(const struct hw *h, int n)
 	atomic_write(odi_path(P_SFPAPP), line, strlen(line));
 }
 
-/* /proc/lan_sds/eeprom read back from the kernel log (l2hint.h): once,
- * EEP_AT passes after the daemon starts (logd reads the kernel log by
- * then), kept L2_SCAN_WAIT passes later. */
-#define EEP_AT 5
-static void pass_eeprom(const struct hw *h, int n)
-{
-	char buf[64];
-
-	if (n == EEP_AT) {
-		eep_scan_start();
-		/* the read makes the driver print the page; what it returns
-		 * is nothing */
-		(void)h->read_file(h->ctx, "/proc/lan_sds/eeprom", buf, sizeof(buf));
-	} else if (n == EEP_AT + L2_SCAN_WAIT) {
-		(void)eep_scan_end();
-	}
-}
-
 /* One pass: the timed work, every tick. */
 static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 {
@@ -799,7 +781,6 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 		ladder_pass(h, &d->ladder, 0, o);
 #endif
 	pass_sfp_app(h, n);
-	pass_eeprom(h, n);
 	agent_pass(h, n, locked ? &s : NULL, reloaded, o);
 	if (n % 5 == 0)
 		pass_health(h, now);

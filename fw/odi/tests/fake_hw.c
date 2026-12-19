@@ -943,22 +943,6 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 			l2_kmsg(line);
 		return 0;
 	}
-	/* the host's A0 page, as a stick's lan_sds driver is thought to
-	 * give it: ODI_FAKE_ROOT/fake/eeprom-kmsg's lines to the kernel log
-	 * (eep_kmsg), nothing to the read */
-	if (!strcmp(path, "/proc/lan_sds/eeprom")) {
-		static char ek[4096];
-		const char *line;
-		char *save = NULL;
-
-		logf_("read /proc/lan_sds/eeprom");
-		if ((r = root_file("/fake/eeprom-kmsg", ek, sizeof(ek) - 1)) < 0)
-			return root_file(path, buf, cap);
-		ek[r] = 0;
-		for (line = strtok_r(ek, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
-			eep_kmsg(line);
-		return 0;
-	}
 	if ((r = root_file(path, buf, cap)) >= 0)
 		return r;
 	if (!strcmp(path, "/proc/lan_sds/lan_sds_cfg"))

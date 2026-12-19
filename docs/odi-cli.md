@@ -138,7 +138,7 @@ the [PON stall recovery](custom-firmware.md#pon-stall-recovery) state, or
 
 ### odi show optics
 
-`vendor` and `part` as the host reads them (`/proc/lan_sds/eeprom`, the A0h
+`vendor` and `part` as the host reads them (`/proc/lan_sds/dump_eeprom`, the A0h
 page), `optics-vendor` and `optics-part` from the optics' own EEPROM, then
 temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
 bytes in brackets).

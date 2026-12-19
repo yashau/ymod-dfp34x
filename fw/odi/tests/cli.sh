@@ -441,36 +441,49 @@ run 0 show pon
 run 0 show optics
 has 'rx power      -20.00 dBm' "$T/out"
 has '^optics-part   DFP-34X-2C2 ' "$T/out"
-has '^part          (/proc/lan_sds/eeprom ' "$T/out"
-# vendor and part: the host's A0 page (/proc/lan_sds/eeprom), as a hex
-# dump or raw; the optics' own (the driver's transceiver) apart
+has '^part          (/proc/lan_sds/dump_eeprom not readable: ' "$T/out"
+# vendor and part: the host's A0 page as /proc/lan_sds/dump_eeprom prints
+# it (the layout a stick printed; the bytes made up); the optics' own (the
+# driver's transceiver) apart
 mkdir -p "$T/root/proc/lan_sds"
-a0() { # <format: hex|raw>
+eeprom() { # <rows to drop, as offsets: 0x20 ...>
 	python3 -I -c '
 import sys
-a = bytearray(96)
-a[0] = 3
-a[20:36] = b"ODI".ljust(16)
-a[40:56] = b"DFP-34X-2IY3".ljust(16)
-if sys.argv[1] == "raw":
-    sys.stdout.buffer.write(bytes(a))
-else:
-    for o in range(0, 96, 16):
-        print("%04x: %s" % (o, " ".join("%02x" % b for b in a[o:o + 16])))
-' "$1" >"$T/root/proc/lan_sds/eeprom"
+m = bytearray(512)
+m[0:2] = b"\x03\x04"
+m[20:36] = b"ODI".ljust(16)
+m[40:56] = b"DFP-34X-2IY3".ljust(16)
+m[68:84] = b"SN0123456789".ljust(16)
+m[0x160:0x162] = b"\x12\x34"                 # A2h, as DDM would
+drop = [int(a, 0) for a in sys.argv[1:]]
+print("EEPROM:")
+print("      " + " ".join("%02x" % c for c in range(16)))
+print()
+for o in range(0, 512, 16):
+    if o not in drop:
+        print("%04x  %s " % (o, " ".join("%02x" % b for b in m[o:o + 16])))
+' "$@" >"$T/root/proc/lan_sds/dump_eeprom"
 }
 export ODI_FAKE_ROOT="$T/root"
-for f in hex raw; do
-	a0 $f
-	run 0 show optics
-	has '^vendor        ODI$' "$T/out"
-	has '^part          DFP-34X-2IY3$' "$T/out"
-	has '^optics-vendor VENDOR NAME ' "$T/out"
-	has '^optics-part   DFP-34X-2C2 ' "$T/out"
-done
-printf 'garbage\n' >"$T/root/proc/lan_sds/eeprom"
+eeprom
 run 0 show optics
-has '^part          (/proc/lan_sds/eeprom: format not recognised)$' "$T/out"
+has '^vendor        ODI$' "$T/out"
+has '^part          DFP-34X-2IY3$' "$T/out"
+has '^optics-vendor VENDOR NAME ' "$T/out"
+has '^optics-part   DFP-34X-2C2 ' "$T/out"
+# A2h's rows only: not the page; a row of the part number missing
+eeprom 0x00 0x10 0x20 0x30 0x40 0x50 0x60 0x70 0x80 0x90 0xa0 0xb0 0xc0 0xd0 0xe0 0xf0
+run 0 show optics
+has '^part          (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
+eeprom 0x30
+run 0 show optics
+has '^vendor        (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
+printf 'garbage\n' >"$T/root/proc/lan_sds/dump_eeprom"
+run 0 show optics
+has '^part          (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
+: >"$T/root/proc/lan_sds/dump_eeprom"
+run 0 show optics
+has '^part          (/proc/lan_sds/dump_eeprom empty)$' "$T/out"
 unset ODI_FAKE_ROOT
 run 0 show identity
 run 0 show status

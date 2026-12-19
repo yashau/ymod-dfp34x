@@ -802,36 +802,6 @@ reboot
 run 0 init
 rm -f "$R/fake/omci-l2" "$T/run/omci-l2-rules"
 
-# -- /proc/lan_sds/eeprom gives a read nothing back on a stick; the page
-# goes to the kernel log, which odi daemon keeps for show optics
-# (l2hint.h): the level and stamp cut, every line in order
-python3 -I -c '
-a = bytearray(96)
-a[0] = 3
-a[20:36] = b"ODI".ljust(16)
-a[40:56] = b"DFP-34X-2IY3".ljust(16)
-for o in range(0, 96, 16):
-    print("<4>[   12.345678] %04x: %s" % (o, " ".join("%02x" % b for b in a[o:o + 16])))
-' >"$R/fake/eeprom-kmsg"
-reboot
-run 0 show optics
-has '^part          (/proc/lan_sds/eeprom empty; odi daemon has not read the kernel log.s copy yet)$' "$T/out"
-: >"$T/log"
-run 0 daemon --passes 10
-if [ "$(grep -c '^read /proc/lan_sds/eeprom$' "$T/log")" = 1 ]; then ok; else bad "want 1 read of /proc/lan_sds/eeprom"; fi
-has '^0000: 03 00 ' "$T/run/lan-sds-eeprom"
-lacks '<4>\|12.345678' "$T/run/lan-sds-eeprom"
-run 0 show optics
-has '^vendor        ODI$' "$T/out"
-has '^part          DFP-34X-2IY3$' "$T/out"
-# a page the parser can't read: said
-printf '<4>garbage\n' >"$R/fake/eeprom-kmsg"
-reboot
-run 0 daemon --passes 10
-run 0 show optics
-has '^part          (/proc/lan_sds/eeprom empty; the kernel log.s copy: format not recognised)$' "$T/out"
-rm -f "$R/fake/eeprom-kmsg"
-
 # -- br0's port (pin.h): omci_app's mib_EthUni runs `brctl delif br0
 # eth0.2` when the OLT sets the PPTP UNI to bridged, which leaves br0
 # with no port. The daemon checks every pass (1 s) and adds it back,
