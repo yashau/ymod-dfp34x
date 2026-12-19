@@ -3,7 +3,7 @@
 The 2IY3's firmware has telnet only. This adds a current dropbear (server and
 `dropbearkey`, key login only, ed25519 host and user keys only, key exchange
 by curve25519 or the post-quantum hybrids mlkem768x25519 and sntrup761x25519,
-AES-CTR and ChaCha20-Poly1305) to the stick's own rootfs, plus the repo's [rc40](../stick/rc40)
+AES-128-CTR and ChaCha20-Poly1305) to the stick's own rootfs, plus the repo's [rc40](../stick/rc40)
 boot hook. The result is the stock firmware with three additions:
 
 | File | Purpose |
@@ -39,20 +39,23 @@ Needs Docker. The first run builds the firmware's builder image, with a
 musl-cross-make GCC for `mips-linux-muslsf` and `--with-arch=mips1` (15–25
 minutes); later runs reuse it.
 
-1. Dump the running rootfs from the stick (bank 1, `mtd7`), with the telnet
-   bridge running:
+1. Back up both banks and the config partition, with the telnet bridge
+   running ([dfp-34x-2iy3.md](dfp-34x-2iy3.md#telnet-one-session-and-it-sticks)):
 
    ```sh
    python tools/stick-nc.py dump backup config:3:3c000 k0:4:14c000 r0:5:274000 \
        k1:6:14c000 r1:7:274000
    ```
 
-   Keep the whole `backup/` directory: it's the way back.
+   Keep the whole `backup/` directory: it's the way back. Build from the
+   running bank's rootfs (`root=31:5` in `/proc/cmdline` is bank 0, `r0.bin`;
+   `root=31:7` is bank 1, `r1.bin`): the flash script copies the running
+   kernel, and the rootfs's modules must match it.
 
 2. Build:
 
    ```sh
-   tools/build-ssh-firmware.sh backup/r1.bin ~/.ssh/id_ed25519.pub rootfs-ssh.bin
+   tools/build-ssh-firmware.sh backup/rN.bin ~/.ssh/id_ed25519.pub rootfs-mod.bin
    ```
 
    It prints the image size and the expected padded MD5.
@@ -68,22 +71,25 @@ Same procedure as [firmware-mod.md](firmware-mod.md), over the telnet bridge
 instead of SSH:
 
 ```sh
-python tools/stick-nc.py push rootfs-ssh.bin flash-inactive-bank.sh   # rename the image to rootfs-mod.bin first
+python tools/stick-nc.py push rootfs-mod.bin tools/flash-inactive-bank.sh
 python tools/stick-telnet-bridge.py run '(sh /var/tmp/flash-inactive-bank.sh <padded-md5> > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
 python tools/stick-telnet-bridge.py run 'cat /var/tmp/flash.log'      # until EXIT= appears
 python tools/stick-telnet-bridge.py run reboot
 ```
 
-The script writes bank 0 (kernel copied from the running bank), verifies both
-against their MD5s and arms a one-time trial boot. After the reboot:
+The script writes the bank that is not running (kernel copied from the
+running bank), verifies both against their MD5s and arms a one-time trial
+boot. After the reboot, check that the written bank runs, then commit it:
 
 ```sh
-ssh admin@<stick-ip> 'grep -o "root=31:[57]" /proc/cmdline; nv setenv sw_commit 0'
+ssh admin@<stick-ip> 'grep -o "root=31:[57]" /proc/cmdline'
+ssh admin@<stick-ip> 'nv setenv sw_commit <written bank>'
 ```
 
-`root=31:5` confirms bank 0 is running; `sw_commit 0` makes it permanent. If
-SSH doesn't come up, a power cycle returns to the untouched stock bank.
+If SSH doesn't come up, a power cycle returns to the untouched stock bank.
+`flash` is in `/etc/scripts`, which isn't on an SSH login's `PATH`.
 
 Every 2IY3 seen so far has byte-identical firmware partitions, so one image can
 be reused across sticks; compare `md5sum /dev/mtdblock7` with your dump before
-flashing someone else's image.
+flashing someone else's image (`md5sum /dev/mtdblock5` if the stock bank
+is bank 0).

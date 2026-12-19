@@ -1,11 +1,13 @@
 # Firmware modification: boot hook
 
 Adds [stick/rc40](../stick/rc40) to the stick's rootfs so `/var/config/rc.local`
-runs at every boot. Nothing else in the firmware changes.
+runs at every boot. Nothing else in the firmware changes. The commands use
+SSH (the 2C3's stock dropbear); a stock 2IY3 has telnet only, so use the
+bridge commands in [ssh-firmware.md](ssh-firmware.md) there.
 
 ## Flash layout
 
-`cat /proc/mtd` on the stick (DFP-34X-2C3, 8 MiB SPI NOR):
+`cat /proc/mtd` on the stick (8 MiB SPI NOR; the same layout on the 2C3 and the 2IY3):
 
 | mtd | Name | Size | Contents |
 |-----|------|------|----------|
@@ -53,15 +55,8 @@ tools/stick-ssh.sh 'cat /dev/mtdblock6' > k1.bin
 
 Keep all four as backups.
 
-The rootfs is squashfs 4.0, LZMA, 1 MiB blocks:
-
-```
-$ unsquashfs -s r0.bin
-Found a valid SQUASHFS 4:0 superblock on r0.bin.
-Compression lzma
-Block size 1048576
-Always-use-fragments option is specified
-```
+The rootfs is squashfs 4.0 with LZMA; `unsquashfs -s r0.bin` shows the
+block size (262144 on the 2IY3's stock `V1.1.4`).
 
 ## 2. Build
 
@@ -70,8 +65,8 @@ tools/build-rootfs.sh r0.bin rootfs-mod.bin
 ```
 
 This runs Debian's `squashfs-tools` in Docker (so it works from Windows/macOS
-too), adds `stick/rc40` as `/etc/init.d/rc40`, and rebuilds with matching
-options:
+too), adds `stick/rc40` as `/etc/init.d/rc40`, and rebuilds with LZMA and
+1 MiB blocks, whatever the dump's block size:
 
 ```
 mksquashfs root rootfs-mod.bin -comp lzma -b 1048576 -always-use-fragments -all-root -no-xattrs -noappend
@@ -123,7 +118,7 @@ If anything is wrong, power-cycle the stick; it boots the committed bank again.
 ## Reverting
 
 ```sh
-tools/stick-ssh.sh 'nv setenv sw_commit 0; reboot'   # back to the original bank
+tools/stick-ssh.sh 'nv setenv sw_commit <original bank>; reboot'
 ```
 
 `/var/config` is shared between banks, so `rc.local` stays in place but simply

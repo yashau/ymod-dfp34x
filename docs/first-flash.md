@@ -51,14 +51,12 @@ Read [AGENTS.md](../AGENTS.md) first. What matters most here:
 The stick is tested on the owner's real fibre, against their ISP's live OLT;
 there is no test OLT. So:
 
-- **Do trial boots at a quiet time**, agreed with the owner. Each one drops
-  the WAN for minutes, and the ISP's BNG may refuse a new PPPoE or DHCP session
-  until the stale one times out, which can stretch the outage well past the
-  boot itself.
-- **Don't re-provision in quick succession.** Repeated reboots, `omci_app`
-  restarts or fibre pulls make the ONU flap on the OLT, and some ISPs flag or
-  disable a flapping ONU. Space the reboots out: one trial, its checks, then a
-  decision, not a retry loop.
+- **Each trial boot drops the WAN for minutes**, and the ISP's BNG may
+  refuse a new PPPoE or DHCP session until the stale one times out, which can
+  stretch the outage past the boot itself.
+- **Never reboot in a loop.** Repeated reboots, `omci_app` restarts or fibre
+  pulls make the ONU flap on the OLT, and some ISPs flag or disable a
+  flapping ONU: one trial, its checks, then a decision.
 - **Never change the PON side** during a first flash: the GPON identity
   (serial, PLOAM password, LOID), the MAC and `MAC_KEY`, the OLT mode and
   other OMCI options stay exactly as the stick already has them. The new
@@ -234,21 +232,21 @@ fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flas
 The keys file must hold ssh-ed25519 keys only: dropbear is built without RSA
 and ECDSA, and the build stops at once on any other key type.
 
-Expected (for a stock `V1.1.4` dump; the sizes move a little with the
-commit, and the MD5 is your own):
+Expected (for a stock `V1.1.4` dump at main `8d0ab23`; the sizes and counts
+move with the commit, and the MD5 is your own):
 
 ```
-rootfs: 1449984 bytes, partition 2572288, 1122304 free
+rootfs: 1589248 bytes, partition 2572288, 983040 free
 size of each part packed alone (LZMA, 128 KiB blocks):
-  vendor keep set (lib, OMCI, etc)     835584
-  busybox                              327680
-  dropbearmulti                        143360
-  odi                                  143360
-  fw/image/root + keys                   4096
+  vendor keep set (lib, OMCI, etc)   <bytes>
+  busybox                            <bytes>
+  dropbearmulti                      <bytes>
+  odi                                <bytes>
+  fw/image/root + keys               <bytes>
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
-check-image: 327 entries, tree in /img/rootfs.bin.tree
-check-image: ok (3 audited binaries, 125 vendor ELFs from the keep list, all NEEDED present, manifest verified)
+check-image: 332 entries, tree in /img/rootfs.bin.tree
+check-image: ok (3 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the
@@ -279,7 +277,7 @@ against their MD5s, and arms a one-time trial boot (`sw_tryactive`). It never
 touches the running bank or `sw_commit`; if anything fails before the last
 step, the boot settings stay as they are.
 
-The stick has about 2 MB of free RAM; the image (1.4 MB) is in `/var/tmp`
+The stick has about 2 MB of free RAM; the image (about 1.5 MB) is in `/var/tmp`
 only until the script has written it.
 
 **SSH firmware:**
@@ -322,8 +320,8 @@ the trial bank (the one written) and the committed bank (the running one).
 
 **On a Calix line** the router needs no static ARP entry for the stick: the
 rate-limiter patch turns Calix's 0-kbps broadcast meter into a 16-kbps one,
-which lets the router's ARP through. Safe mode mounts no patches, so there
-the meter drops it ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+which lets the router's ARP through
+([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
 
 ```sh
 old reboot
@@ -352,7 +350,7 @@ the daemon's SerDes search makes), and that `br0` has received at least one
 unicast frame addressed to its own MAC (broadcasts don't count: this proves
 your traffic reaches the stick's IP stack). When all six hold at two checks
 in a row it **stands down** (the trial keeps running; it's
-yours to commit). If `odi init` fails it reboots at once; if the boot isn't
+yours to commit). If `odi init` fails it reboots at its next check; if the boot isn't
 healthy **180 s** after the guard started (`system.trial_timeout`, default
 180, range 60 to 3600; `system.trial_omci`, default on, makes `omci_app` part
 of "healthy"), it reboots. Either reboot returns to the committed bank. Don't
@@ -425,8 +423,7 @@ output to a file (names in brackets). Mask identities before sending.
    as in `rootfs.bin.manifest`; `0`; and a log of
    `odi init: <step>` lines ending in `odi init: done, 0 failures`. On the
    first boot the config step says `odi init:   imported N stock settings
-   into /var/config/odi.toml`. Lines marked `(Todo)` are known gaps, not
-   failures. The `odi init: RG and OMCI driver` and `odi init: management`
+   into /var/config/odi.toml`. The `odi init: RG and OMCI driver` and `odi init: management`
    steps show no `failed` line, and the management step names `RG LAN
    interface 0:` with the management address and has a `management trap:
    LAN port -> <br0's MAC> to the CPU (action 4)` line. The `odi init: laser pins`
@@ -948,7 +945,7 @@ that index still holds the ladder's rule.
 - A step with nothing to change (for example, the trap is still there) is
   passed over at once.
 
-**What you see.** About 6-9 s after O5 the ping stops, as on stock. From
+**What you see.** Once management is lost, the ping stops. From
 O5 + 15 s the steps follow every 15 s, so all six take about 90 s. If one
 works, the ping comes back within that step's 15 s and stays. If none
 works, the ping stays dead: power-cycle as usual.
@@ -1003,8 +1000,8 @@ held back) and in `odi log` (`odi daemon: ladder: ...`).
 
 To see what happens to management when the PON comes up (on some OLTs
 stock bridge mode loses it seconds after light arrives), boot the trial
-with the fibre unplugged and plug it in once management answers. Agree the
-time with the owner: it drops their internet.
+with the fibre unplugged and plug it in once management answers. Ask the
+owner first: it drops their internet.
 
 1. From the old firmware, the steps in [Before the trial](#before-the-trial).
 2. Unplug the fibre from the stick. Reboot into the trial ([stage

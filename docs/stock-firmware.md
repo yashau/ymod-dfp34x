@@ -20,11 +20,12 @@ easiest start, see step 5) and connect from that side. The management IP is
 set in the web UI.
 
 - Web UI: `http://<stick-ip>/`
-- SSH and telnet: `admin` / `admin` by default. The SSH server is an old
-  dropbear that only offers legacy algorithms; use
-  [tools/stick-ssh.sh](../tools/stick-ssh.sh). It allows **one session at a time**.
-- The shell is BusyBox 1.12 without `head`, `tail`, `sort`, `od`, `touch` or
-  `dmesg`. Filter output on your PC.
+- SSH and telnet: `admin` / `admin` by default. The 2C3's SSH server is an
+  old dropbear that only offers legacy algorithms; use
+  [tools/stick-ssh.sh](../tools/stick-ssh.sh). It allows **one session at a
+  time**. The 2IY3 has telnet only ([dfp-34x-2iy3.md](dfp-34x-2iy3.md)).
+- The shell is BusyBox 1.12 without `head`, `tail`, `sort`, `od`, `touch`,
+  `dmesg` or `wc`. Filter output on your PC.
 
 Settings: `flash get|set <KEY> [value]`, saved with `mib commit`. Most take
 effect after `reboot`. `mib commit` is asynchronous, so wait a few seconds
@@ -117,10 +118,10 @@ stays intact and a bad image is undone by a power cycle.
 
 | Value | Interface | Speed |
 |-------|-----------|-------|
-| 1 | 1000BASE-X | 1G (firmware default) |
-| 3 | SGMII MAC | 1G |
+| 1 | 1000BASE-X | 1G (the 2C3 as shipped) |
+| 3 | SGMII MAC | 1G (the 2IY3's default) |
 | 4 | forced 2.5G, no auto-negotiation (2IY3; unconfirmed on the 2C3) | 2.5G |
-| 5, 6 | unconfirmed on both sticks | ? |
+| 2, 5, 6 | unconfirmed on both sticks | ? |
 | 7 | SGMII Force | 1G |
 
 The sticks differ: each one's values, with the evidence, are in
@@ -132,9 +133,12 @@ The sticks differ: each one's values, with the evidence, are in
 | Media converter | `LAN_SDS_MODE=3` | copper side on auto-negotiation |
 
 The running mode is shown by `cat /proc/lan_sds/lan_sds_cfg`. It's applied early
-in boot by `/etc/runlansds.sh`, so a change needs a reboot.
+in boot by `/etc/runlansds.sh`, so a change needs a reboot. Stock `boa` also
+searches 1, 3, 4 and 7 every 21 s while the host has no link, so a stick
+whose saved mode doesn't link drifts to one that does
+([odi-coverage.md](odi-coverage.md#serdes-modes-lan_sds_mode)).
 
-A mode that doesn't link cuts off access to the stick. [stick/rc.local](../stick/rc.local)
+A mode that doesn't link can cut off access to the stick. [stick/rc.local](../stick/rc.local)
 has a one-shot safety for trying a mode:
 
 ```sh

@@ -1,9 +1,10 @@
 # Diagnostics
 
-Commands that are useful on the DFP-34X (RTL9602C). `diag` is the Realtek SDK
+Commands that are useful on the DFP-34X's stock firmware (2C3 and 2IY3; yMod
+has no `diag`, see [odi-cli.md](odi-cli.md)). `diag` is the Realtek SDK
 shell; given a full command line it runs once and exits. `diag <module> get ?`
 lists subcommands. Avoid bare `diag`, `europacli` and `ShowStatus`, which are
-interactive or loop forever and will hold the single SSH session.
+interactive or loop forever and will hold the single SSH or telnet session.
 
 ## GPON state
 
@@ -37,7 +38,8 @@ diag mib dump counter port 2
 ```
 
 `dot1dTpPortInDiscards` rising together with `ifInBroadcastPkts` on port 0
-means broadcasts are dropped on entry (see storm control below).
+means broadcasts are dropped on entry (a 0-kbps storm-control meter:
+[calix-axos.md](calix-axos.md#storm-control)).
 
 ## OMCI
 
@@ -76,7 +78,7 @@ diag storm-control get broadcast port all      # also multicast, unknown-unicast
 diag meter get entry <n>
 diag vlan get state
 diag vlan get vlan-table vid <vid>
-diag stp get stp-table instance 0 port all
+diag stp get stp-table instance 0 port all       # 2C3 only
 diag pon get t-cont 0 queue-id 0
 ```
 

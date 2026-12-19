@@ -15,7 +15,7 @@ yMod, see the [README](../README.md).
 | Firmware | bank 1 `V1.1.4-250620` (running, committed), bank 0 `V1.1.8-240408` |
 | Kernel / userland | Linux 2.6.30.9, BusyBox 1.12.4, uClibc 0.9.30.3 |
 | Flash | same layout as the 2C3 ([firmware-mod.md](firmware-mod.md)): 240K config, 2 × (1328K kernel + 2512K rootfs) |
-| Host interface | runs `SGMII Force`; links at 1G in a MikroTik CCR SFP cage with auto-negotiation left on |
+| Host interface | `LAN_SDS_MODE=3` (SGMII) by default, and stock `boa` searches 1, 3, 4, 7 until the host links ([odi-coverage.md](odi-coverage.md#serdes-modes-lan_sds_mode)); links at 1G in a MikroTik CCR SFP cage with auto-negotiation left on |
 
 ## Defaults
 
@@ -25,7 +25,8 @@ yMod, see the [README](../README.md).
   `ssh-rsa`/DSS, SHA-1 and password login.
 - `DEVICE_TYPE=1` (router). It must be changed to bridge, see below.
 - **Fiber Reset is enabled**: unplugging and replugging the fibre 5–6 times in
-  30 seconds restores factory settings (except LOID and PLOAM password).
+  30 seconds restores factory settings (except the LOID, its password and the
+  PLOAM password).
 - A DHCP server runs on the LAN side; harmless on a link to a router.
 
 Give the router an address in the stick's subnet on the port facing it, and
@@ -58,11 +59,12 @@ booting: wait for ping, then about a minute more.
 
 ```sh
 python tools/stick-telnet-oneshot.py run 'flash get DEVICE_TYPE'
-python tools/stick-telnet-oneshot.py push rootfs.bin tools/flash-inactive-bank.sh
+python tools/stick-telnet-oneshot.py push rootfs-mod.bin tools/flash-inactive-bank.sh
 ```
 
-The shell is root. `flash` and `mib` live in `/etc/scripts`, which is on the
-telnet shell's `PATH` but not on an SSH login's: use `export PATH=$PATH:/etc/scripts`.
+The shell is root. `flash` lives in `/etc/scripts` (`mib` is in `/bin`), which
+is on the telnet shell's `PATH` (BusyBox's default) but not on an SSH login's
+on the [SSH firmware](ssh-firmware.md): use `export PATH=$PATH:/etc/scripts`.
 
 ## Setup
 
@@ -81,7 +83,7 @@ flash set OUI <first 6 hex digits of the ONT's MAC>
 flash set OMCI_OLT_MODE 1        # Huawei OLT, see huawei.md
 flash set DEVICE_TYPE 0          # bridge: required
 
-flash set VLAN_CFG_TYPE 1        # manual VLAN, PVID mode
+flash set VLAN_CFG_TYPE 1        # manual VLAN, PVID mode (Huawei; no effect on Calix)
 flash set VLAN_MANU_MODE 1
 flash set VLAN_MANU_TAG_VID <service vid>
 flash set VLAN_MANU_TAG_PRI 0
