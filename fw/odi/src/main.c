@@ -35,6 +35,7 @@
 #define ODI_VERSION "dev"
 #endif
 
+#include "cli.h"
 #include "ctl.h"
 #include "reference.h"
 
@@ -1122,62 +1123,38 @@ static int run_debug_probe(int argc, char **argv)
 }
 #endif
 
-/* Each command: its name, its handler (argv[0] is the name) and its
- * usage lines. usage() and the Commands section of
- * docs/odi-reference.md are made from these lines, so a command cannot
- * exist without them. */
+/* Each command's handler (argv[0] is its name). Its words, options and
+ * usage lines are in the grammar (cli.c): usage() and the Commands section
+ * of docs/odi-reference.md come from there, so a command cannot exist
+ * without them, and one without a handler here is a usage error (the
+ * unit tests run every command the grammar has, tests/unit_cli.c). */
 static const struct command {
 	const char *name;
 	int (*run)(int argc, char **argv);
-	const char *usage;
 } commands[] = {
-	{ "show", run_show,
-	  "odi show [status|system|identity|pon|optics|omci|time]\n"
-	  "odi show dns [<name>]         resolvers; resolve a name once\n"
-	  "odi show counters [lan|pon] [--all] [--clear]\n" },
-	{ "log", run_log,
-	  "odi log [-f] [-n <lines>]     the log ring (odi daemon keeps it in RAM)\n" },
-	{ "set", run_set,
-	  "odi set <key> <value>...      change the pending config (values literal: -15)\n" },
-	{ "unset", run_unset, "odi unset <key>               back to the default\n" },
-	{ "config", run_config,
-	  "odi config diff [applied|startup]\n"
-	  "odi config apply [--confirm <time>]\n"
-	  "odi config confirm | rollback | save\n"
-	  "odi config show [pending|applied|startup] [--all] [--reveal]\n"
-	  "odi config keys [--markdown]  --markdown: docs/odi-reference.md\n"
-	  "odi config boot | tick        (for init and the daemon)\n" },
-	{ "import", run_import,
-	  "odi import                    stock lastgood*.xml -> pending config\n" },
-	{ "system", run_system,
-	  "odi system firmware install --manifest <rootfs.bin.manifest> [<image>]  (stdin if no "
-	  "file)\n"
-	  "odi system firmware install --commit\n"
-	  "odi system firmware status\n"
-	  "odi system safe-mode [off]    boot-loop safe mode; off: next boot normal\n"
-	  "odi system backup [<file>]    odi.toml, identity, host key, stock XML\n"
-	  "odi system restore [<file>] [--force] [--confirm <time>]\n" },
-	{ "probe", run_probe, "odi probe [-v]                read-only RTDRV layout check\n" },
-	{ "version", run_version,
-	  "odi version                   odi's version and the image's manifest\n" },
-	{ "--version", run_short_version, "odi --version                 odi's version only\n" },
-	{ "init", run_init, "odi init                      (run by the image's init)\n" },
-	{ "daemon",
-	  run_daemon, "odi daemon [--foreground] [--passes <n>]  (run by the image's init; --passes: tests)\n" },
-	{ "sshd", run_sshd, "odi sshd                      (run by the image's init)\n" },
-	{ "clock", run_clock, "odi clock save                (at shutdown: the fake-hwclock)\n" },
-	{ "flash", flash_main,
-	  "odi flash get|set|all ...     the flash shim omci_app calls (also run as flash)\n" },
+	{ "show", run_show },
+	{ "log", run_log },
+	{ "set", run_set },
+	{ "unset", run_unset },
+	{ "config", run_config },
+	{ "import", run_import },
+	{ "system", run_system },
+	{ "probe", run_probe },
+	{ "version", run_version },
+	{ "--version", run_short_version },
+	{ "init", run_init },
+	{ "daemon", run_daemon },
+	{ "sshd", run_sshd },
+	{ "clock", run_clock },
+	{ "flash", flash_main },
 #ifdef ODI_DEBUG
-	{ "debug-log", run_debug_log,
-	  "odi debug-log [--fresh] boot|snap|fast|link|pon [text...]  (debug image)\n" },
-	{ "debug-probe", run_debug_probe,
-	  "odi debug-probe state|switch|pon|counters  (debug image)\n" },
+	{ "debug-log", run_debug_log },
+	{ "debug-probe", run_debug_probe },
 #endif
 };
 #define NCOMMANDS (sizeof(commands) / sizeof(commands[0]))
 
-/* "usage:\n", then every command's lines indented by two. */
+/* "usage:\n", then every command's lines (cli.c) indented by two. */
 static const char *usage_text(void)
 {
 	static char t[4096];
@@ -1185,8 +1162,8 @@ static const char *usage_text(void)
 	const char *p, *nl;
 
 	o += (size_t)snprintf(t, sizeof(t), "usage:\n");
-	for (i = 0; i < NCOMMANDS; i++)
-		for (p = commands[i].usage; *p && o < sizeof(t); p = nl + 1) {
+	for (i = 0; cli_root.subs[i].name; i++)
+		for (p = cli_root.subs[i].usage; *p && o < sizeof(t); p = nl + 1) {
 			nl = strchr(p, '\n');
 			o += (size_t)snprintf(t + o, sizeof(t) - o, "  %.*s\n", (int)(nl - p), p);
 		}
@@ -1201,6 +1178,8 @@ static int usage(void)
 
 int main(int argc, char **argv)
 {
+	static char words[4096]; /* the words cli_resolve expanded */
+	char err[1024];
 	const char *base = strrchr(argv[0], '/');
 	size_t i;
 	int rc = 0, found = 0;
@@ -1210,6 +1189,15 @@ int main(int argc, char **argv)
 		return nv_main(argc, argv);
 	if (!strcmp(base, "flash"))
 		return flash_main(argc, argv);
+	/* Tab completion (cli.h): it reads nothing but the tables */
+	if (argc >= 2 && !strcmp(argv[1], "__complete")) {
+		cli_complete(argc - 2, argv + 2, stdout);
+		return fflush(stdout) == EOF;
+	}
+	if (cli_resolve(argc - 1, argv + 1, words, sizeof(words), err, sizeof(err))) {
+		fprintf(stderr, "odi: %s\n", err);
+		return 2;
+	}
 	for (i = 0; argc >= 2 && i < NCOMMANDS; i++)
 		if (!strcmp(argv[1], commands[i].name)) {
 			found = 1;
