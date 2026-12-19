@@ -35,7 +35,7 @@ it the build is the normal one, byte for byte. Step 2 also runs
 `fw/scripts/test-debug.sh`, the debug image's script against odi's debug
 host build, in either flavour.
 
-`fw/build.sh image` only makes the image; `fw/build.sh tag` prints its tag;
+`fw/build.sh image` only makes sure the builder image exists; `fw/build.sh tag` prints its tag;
 `fw/build.sh vars` prints the version, commit and timestamp a build embeds.
 Downloads are cached in `fw/dl/`. CI (`.github/workflows/ci.yml`) runs the same
 script, with the image cached between runs.
@@ -73,7 +73,7 @@ from a dated Ubuntu snapshot. `fw/lint.sh` builds the image if it is missing
 and runs make targets in it:
 
 ```sh
-fw/lint.sh                    # everything CI runs (make check)
+fw/lint.sh                    # make check: lint, sanitize, fuzz-ci, cov
 fw/lint.sh lint               # analyze, tidy, scan, cppcheck
 fw/lint.sh sanitize           # clang ASan+UBSan, MSan, Valgrind
 fw/lint.sh -j4 fuzz-ci        # every fuzzer for FUZZ_TIME seconds (60), 4 at once
@@ -113,8 +113,9 @@ every harness for 30 minutes (`fuzz-ci FUZZ_TIME=1800`). The
 format check runs in the lint job, with mise. The
 lint image is cached the same way as the builder image. The coverage HTML and
 the fuzz logs are uploaded as artifacts. A change that touches only docs
-(`*.md`, `LICENSE`, `.gitignore`) runs just the lint job: CI's first job,
-`changes`, skips the image, odi, firmware and SNMP jobs. A change to
+(`*.md`, `LICENSE`, `.gitignore`, `.git-blame-ignore-revs`) runs just the
+lint job: CI's first job, `changes`, skips the lint-image, odi, firmware,
+reference and snmp jobs. A change to
 `docs/odi-reference.md` still runs the reference job, and
 `fw/odi/coverage.md` counts as code (tests/coverage.sh checks it).
 
@@ -129,8 +130,13 @@ exactly the files listed in `fw/image/keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear, odi (also
 installed as the `nv` and `flash` shims; the stock `nv` becomes `nv.real`) and
-`fw/image/root/` (inittab, `rcS`, `/etc` files), bakes `<authorized_keys>` in as
-`/etc/odi/authorized_keys`, and packs it as squashfs (LZMA, 128 KiB blocks).
+`fw/image/root/` (inittab, `rcS`, `/etc` files), writes the byte-patched
+copies of kept vendor files (`fw/image/patches`, applied by
+`fw/scripts/patch-bin.py`, which fails the build if the stock file or the
+patched bytes are not the ones a patch is for), bakes `<authorized_keys>` in
+as `/etc/odi/authorized_keys` (ssh-ed25519 only: `fw/scripts/check-keys.sh`
+refuses the file otherwise), and packs it as squashfs (LZMA, 128 KiB
+blocks).
 It fails if the image doesn't fit the 2512 KiB rootfs partition with 64 KiB
 to spare (`MIN_FREE`), and prints a size breakdown and the padded MD5 for
 `tools/flash-inactive-bank.sh`.

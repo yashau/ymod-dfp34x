@@ -198,8 +198,10 @@ gateway = "10.0.2.254"
 dns = ["10.0.2.254"]
 ```
 
-On a Calix line in safe mode the router also needs a static ARP entry for
-the stick ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+The router needs no static ARP entry for the stick, safe mode included (no
+`omci_app`, so no OLT meters). One matters only on a Calix line after a boot
+whose `odi init` reports that the `omci rate limiter` or `libomci_mib` patch
+failed to mount ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
 
 ## [ssh]
 
@@ -238,7 +240,7 @@ MAC ageing is the OLT's (OMCI's MAC bridge profile).
 
 ```toml
 [switch]
-enforce_storm_control = true      # Calix: keep the router's broadcasts flowing
+enforce_storm_control = true      # keep these limits over the OLT's
 max_frame = 2000
 
 [switch.storm_control]
@@ -369,7 +371,7 @@ Every value here is a placeholder. Only keys that differ from the default
 need to be in the file.
 
 ```toml
-# odi configuration: change it with `odi set`
+# odi configuration: change it with `odi set`, see docs/odi-toml.md
 
 [identity]                        # reboot
 gpon_sn = "ABCD00000000"          # 4 letters + 8 hex digits, from the ONT label

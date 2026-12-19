@@ -203,10 +203,13 @@ Full runbook, with expected output and the way back:
    fw/build-image.sh rN.bin ~/.ssh/id_ed25519.pub rootfs.bin
    ```
 
-3. **Write the inactive bank** and arm a trial boot. From the stock base:
+3. **Write the inactive bank** and arm a trial boot. From the stock base
+   with SSH (telnet-only stock: [first-flash.md, stage
+   5](docs/first-flash.md#5-write-the-inactive-bank)):
 
    ```sh
-   tools/flash-inactive-bank.sh <padded-md5>
+   ssh admin@<stick> 'cat > /var/tmp/rootfs-mod.bin' < rootfs.bin
+   ssh admin@<stick> 'sh -s <padded-md5>' < tools/flash-inactive-bank.sh
    ```
 
    From yMod: `odi system firmware install --manifest`.
