@@ -4,9 +4,11 @@ Notes for replacing a Calix ONT (tested with a GigaHub 812Gv2) on a network
 with a Calix AXOS OLT. The OLT identifies itself in the OMCI log as
 `OltVendorId=CALX` (`0x43414c58`), `EquipId=AXOS`.
 
-Two things need handling on top of the generic guide: a 0 kbps storm-control
-limit derived from the OLT's rate limiter, and a VLAN translation rule the stick
-doesn't apply. The PON-side VLAN in the examples is 66, the subscriber VLAN 10.
+On a 2C3's stock firmware two things need handling on top of the generic
+guide: a 0 kbps storm-control limit derived from the OLT's rate limiter, and a
+VLAN translation rule the stick doesn't apply. The 2IY3 and yMod are in
+[their own section](#dfp-34x-2iy3). The PON-side VLAN in the examples is 66,
+the subscriber VLAN 10.
 
 ## Identity
 
@@ -144,7 +146,8 @@ interface facing the stick, with no VLAN interface.
 
 ### yMod (2IY3)
 
-Both modes carry PPPoE on a stick on a Calix AXOS line, at the same speed:
+Both modes carry PPPoE on a stick on a Calix AXOS line, at the same speed,
+with `switch.enforce_storm_control` off:
 
 - `vlan.mode = "auto"`: the OLT's rules as given; the router tags VLAN 10.
 - `vlan.mode = "pvid"`, `vlan.vid = 66`: untagged router, as on the 2C3.
@@ -158,7 +161,7 @@ Both modes carry PPPoE on a stick on a Calix AXOS line, at the same speed:
 
 ## DFP-34X-2IY3
 
-What carries over from the 2C3, and what the 2IY3 on a Huawei OLT showed:
+The stock 2IY3 on a Calix line:
 
 - `DEVICE_TYPE 0` (bridge), as on any OLT.
 - VLAN: stock manual PVID has no effect here: the 2IY3 attaches the OLT's
@@ -166,8 +169,8 @@ What carries over from the 2C3, and what the 2IY3 on a Huawei OLT showed:
   tags VLAN 10; on yMod see [above](#ymod-2iy3).
 - `OMCI_FAKE_OK=1` is already the 2IY3 default.
 
-**Stock firmware loses management in bridge mode.** On a Calix line (2026-12-18),
-stock `V1.1.4-250620` with `DEVICE_TYPE 0` answered on its management address
+**Stock firmware loses management in bridge mode.** On a Calix line, stock
+`V1.1.4-250620` with `DEVICE_TYPE 0` answered on its management address
 with the fibre out. It went silent 3–8 s after the fibre went in, and sent no
 frames at all on the host link, which stayed up. Router mode (`DEVICE_TYPE 1`)
 on the same line stayed reachable, but passes no traffic. Keep the stock
@@ -188,7 +191,7 @@ Moving the LAN port's untagged frames to another VLAN (`pf_rg`'s
 FID all its VLANs share
 ([custom-firmware.md](custom-firmware.md#rg-init-and-the-lan-interface)).
 
-yMod does four things about it:
+yMod does three things about it, and has a fourth as an option:
 
 - **eth0.2 back in br0.** `odi daemon` checks every second and adds it back
   ([custom-firmware.md](custom-firmware.md#br0s-port)).
@@ -197,8 +200,7 @@ yMod does four things about it:
   reads each TrafficDescriptor's CIR alone; Calix sets only PIR, hence the
   0-kbps meters. A second writer sets the same meters when the UNI joins the
   bridge, again from CIR alone: `libomci_mib.so`'s
-  `omci_update_dot1_rate_limiter_port_mask`. With only the first patched, a
-  stick still showed `rg-meter 0..2 rate=0`. yMod mounts patched copies of
+  `omci_update_dot1_rate_limiter_port_mask`. yMod mounts patched copies of
   both, in every mode, that use max(CIR, PIR) for the rate and max(CBS, PBS)
   for the burst, or RG's default bucket 0x3fff when, as on Calix, the OLT
   gives neither
@@ -213,46 +215,45 @@ yMod does four things about it:
   MAC to the CPU, whatever the VLAN or the meter. `odi init` adds it, and
   `odi daemon` adds it again within 10 s if OMCI removes it
   ([custom-firmware.md](custom-firmware.md#rg-init-and-the-lan-interface)).
-- **`switch.enforce_storm_control = true`.** It re-asserts the configured
-  storm control every 10 s when OMCI changes a port's enable, its meter
-  index, or the meter's rate (the 0-kbps meter). That lets the router's
-  broadcasts through again: PPPoE PADI, DHCP and ARP. On yMod it does the
-  job of the
+- **`switch.enforce_storm_control = true`** (optional; default `false`). It
+  re-asserts the configured storm control every 10 s when OMCI changes a
+  port's enable, its meter index, or the meter's rate: the configured limits
+  in place of the OLT's. It does the job of the
   [examples/calix-axos-2iy3-rc.local](../examples/calix-axos-2iy3-rc.local)
-  watchdog. With the rate-limiter patch the OLT's meters are no longer 0
-  kbps, so it is not needed for that; it still restores the configured limits
-  in place of the OLT's. Its meaning and default (`false`) are unchanged.
+  loop. With the rate-limiter patch the OLT's meters are 16 kbps, not 0, so
+  a Calix line doesn't need it: both VLAN modes ran with it off.
 
 ```sh
 odi set switch.enforce_storm_control true
 odi config apply
 ```
 
-**Without the rate-limiter patch (safe mode), add a static ARP entry for the
-stick on the router.** The trap matches frames addressed to br0's MAC. The
-router's ARP request for the stick is a broadcast, which a 0-kbps broadcast
-meter drops for as long as it is in place: at least until
-`enforce_storm_control`'s next pass, and for good with it off. With the patch
-the meter is 16 kbps and lets ARP through: a stick answered with no static
-entry, and the LAN port's `dot1dTpPortInDiscards` no longer tracked its
-broadcasts. Without an ARP entry and the patch the router never learns the
-MAC, and management fails even with the trap. On a MikroTik, with the stick's management address and the
-MAC `odi init` logs on its `management trap:` line (br0's MAC, the identity
-MAC):
+**No static ARP entry on the router.** The router's ARP request for the
+stick is a broadcast, which the trap (it matches br0's MAC) doesn't take;
+RG hands it to the stack once the LAN port's broadcast meter lets it
+through. With the rate-limiter patch that meter is 16 kbps, and the stick
+answered ARP with no static entry in auto and pvid mode; the LAN port's
+`dot1dTpPortInDiscards` no longer tracked its broadcasts.
+
+A static entry matters only where `omci_app` runs with the stock rate
+limiter, so the broadcast meter is 0 kbps and drops the router's ARP: a
+yMod boot whose `odi init` log says the `omci rate limiter` or
+`libomci_mib` patch is not mounted. Safe mode starts no `omci_app`, so the
+OLT sets no meter there. On a MikroTik, with the
+stick's management address and br0's MAC (the identity MAC, on `odi init`'s
+`management trap:` line):
 
 ```
 /ip arp add address=192.168.1.1 mac-address=02:AA:BB:CC:DD:01 interface=sfp1
 ```
 
-Use the stick's own address, its own MAC, and your router's interface. Remove
-the entry if the stick's MAC changes.
+Use the stick's own address, its own MAC, and your router's interface.
 
-Still open: whether the trap's action 4 (trap to the protocol stack) or 2 (trap)
-gets the frames to Linux. That is a trial with the debug image
+Still open: whether the trap's action 4 (trap to the protocol stack, the
+default) or 2 (trap) is what gets the frames to Linux
 ([custom-firmware.md, Verify on a stick](custom-firmware.md#verify-on-a-stick)).
 No RG ACL can trap ARP by its target address (it has no such field), and
-trapping all of it would keep the router's own ARP from the PON; RG hands
-ARP for the stick to the stack once the meter lets it through.
+trapping all ARP would keep the router's own ARP from the PON.
 
 ## Timing
 

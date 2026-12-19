@@ -36,8 +36,9 @@ masquerade so other LAN hosts can reach the stick's web UI and SSH:
 /ip firewall nat add chain=srcnat action=masquerade dst-address=10.0.2.0/24 out-interface=sfp1 comment=stick-mgmt place-before=0
 ```
 
-The stick has no default route, so without the NAT rule only the router itself
-can reach it.
+Stock firmware has no default route on the management side, and yMod has
+none unless `management.gateway` is set ([odi-toml.md](odi-toml.md#management)),
+so without the NAT rule only the router itself can reach the stick.
 
 If the router balances or policy-routes LAN traffic with mangle rules, exclude
 the stick's subnet from them (an address list your rules skip), or replies from
@@ -45,14 +46,15 @@ the stick can be routed out a WAN.
 
 With two sticks, give each its own subnet on its own port. A new 2IY3 answers on
 `192.168.1.1`; add a temporary `192.168.1.2/24` on its port, change the stick's
-`LAN_IP_ADDR`, then remove it.
+address (`LAN_IP_ADDR` on stock, `management.address` on yMod), then remove it.
 
 ## WAN
 
 Run the WAN service your ISP uses on the port facing the stick: directly on
-`sfp1` when the stick tags (Manual/PVID mode: a Calix AXOS OLT, or a 2IY3 on a
-Huawei OLT), or on a VLAN interface when the stick is transparent (a 2C3
-replacing a Huawei ONT).
+`sfp1` when the stick tags (stock Manual/PVID mode, yMod's `vlan.mode =
+"pvid"`), or on a VLAN interface when the router tags (a stock 2C3 in
+transparent mode, yMod's `vlan.mode = "auto"`, a stock 2IY3 on a Calix
+line).
 
 Example with PPPoE, untagged:
 
