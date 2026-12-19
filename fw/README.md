@@ -42,8 +42,10 @@ shell](../docs/custom-firmware.md#login-shell)), built by
   database: the entries for `linux`, `vt100`, `xterm` and `xterm-256color`
   are compiled in (`--with-fallbacks`). Their C is made by `tic` and
   `infocmp`, which the cross build can't run, so a host build of the same
-  ncurses, configured the same way, comes first. The build fails if
-  configure drops the fallbacks (it only warns) or an entry is missing.
+  ncurses, configured the same way, comes first. The entries come from
+  `terminfo.src` without its optional `$<N>` padding, which `tputs`
+  outside curses would send as NULs. The build fails if configure drops
+  the fallbacks (it only warns), an entry is missing, or padding is left.
 - yash with `--disable-nls --disable-help --disable-doc --disable-socket
   --disable-dirstack --disable-double-bracket`, no unwind tables, linked
   `-static -Wl,--gc-sections` against that `libtinfo`. yash's configure

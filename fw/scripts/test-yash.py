@@ -118,7 +118,9 @@ class Session:
         return mark
 
     def close(self):
-        os.write(self.fd, b"exit\r")
+        """End the session with ^D on an empty line: EOF, not a command, so
+        the history's last command stays the test's own."""
+        os.write(self.fd, b"\x04")
         end = time.time() + TIMEOUT
         while time.time() < end and self.read():
             time.sleep(0.02)
@@ -174,6 +176,9 @@ for t in TERMS:
     m = s.type("ech\t")
     s.type("ok-%s\r" % t)
     check("%s: line editing (Tab completes ech)" % t, line(s, "ok-" + t, m), s)
+    # tputs pads optional delays with NULs unless the entry has none
+    # (fw/scripts/build-yash.sh)
+    check("%s: no NUL padding" % t, b"\0" not in s.out, s)
     s.close()
 
 # A terminal type without an entry: no line editing, but a working shell.

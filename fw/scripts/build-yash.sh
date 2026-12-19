@@ -66,11 +66,21 @@ rm -rf "$NT" && mkdir -p "$NT"
 # configure drops the fallbacks with only a warning when it can't use tic
 # or infocmp; that library would leave yash without line editing anywhere.
 grep -q 'ignoring fallback option' "$NT/config.log" && fail "ncurses: configure dropped the fallbacks"
-{ make -C "$NT/include" && make -j"$(nproc)" -C "$NT/ncurses" libs; } >> "$LOG" 2>&1 ||
+# The entries come from terminfo.src without its optional padding ($<N>,
+# $<N*>; the mandatory $<N/> stay). tputs() called without a curses
+# SCREEN, as yash calls it, pads every delay, xon or not, with NULs at the
+# line's speed: vt100's $<2> and $<50> put hundreds of NULs on every
+# prompt of an SSH session (38400 baud). Curses itself skips that padding
+# on xon terminals (vt100 is one), and no terminal on an SSH session needs
+# it. linux and xterm have none.
+sed -E 's/\$<[0-9.]+\*?>//g' "$NSRC/misc/terminfo.src" > "$WORK/terminfo-nopad.src"
+{ make -C "$NT/include" &&
+	make -j"$(nproc)" -C "$NT/ncurses" TERMINFO_SRC="$WORK/terminfo-nopad.src" libs; } >> "$LOG" 2>&1 ||
 	fail "ncurses: libtinfo failed"
 for t in $TERMS; do
 	grep -qF "/* $t */" "$NT/ncurses/fallback.c" || fail "ncurses: no fallback entry for $t"
 done
+grep -qE '\$<[0-9.]+\*?>' "$NT/ncurses/fallback.c" && fail "ncurses: optional padding left in the fallback entries"
 [ -f "$NT/lib/libtinfo.a" ] || fail "ncurses: no lib/libtinfo.a"
 
 # 3. yash. Its configure is its own script: told the host (the cross
@@ -120,7 +130,6 @@ echo "yash-lib: $(find "$L" -type f | wc -l) files, $(cat "$L"/completion/* | wc
 
 # Guard the size, as for dropbear: raise the ceiling on purpose, with the
 # reason, when it must grow.
-# 646000: 615032 bytes (CI job 155955604516, PR #87, before the
-# --disable-socket/dirstack/double-bracket and unwind-table trims) plus 5%.
-MAX=646000
+# 612000: 583168 bytes (CI job 155957940257, PR #87 at 44ad4dd) plus 5%.
+MAX=612000
 [ "$SIZE" -le "$MAX" ] || { echo "yash: $SIZE bytes, over its $MAX-byte ceiling" >&2; exit 1; }

@@ -1288,7 +1288,12 @@ more of curses. The build (`fw/scripts/build-yash.sh`) makes ncurses 6.6's
 the entries for `linux`, `vt100`, `xterm` and `xterm-256color` are compiled
 into it (`--with-fallbacks`), so the stick needs no terminfo files and no
 `TERMINFO` setting. A host build of the same ncurses supplies the `tic`
-and `infocmp` that make those entries. With any other `TERM` yash has no
+and `infocmp` that make those entries, from `terminfo.src` without its
+optional padding (`$<2>`; the mandatory `$<2/>` stays): `tputs` outside
+curses pads every delay with NULs at the line's speed, which put hundreds
+of NULs on each `vt100` prompt. Curses skips that padding on `xon`
+terminals such as `vt100`, and no terminal on an SSH session needs it;
+`linux` and `xterm` have none. With any other `TERM` yash has no
 line editing and reads lines as ash does; the shell still works. Terminals
 that call themselves something else (`screen`, `tmux-256color`, `rxvt`)
 log in with `TERM=xterm-256color ssh ...`, or `export TERM=xterm` once in.
