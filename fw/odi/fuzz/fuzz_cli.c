@@ -5,6 +5,9 @@
  * over SSH. Each input runs the whole command in-process against the fake
  * backend, in fresh config and run directories.
  *
+ * Words may be abbreviated (src/cli.c); each command's words are also
+ * completed, as `odi __complete` would.
+ *
  * Commands that only make sense as a process of their own are skipped:
  * `daemon` (loops) and `sshd` (execs dropbear). So are arguments naming
  * an absolute path or "..": `system firmware install <file>` opens what
@@ -100,6 +103,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		for (a = 1; argv[a]; a++)
 			if (argv[a][0] == '/' || strstr(argv[a], ".."))
 				return 0;
+		/* Tab completion of the same words (odi __complete); the
+		 * abbreviation of them (cli_resolve) runs in odi_main. daemon
+		 * and sshd are typed in full, so no abbreviation reaches them. */
+		cli_complete(argc - 1, argv + 1, stdout);
 		if (argc > 1 && (!strcmp(argv[1], "daemon") || !strcmp(argv[1], "sshd")))
 			return 0;
 		odi_main(argc, argv);

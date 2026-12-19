@@ -600,5 +600,166 @@ long=$T/$(printf '%0130d' 0)
 ODI_RUN_DIR=$long run 2 show
 has 'path too long' "$T/out"
 
+# -- shorthand (src/cli.c, docs/odi-cli.md): an abbreviated command does
+# exactly what the whole one does, same output and exit code, each run
+# from the same state. tests/unit_cli.c covers every word and key; these
+# run the real binary end to end.
+# same '<abbreviated words> = <whole words>' (words without spaces)
+same() {
+	abbr=${1% = *} whole=${1#* = }
+	rm -rf "$T/snap" && mkdir "$T/snap" && cp -a "$T/cfg" "$T/snap/cfg"
+	[ ! -d "$T/run" ] || cp -a "$T/run" "$T/snap/run"
+	[ ! -f "$T/log" ] || cp "$T/log" "$T/snap/log"
+	# shellcheck disable=SC2086 # word lists: split on purpose
+	"$ODI" $abbr >"$T/same.a" 2>&1 </dev/null
+	ra=$?
+	rm -rf "${T:?}/cfg" "${T:?}/run" "${T:?}/log"
+	cp -a "$T/snap/cfg" "$T/cfg"
+	[ ! -d "$T/snap/run" ] || cp -a "$T/snap/run" "$T/run"
+	[ ! -f "$T/snap/log" ] || cp "$T/snap/log" "$T/log"
+	# shellcheck disable=SC2086
+	"$ODI" $whole >"$T/same.w" 2>&1 </dev/null
+	rw=$?
+	if [ "$ra" = "$rw" ] && cmp -s "$T/same.a" "$T/same.w"; then
+		ok
+	else
+		bad "odi $abbr (rc $ra) is not odi $whole (rc $rw)"
+		diff "$T/same.a" "$T/same.w" | head -10 >&2
+	fi
+}
+while IFS= read -r pair; do
+	case $pair in '' | '#'*) continue ;; esac
+	same "$pair"
+done <<'EOF'
+sh = show
+sh st = show status
+sh sy = show system
+sh i = show identity
+sh p = show pon
+sh op = show optics
+sh om = show omci
+sh ti = show time
+sh dn = show dns
+sh co = show counters
+sh co l = show counters lan
+sh co p --a = show counters pon --all
+sh co --al lan = show counters --all lan
+l = log
+l -n 5 = log -n 5
+se vl.mo pv = set vlan.mode pvid
+se vlan.m p = set vlan.mode pvid
+se vl.vi 100 = set vlan.vid 100
+se v.p 5 = set vlan.priority 5
+se omci.olt h = set omci.olt_mode huawei
+se o.olt_m z = set omci.olt_mode zte
+se o.log b = set omci.log both
+se o.log_m 255 = set omci.log_mask 255
+se ho.sp 100 = set host.speed 100
+se ho.sp 10 = set host.speed 10
+se ho.du h = set host.duplex half
+se host.f of = set host.flow_control off
+se sn.en t = set snmp.enable true
+se snmp.rx -15 = set snmp.rx_power_low -15
+se -- snmp.rx -- -16 = set -- snmp.rx_power_low -- -16
+se sys.safe 2 = set system.safe_mode.boots 2
+se sw.st.unit k = set switch.storm_control.unit kbps
+se sw.st.b 500 = set switch.storm_control.broadcast 500
+se l.le w = set log.level warning
+se me.e f = set metrics.enable false
+se ntp.se 192.0.2.1 = set ntp.servers 192.0.2.1
+se identity.gpon_sn ABCD12345678 = set identity.gpon_sn ABCD12345678
+un vl.mo = unset vlan.mode
+un sys.safe = unset system.safe_mode.boots
+c d = config diff
+c d st = config diff startup
+c d a = config diff applied
+c sh = config show
+c sh p --r = config show pending --reveal
+c sh ap --al = config show applied --all
+c sh st = config show startup
+c k = config keys
+c a = config apply
+c sa = config save
+c co = config confirm
+i = import
+p = probe
+p -v = probe -v
+v = version
+--v = --version
+--vers = --version
+sy f st = system firmware status
+sy sa = system safe-mode
+# errors: the same as the whole word gives
+sh nosuch = show nosuch
+se no.such 1 = set no.such 1
+se vl.vid x = set vlan.vid x
+se ho.sp 1000 = set host.speed 1000
+# words left as typed: values, free-form words, the flash shim
+se identity.loid a = set identity.loid a
+flash get GPON_SN = flash get GPON_SN
+EOF
+
+# an ambiguous word, or one that must be typed in full: exit 2, nothing done
+cp "$T/cfg/odi.toml" "$T/odi.toml.before" 2>/dev/null || : >"$T/odi.toml.before"
+run 2 s
+has '^odi: ambiguous "s": set, show, system$' "$T/out"
+lacks 'usage:' "$T/out"
+run 2 c s
+has '^odi: ambiguous "s": save, show$' "$T/out"
+run 2 c r
+has '^odi: no abbreviation for rollback: type it in full, not "r"$' "$T/out"
+run 2 con rollb
+has 'no abbreviation for rollback' "$T/out"
+run 2 sy f i --commit
+has 'no abbreviation for install' "$T/out"
+run 2 sy f install --com
+has 'no abbreviation for --commit' "$T/out"
+run 2 sy r f
+has 'no abbreviation for restore' "$T/out"
+run 2 sy sa o
+has 'no abbreviation for off' "$T/out"
+run 2 sh co --cl
+has 'no abbreviation for --clear' "$T/out"
+run 2 da
+has 'no abbreviation for daemon' "$T/out"
+run 2 se host.speed 1
+has '^odi: ambiguous "1": 10, 100, 1000$' "$T/out"
+run 2 se s.p 1
+has '^odi: ambiguous key "s.p": snmp.port, ssh.port$' "$T/out"
+run 2 se m.e f
+has '^odi: ambiguous key "m.e": management.extra_addresses, metrics.enable$' "$T/out"
+run 2 se vlan 1
+has '^odi: ambiguous key "vlan": vlan.mode, vlan.priority, vlan.vid$' "$T/out"
+run 2 un s
+has 'ambiguous key "s": ' "$T/out"
+if cmp -s "$T/odi.toml.before" "$T/cfg/odi.toml" 2>/dev/null || [ ! -f "$T/cfg/odi.toml" ]; then ok; else bad "a refused abbreviation changed odi.toml"; fi
+
+# -- odi __complete: the format, from the binary; it reads and writes
+# nothing (no config or run directory is made)
+if ODI_CONFIG_DIR="$T/none/cfg" ODI_RUN_DIR="$T/none/run" "$ODI" __complete sh co '' >"$T/out" 2>&1 </dev/null; then
+	ok
+else
+	bad "__complete exit code"
+fi
+absent "$T/none"
+printf 'lan\tthe LAN port only\npon\tthe PON port only\n--all\tevery counter, zeros too\n--clear\tzero them after showing\n' >"$T/want"
+if cmp -s "$T/out" "$T/want"; then ok; else bad "__complete sh co ''"; diff "$T/out" "$T/want" >&2; fi
+"$ODI" __complete set vlan.m >"$T/out" 2>&1
+has '^vlan\.mode	' "$T/out"
+"$ODI" __complete set omci.cu >"$T/out" 2>&1
+has '^omci\.custom\.	4 keys$' "$T/out"
+"$ODI" __complete set vlan.mode '' >"$T/out" 2>&1
+has '^auto	the default$' "$T/out"
+has '^pvid$' "$T/out"
+"$ODI" __complete >"$T/out" 2>&1
+has '^show	' "$T/out"
+has '^config	' "$T/out"
+lacks '__complete' "$T/out"
+"$ODI" __complete s '' >"$T/out" 2>&1
+if [ ! -s "$T/out" ]; then ok; else bad "__complete after an ambiguous word printed"; cat "$T/out" >&2; fi
+# odd words are data, never run: quotes, $(), ;, a newline
+"$ODI" __complete set "\$(touch $T/pwned)" "';touch $T/pwned" "$(printf 'a\nb')" >"$T/out" 2>&1
+absent "$T/pwned"
+
 echo "cli: $n checks, $fails failed"
 [ "$fails" = 0 ]
