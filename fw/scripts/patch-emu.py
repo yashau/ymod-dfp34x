@@ -81,6 +81,14 @@ class Machine:
         self.stubs[a] = (name, fn)
         return a
 
+    def replace(self, addr, fn):
+        """Replace the function at addr (one the file defines): fn runs, and
+        its result returns to ra in v0."""
+        def hook(u, a, size, _):
+            self.w("v0", fn(self))
+            self.w("pc", self.r("ra"))
+        self.u.hook_add(uc.UC_HOOK_CODE, hook, begin=addr, end=addr)
+
     def _stub_hook(self, u, addr, size, _):
         if addr in self.stubs:
             name, fn = self.stubs[addr]
@@ -118,7 +126,7 @@ class Machine:
 
 # ---- shared objects: segments, GOT, R_MIPS_REL32 -----------------------
 
-DT_PLTGOT, DT_SYMTAB, DT_STRTAB = 3, 6, 5
+DT_PLTGOT, DT_SYMTAB, DT_STRTAB, DT_REL, DT_RELSZ = 3, 6, 5, 17, 18
 DT_MIPS_LOCAL_GOTNO, DT_MIPS_SYMTABNO, DT_MIPS_GOTSYM = 0x7000000a, 0x70000011, 0x70000013
 SO_BASE = 0x10000000
 
@@ -179,26 +187,29 @@ def load_so(path, elfmod, imports):
             m.wr32(got + 4 * k, m.rd32(got + 4 * k) + SO_BASE)
     for k in range(gotsym, nsym):
         m.wr32(got + 4 * (local + k - gotsym), syms[k])
-    for s in elf.sh:
-        if s[1] == 9 and s[2] & 2:          # SHT_REL, allocated (.rel.dyn)
-            for k in range(s[5] // 8):
-                r_off, info = struct.unpack_from(">II", d, s[4] + 8 * k)
-                if info & 0xff == 3:        # R_MIPS_REL32
-                    a = SO_BASE + r_off
-                    m.wr32(a, m.rd32(a) + (syms[info >> 8] if info >> 8 else SO_BASE))
+    if DT_REL in dyn:                       # .rel.dyn, as the loader finds it
+        rel = off(dyn[DT_REL])
+        for k in range(dyn.get(DT_RELSZ, 0) // 8):
+            r_off, info = struct.unpack_from(">II", d, rel + 8 * k)
+            if info & 0xff == 3:            # R_MIPS_REL32
+                a = SO_BASE + r_off
+                m.wr32(a, m.rd32(a) + (syms[info >> 8] if info >> 8 else SO_BASE))
     return m, addr
 
 
-# ---- relocatable objects (kernel modules): one section -------------------
+# ---- relocatable objects (kernel modules) --------------------------------
 
 R_MIPS_32, R_MIPS_26, R_MIPS_HI16, R_MIPS_LO16 = 2, 4, 5, 6
 KO_TEXT = 0x00400000
 
 
 def load_ko_section(path, elfmod, secname, imports):
-    """A Machine with the named section at KO_TEXT, relocated as Linux 2.6.30
-    (arch/mips/kernel/module.c) does: the other sections it refers to in
-    DATA (their bytes, zeros for NOBITS), undefined symbols as in load_so."""
+    """A Machine with the module loaded as Linux 2.6.30
+    (arch/mips/kernel/module.c) loads it: the named section at KO_TEXT,
+    every other allocated section in DATA (its bytes, zeros for NOBITS),
+    every relocation applied; undefined symbols as in load_so. Returns
+    (machine, {section index: address}, {undefined name: address},
+    {defined name: address})."""
     with open(path, "rb") as f:
         d = f.read()
     elf = elfmod.Elf(os.path.basename(path), d)
@@ -211,36 +222,39 @@ def load_ko_section(path, elfmod, secname, imports):
     sec = elf.sh[idx]
     m.u.mem_map(KO_TEXT, (sec[5] + 0xffff) & ~0xffff)
     m.u.mem_write(KO_TEXT, d[sec[4]:sec[4] + sec[5]])
+    placed = {idx: KO_TEXT}
+    for i, s in enumerate(elf.sh):
+        if i != idx and s[2] & 2 and s[5]:      # SHF_ALLOC; alloc aligns to 16
+            if s[8] > 16:
+                die("%s: section %s is aligned to %d" % (path, names[i], s[8]))
+            placed[i] = m.alloc(s[5], b"" if s[1] == 8 else d[s[4]:s[4] + s[5]])
     symsec = next(s for s in elf.sh if s[1] == 2)
     strsec = elf.sh[symsec[6]]
-    placed = {idx: KO_TEXT}
-
-    def section_addr(i):
-        if i not in placed:
-            s = elf.sh[i]
-            placed[i] = m.alloc(s[5], b"" if s[1] == 8 else d[s[4]:s[4] + s[5]])
-        return placed[i]
-
-    undef = {}
+    undef, defined = {}, {}
 
     def sym_addr(k):
-        st_name, st_value, _, st_info, _, st_shndx = struct.unpack_from(">IIIBBH", d, symsec[4] + 16 * k)
+        st_name, st_value, _, _, _, st_shndx = struct.unpack_from(">IIIBBH", d, symsec[4] + 16 * k)
         name = cstr(d, strsec[4] + st_name)
         if st_shndx and st_shndx < 0xff00:
-            return section_addr(st_shndx) + st_value, name
+            a = placed.get(st_shndx, 0) + st_value
+            if name:
+                defined.setdefault(name, a)
+            return a, name
         if name not in undef:
             v = imports.get(name)
             undef[name] = m.alloc(v) if isinstance(v, int) else m.stub(name, v)
         return undef[name], name
 
-    hi = []
+    for k in range(symsec[5] // 16):
+        sym_addr(k)
     for s in elf.sh:
-        if s[1] != 9 or s[7] != idx:
+        if s[1] != 9 or s[7] not in placed:     # SHT_REL for a placed section
             continue
+        base, hi = placed[s[7]], []
         for k in range(s[5] // 8):
             r_off, info = struct.unpack_from(">II", d, s[4] + 8 * k)
             t, (sv, _) = info & 0xff, sym_addr(info >> 8)
-            p = KO_TEXT + r_off
+            p = base + r_off
             insn = m.rd32(p)
             if t == R_MIPS_32:
                 m.wr32(p, insn + sv)
@@ -254,7 +268,7 @@ def load_ko_section(path, elfmod, secname, imports):
                 lo = insn & 0xffff
                 lo = lo - 0x10000 if lo & 0x8000 else lo
                 for hp, hsv in hi:
-                    check(hsv == sv, "R_MIPS_HI16 at 0x%x without its LO16" % (hp - KO_TEXT))
+                    check(hsv == sv, "R_MIPS_HI16 at 0x%x without its LO16" % (hp - base))
                     hinsn = m.rd32(hp)
                     val = ((hinsn & 0xffff) << 16) + lo + sv
                     m.wr32(hp, (hinsn & 0xffff0000) | (((val + 0x8000) >> 16) & 0xffff))
@@ -262,8 +276,8 @@ def load_ko_section(path, elfmod, secname, imports):
                 m.wr32(p, (insn & 0xffff0000) | ((lo + sv) & 0xffff))
             else:
                 die("%s: relocation type %d not handled" % (path, t))
-    check(not hi, "R_MIPS_HI16 without a LO16")
-    return m, placed, undef
+        check(not hi, "R_MIPS_HI16 without a LO16 in %s" % names[s[7]])
+    return m, placed, undef, defined
 
 
 # ---- the tests -----------------------------------------------------------
@@ -322,7 +336,7 @@ def test_pf_rg_untag(path, elfmod):
     imports = {"memset": memset, "rtk_rg_cvlan_get": cvlan_get, "rtk_rg_cvlan_add": cvlan_add,
                "rtk_rg_cvlan_del": cvlan_del, "rtk_rg_portBasedCVlanId_get": lambda m: 1,
                "gDrvCtrl": 4}
-    m, placed, _ = load_ko_section(path, elfmod, ".text.omci_MaintainVlanTable", imports)
+    m, placed, _, _ = load_ko_section(path, elfmod, ".text.omci_MaintainVlanTable", imports)
     bss = next(a for i, a in placed.items() if elfmod_name(m.elf, i) == ".bss")
     plat = bss + 12             # gPlatformDb: the rule list's head at +0
     m.wr32(plat + 168, PON)
@@ -511,13 +525,188 @@ def test_ext_vlan_off(path, elfmod):
     return "returns 0, conn +44/+48 untouched"
 
 
+
+def test_libomci_mib(path, elfmod):
+    """libomci_mib.so, both of its hunks; each part runs, and all their
+    faults are reported together.
+
+    A: omci_update_dot1_rate_limiter_port_mask (0x28b64) as
+    mib_MacBriPortCfgData.so calls it when a UNI joins bridge 1 (new mask
+    0x1, old 0), with one ME 298 row whose three Traffic Descriptor rows
+    are each case of RATE_CASES: what omci_wrapper_setDot1RateLimiter gets.
+
+    B: omci_UpdateTrafficRuleByManual (0x27d38) with PrivateVlanCfg Manual
+    and Tagging (vlan.mode pvid) on a bidirectional VID filter rule; its
+    rule (the kernel's OMCI_VLAN_OPER_ts is the rule's 124 bytes at +20)
+    then goes through the stock pf_rg.ko (lib/modules; the pf-rg-untag
+    copy differs only in omci_MaintainVlanTable): the downstream rule
+    omci_SetUsRuleInvert2Ds makes of it must remove the tag
+    (omci_SetClassifyDsAct: RG's UNTAG), and the upstream classifier
+    (omci_SetClassifyUsRule, omci_SetClassifyUsAct) must get the same
+    entry as from the rule with the filter C pri left as it was.
+
+    auto: the same function with any other PrivateVlanCfg, or a rule of
+    another VID, leaves the rule as it was."""
+    faults, out = [], []
+    for part in (_lm_rates, _lm_pvid, _lm_auto):
+        try:
+            out.append(part(path, elfmod))
+        except Fail as e:
+            faults.append(str(e))
+    if faults:
+        raise Fail("; ".join(faults))
+    return "; ".join(out)
+
+
+def _lm_rates(path, elfmod):
+    rows, sets = {}, []
+    # the ME 298 row (as the MIB keeps it): EntityId, ParentMePtr (bridge
+    # 1), TpType 1, then the Traffic Descriptor of each rate
+    drl = struct.pack(">HHBxHHH", 0x3010, 0x0001, 1, 0x3011, 0x3012, 0x3013)
+
+    def get_first(m):
+        m.u.mem_write(m.r("a1"), drl)
+        return 0
+
+    def setrl(m):
+        a = m.r("a0")
+        sets.append(tuple(m.rd32(a + k) for k in (0, 4, 8, 12)))
+        return 0
+
+    m, addr = load_so(path, elfmod, {})
+    for name, fn in (("MIB_GetTableEntrySize", lambda m: 16), ("MIB_GetFirst", get_first),
+                     ("MIB_GetNext", lambda m: 1), ("omci_is_traffic_descriptor_existed", td_rows(rows)),
+                     ("omci_wrapper_setDot1RateLimiter", setrl), ("omci_wrapper_delDot1RateLimiter", lambda m: 0)):
+        m.replace(addr[name], fn)
+    out = []
+    for c in RATE_CASES:
+        rows.clear()
+        del sets[:]
+        for k, r in enumerate(c):
+            rows[0x3011 + k] = r
+        m.call(addr["omci_update_dot1_rate_limiter_port_mask"], [0x0001, 0x1, 0x0])
+        try:
+            out.append(check_rates(c, sets, 0x1))
+        except Fail as e:
+            raise Fail("A: " + str(e))
+    return "A: rate/burst " + ", ".join(out)
+
+
+RULE = 256              # libomci's omci_vlan_rule_t, more than it uses
+OPER, OPER_SIZE = 20, 124
+CPRI = OPER + 16        # the rule's filter C tag: pri, vid, tpid
+
+
+def _lm_manual(path, elfmod, cfg, rule):
+    """omci_UpdateTrafficRuleByManual on rule (bytes) with the
+    PrivateVlanCfg cfg (bytes, None: no object): (return, the rule after)."""
+    def get_cfg(m):
+        m.wr32(m.r("a0"), m.alloc(16, cfg) if cfg is not None else 0)
+        return 0
+
+    m, addr = load_so(path, elfmod, {})
+    m.replace(addr["omci_GetPrivateVlanCfgObj"], get_cfg)
+    r = m.alloc(RULE, rule)
+    m.call(addr["omci_UpdateTrafficRuleByManual"], [0, 0, r])
+    return m.r("v0"), bytes(m.u.mem_read(r, RULE))
+
+
+def _lm_rule(pri, vid):
+    """A bidirectional (+16 = 3) rule filtering C-VID vid (C filter mode
+    +52 = 8) with p-bit index pri, as omci_GenVlanFilterRulePerIngress
+    makes it."""
+    b = bytearray(RULE)
+    for o, v in ((16, 3), (CPRI, pri), (CPRI + 4, vid), (52, 8)):
+        struct.pack_into(">I", b, o, v)
+    return bytes(b)
+
+
+def _lm_cfg(manual, tagging, vid, pri):
+    return struct.pack(">xxBBHH", manual, tagging, vid, pri)
+
+
+def _lm_pf_rg(elfmod, us):
+    """us: a kernel OMCI_VLAN_OPER_ts; the stock pf_rg's downstream
+    (sTagAct, cTagAct of the inverted rule, cvlanTagIfDecision of its
+    classify entry) and its upstream classify entry's bytes."""
+    path = os.path.join(ROOT, "lib/modules/pf_rg.ko")
+
+    def memset(m):
+        m.u.mem_write(m.r("a0"), bytes([m.r("a1") & 0xff]) * m.r("a2"))
+        return m.r("a0")
+
+    def memcmp(m):
+        x = bytes(m.u.mem_read(m.r("a0"), m.r("a2")))
+        y = bytes(m.u.mem_read(m.r("a1"), m.r("a2")))
+        return 0 if x == y else (1 if x > y else -1)
+
+    def memcpy(m):
+        m.u.mem_write(m.r("a0"), bytes(m.u.mem_read(m.r("a1"), m.r("a2"))))
+        return m.r("a0")
+
+    imports = {"memset": memset, "memcmp": memcmp, "memcpy": memcpy, "gDrvCtrl": 4}
+    m, _, _, sym = load_ko_section(path, elfmod, ".text.omci_SetUsRuleInvert2Ds", imports)
+    ua, da = m.alloc(OPER_SIZE, us), m.alloc(OPER_SIZE)
+    m.call(sym["omci_SetUsRuleInvert2Ds"], [da, ua])
+    dcf = m.alloc(512)
+    m.call(sym["omci_SetClassifyDsAct"], [da, 0x1, dcf])
+    ds = (m.rd32(da + 40), m.rd32(da + 64), m.rd32(dcf + 68))
+    ucf, cnt = m.alloc(512), m.alloc(16)
+    m.call(sym["omci_SetClassifyUsRule"], [ua, 0, ucf, cnt])
+    m.call(sym["omci_SetClassifyUsAct"], [ua, 0x1, ucf])
+    return ds, bytes(m.u.mem_read(ucf, 512)) + bytes(m.u.mem_read(cnt, 16))
+
+
+def _lm_pvid(path, elfmod):
+    REMOVE, UNTAG = 2, 4                    # pf_rg's vlanAct; RG's C decision
+    out = []
+    for idx, mpri in ((0, 0), (5, 5), (3, 0)):
+        base = _lm_rule(idx, 66)
+        rc, rule = _lm_manual(path, elfmod, _lm_cfg(1, 1, 66, mpri), base)
+        what = "B: p-bit index %d, ManualTagPri %d" % (idx, mpri)
+        check(rc == 0, "%s: returned %d, want 0" % (what, rc))
+        # the stock upstream rewrite (0x27e18..0x27e54): untagged in (S, C
+        # filter 4), filter mode 5, S transparent (4), C add (1) with
+        # {ManualTagPri, 66}, one tag out {ManualTagPri, 66}
+        want = bytearray(base)
+        for o, v in ((20, 5), (48, 4), (52, 4), (60, 4), (84, 1), (88, 0), (92, 0), (96, mpri),
+                     (100, 66), (116, 1), (132, mpri), (136, 66)):
+            struct.pack_into(">I", want, o, v)
+        got = bytearray(rule)
+        got[CPRI:CPRI + 4] = base[CPRI:CPRI + 4]
+        check(got == want, "%s: the rule differs from the stock rewrite beyond its filter C pri" % what)
+        oper = rule[OPER:OPER + OPER_SIZE]
+        (sact, cact, cdec), us = _lm_pf_rg(elfmod, oper)
+        _, us_stock = _lm_pf_rg(elfmod, bytes(want[OPER:OPER + OPER_SIZE]))
+        check(us == us_stock, "%s: the upstream classify entry is not the stock rule's" % what)
+        check((sact, cact, cdec) == (REMOVE, REMOVE, UNTAG),
+              "%s: downstream S %d C %d, C decision %d; want S %d C %d (remove), decision %d (untag)"
+              % (what, sact, cact, cdec, REMOVE, REMOVE, UNTAG))
+        out.append("%d/%d: ds %d/%d %d" % (idx, mpri, sact, cact, cdec))
+    return "B: " + ", ".join(out) + ", upstream as stock"
+
+
+def _lm_auto(path, elfmod):
+    out = []
+    for what, cfg, vid in (("auto", _lm_cfg(0, 0, 66, 0), 66), ("manual, not tagging", _lm_cfg(1, 0, 66, 0), 66),
+                           ("pvid, another VID", _lm_cfg(1, 1, 66, 0), 10), ("no PrivateVlanCfg", None, 66)):
+        base = _lm_rule(0, vid)
+        rc, rule = _lm_manual(path, elfmod, cfg, base)
+        check(rule == base, "auto: %s: the rule changed" % what)
+        out.append("%s %d" % (what, rc))
+    return "auto: rule unchanged (" + ", ".join(out) + ")"
+
+
 TESTS = {"pf-rg-untag": test_pf_rg_untag, "rate-limiter-pir": test_rate_limiter_pir,
-         "ext-vlan-off": test_ext_vlan_off}
+         "ext-vlan-off": test_ext_vlan_off, "libomci-mib": test_libomci_mib}
+ROOT = None             # the root the files are in (main)
 
 
 def main(argv):
     if len(argv) != 2:
         die("usage: patch-emu.py <spec> <root>")
+    global ROOT
+    ROOT = argv[1]
     pb, pe = load("patch-bin"), load("patch-elf")
     s = pb.spec_read(argv[0])
     name = s.get("emu")

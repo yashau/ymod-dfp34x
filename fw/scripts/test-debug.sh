@@ -66,7 +66,7 @@ printf 'opt\n' > "$R/etc/omci_custom_opt.conf"
 # switch has the RTL9602C's 16 shared meters: pf_rg's 15, the ACL's 14,
 # storm control's from 13 down (apply.h)
 mkdir -p "$R/lib/odi"
-for f in mib_ExtVlanTagOperCfgData.so mib_Dot1RateLimiter.so pf_rg.ko; do
+for f in mib_ExtVlanTagOperCfgData.so mib_Dot1RateLimiter.so pf_rg.ko libomci_mib.so; do
 	echo patched > "$R/lib/odi/$f"
 done
 printf '[identity]\ngpon_sn = "ABCD12345678"\n' > "$T/cfg/odi.toml"

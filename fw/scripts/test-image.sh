@@ -223,6 +223,46 @@ elif grep -qF 'overwrites the word a relocation' "$D/rel.log" &&
 else
 	cat "$D/rel.log" >&2; fail "patch over a relocated word rejected (for the right reason)"
 fi
+# A shared library without section headers (as libomci_mib.so is): its
+# dynamic symbols are still checked. The fake one with the header table
+# dropped, and a hunk on f's dynamic symbol (st_value), in the text
+# segment: rejected; a hunk on f's first word: applied.
+mkdir -p "$D/nosh/lib"
+python3 -I - "$F/lib/libomci_mib.so" "$D/nosh" <<'PY'
+import hashlib, struct, sys
+d = bytearray(open(sys.argv[1], "rb").read())
+d[0x20:0x24] = bytes(4)                                 # e_shoff
+d[0x30:0x34] = bytes(4)                                 # e_shnum, e_shstrndx
+phoff, = struct.unpack_from(">I", d, 0x1c)
+phnum, = struct.unpack_from(">H", d, 0x2c)
+ph = [struct.unpack_from(">8I", d, phoff + 32 * i) for i in range(phnum)]
+off = lambda v: next(p[1] + v - p[2] for p in ph if p[0] == 1 and p[2] <= v < p[2] + p[4])
+dyn = next(p for p in ph if p[0] == 2)
+tags = dict(struct.unpack_from(">II", d, dyn[1] + 8 * k) for k in range(dyn[4] // 8))
+symtab, strtab = off(tags[6]), off(tags[5])
+for k in range(tags[0x70000011]):
+    e = symtab + 16 * k
+    name, value = struct.unpack_from(">II", d, e)
+    if d[strtab + name:].split(b"\0")[0] == b"f":
+        break
+open(sys.argv[2] + "/lib/libomci_mib.so", "wb").write(d)
+md5 = hashlib.md5(d).hexdigest()
+for spec, at in (("sym", e + 4), ("code", off(value))):
+    new = bytearray(d)
+    new[at:at + 4] = bytes(4)
+    open("%s/%s.patch" % (sys.argv[2], spec), "w").write(
+        "in lib/libomci_mib.so\nout lib/odi/libomci_mib.so\nmd5 %s\noffset %d\nold %s\nnew 00000000\n"
+        "md5_out %s\n" % (md5, at, d[at:at + 4].hex(), hashlib.md5(new).hexdigest()))
+PY
+if python3 -I "$FW/scripts/patch-bin.py" "$D/nosh/sym.patch" "$D/nosh" > /dev/null &&
+	! python3 -I "$FW/scripts/patch-elf.py" "$D/nosh/sym.patch" "$D/nosh" > "$D/nosh.log" 2>&1 &&
+	grep -qF 'its symbols are not the stock file' "$D/nosh.log" &&
+	python3 -I "$FW/scripts/patch-bin.py" "$D/nosh/code.patch" "$D/nosh" > /dev/null &&
+	python3 -I "$FW/scripts/patch-elf.py" "$D/nosh/code.patch" "$D/nosh" > "$D/nosh.log" 2>&1; then
+	pass "a library without section headers: its dynamic symbols checked"
+else
+	cat "$D/nosh.log" >&2; fail "a library without section headers: its dynamic symbols checked"
+fi
 # The real patches (fw/image/patches) each have a proof and a functional
 # test; the image build runs them on the stock files.
 for p in "$FW/image/patches"/*.patch; do

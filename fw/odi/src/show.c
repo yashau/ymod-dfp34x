@@ -434,6 +434,8 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	ev_state(h, applied, out);
 	fprintf(out, "%-12s", "rate-limit");
 	rl_state(h, out);
+	fprintf(out, "%-12s", "libomci");
+	lm_state(h, out);
 	fprintf(out, "%-12s", "pf_rg");
 	rg_state(h, out);
 	sfp_app_line(out);
@@ -1265,6 +1267,8 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 	ev_state(h, NULL, out);
 	fprintf(out, "omci rate-limiter: ");
 	rl_state(h, out);
+	fprintf(out, "libomci_mib: ");
+	lm_state(h, out);
 	fprintf(out, "pf_rg: ");
 	rg_state(h, out);
 }
