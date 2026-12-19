@@ -771,9 +771,10 @@ holds `2`, `4` or `off` (no rule, no check). Without that file, and in
 every normal build, the action is 4.
 
 ARP stays out of the trap. The router's ARP request for the stick is a
-broadcast; where a 0-kbps broadcast meter is in place it may drop it
-before RG sees it, so on a Calix line the router keeps a static ARP entry
-for the stick ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+broadcast, and RG hands it to the stack once the broadcast meter lets it
+through. With the rate-limiter patch Calix's meter is 16 kbps, so no static
+ARP entry is needed; only in safe mode (no patches, a 0-kbps meter) does
+the router need one ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
 
 A call that fails is reported on the console with the SDK's code, the rest
 of `odi init` still runs, and it exits non-zero; if management is then
@@ -1014,8 +1015,14 @@ pass max(CIR,PIR) and max(CBS,PBS). When neither CBS nor PBS is set (Calix),
 the burst is 0x3fff instead of 0: `pf_rg` gives the burst to
 `rtk_rate_shareMeterBucket_set`, and 0x3fff is the bucket RG gives every
 share meter at init (SDK `_rtk_rg_initParam_set`, "make sharemeter burst
-size larger"; the 2IY3's RG core is not in the dumps). `odi probe` prints
-each OLT meter's bucket on its `rg-meter` line. `odi show status`:
+size larger"; the 2IY3's RG core is not in the dumps). The rates stay in
+the TrafficDescriptor's bytes/s: `pf_rg`'s `pf_rtl96xx_SetDot1RateLimiter`
+sets the meter to bit mode and passes `rtk_rg_shareMeter_set` the rate × 8
+>> 10 in kbps (`sll 3`, `srl 10` at +0xe8/+0xf4). The switch holds a
+bit-mode rate as rate >> 3 and reads it back × 8, so PIR 3000 gives 23 kbps
+and reads back as 16 kbps. `odi probe` prints each OLT meter's rate with
+its unit (its mode: kbps or pps) and its bucket on its `rg-meter` line
+(`rg-meter 0 rate=16 kbps ifg=0 bucket=16383`). `odi show status`:
 `libomci     patched (...)`; `odi probe`: `libomci_mib: ...`.
 
 ### odi init and odi daemon
@@ -1953,9 +1960,9 @@ own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 | Squashfs block cache share of the slab (1 MiB SSH image vs 256 KiB stock) | `grep -E 'MemFree\|Slab\|SUnreclaim' /proc/meminfo; cat /proc/slabinfo` on each bank |
 | RTDRV sockopt layouts above | `odi probe`, step by step in [Testing on a stick](#testing-on-a-stick) |
 | `odi init`'s RG init and LAN interfaces match stock's ([RG init](#rg-init-and-the-lan-interface)) | the `rtk_rg_initParam_get` and `rtk_rg_intfInfo_find` blocks of `odi probe` on the stock bank and on the `odi` bank, compared ([Testing on a stick](#testing-on-a-stick)) |
-| The management trap keeps the stick reachable in bridge mode on a Calix line, and which action does it (4, trap to the protocol stack, or 2) ([RG init](#rg-init-and-the-lan-interface)) | a debug image with `odi-debug/trap-action` at `4`, then `2`. Each time, start with the fibre out and the router's static ARP entry in place. Ping the stick through the PON coming up, and `odi log \| grep 'management trap'` afterwards |
+| Which trap action delivers the frames to Linux (4, trap to the protocol stack, or 2) ([RG init](#rg-init-and-the-lan-interface)). The stick staying reachable in bridge mode on a Calix line is verified (trial 5, 2026-12-19, action 4); which action is what delivers them has not been observed directly | a debug image with `odi-debug/trap-action` at `4`, then `2`, then `off`. Each time, start with the fibre out, ping the stick through the PON coming up, and `odi log \| grep 'management trap'` afterwards |
 | eth0.2 back in br0 restores management after OMCI's `delif` ([br0's port](#br0s-port)) | a fibre trial: `odi log \| grep br0` for the re-add line and its uptime, the ping gap around it, `odi probe`'s `pin br0 port` line |
-| RG keeps br0's MAC as a static SVL entry in the FID every VLAN shares, and hands ARP for the stick to the stack ([What RG does for management](#rg-init-and-the-lan-interface)) | `odi probe`'s `l2 br0 vid <v> fid <f>: port=3 flags=0x4` lines for 4009 and the LAN PVID after O5 (one FID, the entry on the CPU port, static); then, with the router's static ARP entry removed, the router's ARP for the stick answered in auto and pvid mode and with `management.vlan`, and in an IPoE setup the router's ARP for its gateway answered over the PON |
+| RG keeps br0's MAC as a static SVL entry in the FID every VLAN shares, and hands ARP for the stick to the stack ([What RG does for management](#rg-init-and-the-lan-interface)) | `odi probe`'s `l2 br0 vid <v> fid <f>: port=3 flags=0x4` lines for 4009 and the LAN PVID after O5 (one FID, the entry on the CPU port, static). LAN management with no static ARP entry on the router, in auto and pvid mode: verified (trial 5, 2026-12-19, Calix line). Still open: with `management.vlan`, and in an IPoE setup the router's ARP for its gateway answered over the PON |
 | `odi daemon`'s resident size | `grep -E 'VmRSS\|RssAnon' /proc/$(cat /var/run/odi/daemon.pid)/status` |
 | Optics: `/proc/lan_sds/dump_mirror` carries live DDM (A2h), so no RTDRV call is needed | `cat /proc/lan_sds/dump_mirror` twice, a minute apart, next to `diag pon get transceiver rx-power` |
 | `odi daemon` holding user app 5 stops the kernel's `send to user app (5) fail (-1)` lines | `odi show status`'s `sfp app` line counting up; no such line in `odi log` |

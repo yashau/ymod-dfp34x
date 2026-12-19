@@ -320,12 +320,10 @@ the trial bank (the one written) and the committed bank (the running one).
 
 **Ask the owner** before this: the internet drops for a few minutes.
 
-**On a Calix line**, first add a static ARP entry on the router for the
-stick's management address and br0's MAC (the identity MAC):
-`/ip arp add address=<ip> mac-address=<mac> interface=sfp1` on a MikroTik.
-Calix's rate limiter becomes a 0-kbps broadcast meter on the LAN port, which
-drops the router's ARP requests, so without the entry management is lost once
-the PON comes up ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+**On a Calix line** the router needs no static ARP entry for the stick: the
+rate-limiter patch turns Calix's 0-kbps broadcast meter into a 16-kbps one,
+which lets the router's ARP through. Safe mode mounts no patches, so there
+the meter drops it ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
 
 ```sh
 old reboot
@@ -749,8 +747,9 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
   `br0`'s MAC in the L2 table, looked up in the FID of the LAN PVID and of
   VLAN 4009, where RG keeps it (`l2 br0 vid 1 fid 1: port=3 flags=0x4
   index=37`, or `miss`; port 3 is the CPU, flag 0x4 static); RG's storm control entries and
-  the share meters they use (`rg-storm 0 valid=1 port=0 type=3 meter=30`,
-  `rg-meter 30 rate=2000 ifg=1`); and a checksum of each RG ACL and
+  the share meters they use, each rate with its unit (kbps or pps, by the
+  meter's mode) and the bucket (`rg-storm 0 valid=1 port=0 type=3 meter=30`,
+  `rg-meter 30 rate=2000 kbps ifg=1 bucket=16383`); and a checksum of each RG ACL and
   interface (`rg-acl 0 sum=...`), so that one changing shows; each port's
   VLAN ingress and ACL state (`port lan accept=0 igr-filter=1 acl=1`: which
   frames it accepts, 0 being all; whether it drops frames of VLANs it isn't

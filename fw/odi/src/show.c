@@ -128,6 +128,30 @@ static void pon_lines(const struct hw_ro *h, FILE *out)
 		fprintf(out, "%-12s%s%s\n", "serial", sn, UNV(RT_SERIAL));
 }
 
+/* An SFF-8472 ASCII field (vendor name, part number): 16 bytes of
+ * printable ASCII. The standard pads it with spaces; a DFP-34X-2C2 pads
+ * its part number with NULs and then a space. So the text ends at the
+ * first NUL, and only NULs and spaces may follow it; trailing spaces are
+ * trimmed. out gets the text; 0, or -1 if the field is not such text
+ * (a control or non-ASCII byte, or a character after a NUL). */
+#define SFF_ASCII_LEN 16
+static int sff_ascii(const uint8_t *p, char out[SFF_ASCII_LEN + 1])
+{
+	int k, n = SFF_ASCII_LEN;
+
+	for (k = 0; k < SFF_ASCII_LEN; k++) {
+		if (!p[k] && n == SFF_ASCII_LEN)
+			n = k;
+		else if (k > n ? p[k] && p[k] != ' ' : p[k] < 0x20 || p[k] >= 0x7f)
+			return -1;
+		out[k] = (char)(k < n ? p[k] : 0); /* ASCII, checked above */
+	}
+	out[SFF_ASCII_LEN] = 0;
+	while (n > 0 && out[n - 1] == ' ')
+		out[--n] = 0;
+	return 0;
+}
+
 /* w: the label column's width */
 static void optic_value(const struct hw_ro *h, int type, const char *label, int w, FILE *out)
 {
@@ -141,15 +165,12 @@ static void optic_value(const struct hw_ro *h, int type, const char *label, int 
 		return;
 	}
 	if (type <= RT_TRCV_PART) {
-		char s[25];
-		int k;
+		/* the driver reads the field's 16 A0 bytes (vendor 20..35,
+		 * part 40..55) into the first 16 of raw */
+		char s[SFF_ASCII_LEN + 1];
 
-		for (k = 0; k < 24; k++)
-			s[k] = (char)(raw[k] >= 0x20 && raw[k] < 0x7f ? raw[k] : 0); /* ASCII */
-		s[24] = 0;
-		for (k = (int)strlen(s); k > 0 && s[k - 1] == ' '; k--)
-			s[k - 1] = 0;
-		fprintf(out, "%-*s%s%s\n", w, label, s, UNV(RT_TRCV));
+		fprintf(out, "%-*s%s%s\n", w, label, sff_ascii(raw, s) ? "(not ASCII text)" : s,
+			UNV(RT_TRCV));
 		return;
 	}
 	if (type >= RT_TRCV_NTYPES || rt_trcv_value(type, raw, &v)) {
@@ -228,9 +249,9 @@ static void host_a0_lines(const struct hw_ro *h, int w, FILE *out)
 		int off;
 	} f[] = { { "vendor", 20 }, { "part", 40 } };
 	uint8_t mem[SFP_EEPROM_MAX];
-	char why[96], v[2][17];
+	char why[96], v[SFF_ASCII_LEN + 1];
 	long n = h->read_file(h->ctx, path, buf, sizeof(buf));
-	int k, i, bad = 1;
+	int k, got = 0;
 
 	if (n < 0)
 		snprintf(why, sizeof(why), "(%s not readable: %s)", path, strerror((int)-n));
@@ -238,24 +259,17 @@ static void host_a0_lines(const struct hw_ro *h, int w, FILE *out)
 		snprintf(why, sizeof(why), "(%s empty)", path);
 	else
 		snprintf(why, sizeof(why), "(%s: format not recognised)", path);
-	if (n > 0 && sfp_eeprom_parse(buf, (size_t)n, mem, sizeof(mem)) >= 56) {
-		/* both fields printable ASCII, else the format is not this */
-		bad = 0;
-		for (k = 0; k < 2; k++) {
-			for (i = 0; i < 16; i++) {
-				uint8_t c = mem[f[k].off + i];
-
-				if (c < 0x20 || c >= 0x7f)
-					bad = 1;
-				v[k][i] = (char)c;
-			}
-			v[k][16] = 0;
-			for (i = 16; i > 0 && v[k][i - 1] == ' '; i--)
-				v[k][i - 1] = 0;
-		}
+	if (n > 0)
+		got = sfp_eeprom_parse(buf, (size_t)n, mem, sizeof(mem)) >= 56;
+	/* each field on its own: a bad one does not hide the other */
+	for (k = 0; k < 2; k++) {
+		if (!got)
+			fprintf(out, "%-*s%s\n", w, f[k].label, why);
+		else if (sff_ascii(mem + f[k].off, v))
+			fprintf(out, "%-*s(%s: not ASCII text)\n", w, f[k].label, path);
+		else
+			fprintf(out, "%-*s%s\n", w, f[k].label, v);
 	}
-	for (k = 0; k < 2; k++)
-		fprintf(out, "%-*s%s\n", w, f[k].label, bad ? why : v[k]);
 }
 
 /* odi daemon's hold on the kernel's user app 5 (daemon.c pass_sfp_app);
@@ -1212,12 +1226,20 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 		if (!n)
 			fprintf(out, "rg-storm none (%s)\n", rc ? rterr(rc) : "-");
 	}
-	/* each with the switch meter's bucket (burst, bytes), which
-	 * rtk_rg_shareMeter_get does not give */
+	/* each with the switch meter's unit and bucket (burst, bytes), which
+	 * rtk_rg_shareMeter_get does not give. The rate's unit is the
+	 * meter's mode: kbps in bit mode, held in steps of 8 kbps (the switch
+	 * keeps rate >> 3), pps in packet mode */
 	for (j = 0; j < nm; j++) {
+		const char *unit;
+
+		rt_enc_meter_mode_get(b, (int)meters[j]);
+		unit = rt_do_get(&h->rt, RT_METER_MODE_GET, b) ? "(unit ?)"
+		       : rt_dec_meter_mode(b)                  ? "pps"
+							       : "kbps";
 		r2 = get_at(h, RT_RG_METER_GET, b, 0, meters[j]);
-		fprintf(out, "rg-meter %u rate=%s ifg=%s ", meters[j],
-			u32s(r2, rt_be32(b + 4), s[0], sizeof(s[0])),
+		fprintf(out, "rg-meter %u rate=%s %s ifg=%s ", meters[j],
+			u32s(r2, rt_be32(b + 4), s[0], sizeof(s[0])), unit,
 			u32s(r2, rt_be32(b + 8), s[1], sizeof(s[1])));
 		rt_enc_meter_bucket_get(b, (int)meters[j]);
 		r2 = rt_do_get(&h->rt, RT_METER_BUCKET_GET, b);

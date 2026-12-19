@@ -198,8 +198,8 @@ gateway = "10.0.2.254"
 dns = ["10.0.2.254"]
 ```
 
-On a Calix line the router also needs a static ARP entry for the stick
-([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+On a Calix line in safe mode the router also needs a static ARP entry for
+the stick ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
 
 ## [ssh]
 

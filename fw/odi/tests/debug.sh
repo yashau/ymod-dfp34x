@@ -242,7 +242,7 @@ has '^l2 br0 vid 1 fid 1: miss (' "$T/out"
 has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$T/out"
 has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
 lacks '^rg-storm 2 ' "$T/out"
-c=$(grep -c '^rg-meter 30 rate=2000 ifg=1 bucket=16383$' "$T/out")
+c=$(grep -c '^rg-meter 30 rate=2000 pps ifg=1 bucket=16383$' "$T/out")
 if [ "$c" = 1 ]; then ok; else bad "rg-meter 30 printed $c times, want 1"; fi
 has '^rg-acl 0 weight=500 fields=0x0/0x81 ports=0x1 ethertype=0x0 dmac=00:e0:4c:86:70:01 action=4 qos=0x0 meter=0 sum=[0-9a-f]\{8\}$' "$T/out"
 lacks '^rg-acl [12] ' "$T/out"
