@@ -313,16 +313,15 @@ blocks.
 The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
 blocks, one ed25519 key) measures **1,589,248 bytes, 983,040 free** (38 %
 of the partition; main 4e26712, 2026-12-20). The debug image is 1,609,728
-bytes. Each part packed on its own, from an earlier build without the four
-`/lib/odi` copies (450,340 bytes uncompressed) and with the smaller `odi`
-and `dropbearmulti` shown:
+bytes. Each part packed on its own (LZMA, 128 KiB blocks; the build log
+prints these):
 
 | Part | Bytes |
 |---|---|
-| Vendor keep set (libraries, OMCI, modules, `/etc` files) | 835,584 |
+| Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 962,560 |
 | `busybox` (825,788 uncompressed) | 327,680 |
-| `dropbearmulti` (342,720; 403,164 and 163,840 with RSA and DH group14) | 143,360 |
-| `odi` (363,076) | 143,360 |
+| `dropbearmulti` (340,124) | 139,264 |
+| `odi` (410,332) | 159,744 |
 | `fw/image/root` + keys | 4,096 |
 
 The free space is smaller than the trial tree's because the static BusyBox
