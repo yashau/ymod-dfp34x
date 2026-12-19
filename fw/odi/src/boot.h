@@ -1,8 +1,9 @@
 /* `odi init` and `odi daemon`: what the image's init runs.
  *
  * The image's /etc/init.d/rcS does the base system first (mount proc,
- * sysfs, ramfs on /var, tmpfs on /dev, mdev -s, the /var directories,
- * lo and nas0 up): one busybox command each, nothing config-dependent.
+ * sysfs, ramfs on /var, tmpfs on /dev, mdev -s, devpts if the kernel
+ * has it, the /var directories, lo up): one busybox command each,
+ * nothing config-dependent.
  * Then it runs `odi init` once, and inittab respawns `odi daemon` and
  * `odi sshd`. See docs/custom-firmware.md, "odi init and odi daemon". */
 #ifndef ODI_BOOT_H
