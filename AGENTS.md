@@ -61,7 +61,8 @@ On the stock base:
   one session, and a connection closed without a clean login blocks telnet
   until reboot. Never probe port 23; use `tools/stick-telnet-bridge.py`, or
   `tools/stick-telnet-oneshot.py` if the bridge's session gets reset. With
-  the SSH firmware, `flash`/`mib` are in `/etc/scripts`, not on the login `PATH`.
+  the SSH firmware, `flash` is in `/etc/scripts`, not on the login `PATH`
+  (`mib` is in `/bin`).
   It ships with `DEVICE_TYPE=1` (router): set 0 or no traffic passes.
 - Applying the web UI's GPON/OMCI forms restarts OMCI and drops the WAN session.
 
