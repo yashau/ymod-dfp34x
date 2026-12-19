@@ -238,7 +238,7 @@ MAC ageing is the OLT's (OMCI's MAC bridge profile).
 
 ```toml
 [switch]
-enforce_storm_control = true      # Calix: keep the router's broadcasts flowing
+enforce_storm_control = true      # keep these limits over the OLT's
 max_frame = 2000
 
 [switch.storm_control]
@@ -369,7 +369,7 @@ Every value here is a placeholder. Only keys that differ from the default
 need to be in the file.
 
 ```toml
-# odi configuration: change it with `odi set`
+# odi configuration: change it with `odi set`, see docs/odi-toml.md
 
 [identity]                        # reboot
 gpon_sn = "ABCD00000000"          # 4 letters + 8 hex digits, from the ONT label

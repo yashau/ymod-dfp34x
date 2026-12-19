@@ -76,7 +76,10 @@ All `show` commands are read-only, except `counters --clear`.
 | `mac table` | RG's learning limit on the LAN port |
 | `br0 port` | whether `eth0.2` is in `br0`, and how often `odi daemon` put it back ([br0's port](custom-firmware.md#br0s-port)) |
 | `vlan` | `vlan.mode`, and the upstream VLAN rule the OLT set for the LAN port |
-| `ext-vlan` | whether the ME 171 attach patch is mounted (pvid mode) |
+| `ext-vlan` | the OLT's ME 171 attach: `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
+| `rate-limit` | how `omci_app` turns the OLT's rate limits into meters: `max(CIR,PIR) (patched)`, or `CIR (stock ...)` |
+| `libomci` | whether the patched `libomci_mib` is mounted (rate limits on UNI join, pvid downstream untag) |
+| `pf_rg` | whether the `pf_rg` untag-write patch is loaded |
 | `sfp app` | odi daemon's hold on the kernel's SFP user app |
 | `omci_app` | `running (pid N)` or `not running` |
 | `banks` | U-Boot bank variables |
@@ -86,14 +89,19 @@ All `show` commands are read-only, except `counters --clear`.
 Abridged example:
 
 ```
-pon         O5 operation
-alarms      none
-rx power    -21.90 dBm  (raw ....)
+pon         O5 operation  [unverified]
+alarms      none  [unverified]
+rx power    -21.90 dBm  (raw ....)  [unverified]
 host serdes ... (configured auto)
 host port   not forced  [unverified]
 management  10.0.2.1/24 on br0
-mac table   RG learning limit on lan none
+mac table   RG learning limit on lan none  [unverified]
+br0 port    eth0.2 ok
 vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid, vlan.vid 66
+ext-vlan    attach: on (stock)
+rate-limit  max(CIR,PIR) (patched)
+libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)
+pf_rg       untag-write patch loaded
 omci_app    running (pid 412)
 confirm     armed, 271 s left: odi config confirm, or it rolls back
 reboot      needed for: vlan.mode vlan.vid
@@ -173,18 +181,20 @@ next        in 25 min
 ```
 
 Other states: `restored, not synced (saved time ...)`, `not synced: no RTC and
-no saved time, it started at 1970`; `ntp         off (ntp.servers is empty)`.
+no saved time, it started at 1970`; `ntp         off (ntp.servers is empty)`;
+`last sync   never`; after failed rounds an `error` line (`<reason> (N failed
+rounds)`); `offset ... slewed` for a slew.
 
 ### odi show counters [lan|pon] [--all] [--clear]
 
 Port MIB counters of the LAN (host) and PON ports, one column per port (both
 by default). Without `--all`: octets, unicast/multicast/broadcast packets,
-discards, FCS, oversize and undersize. `--all`: every counter the chip keeps.
+discards, drop events, FCS, oversize and undersize. `--all`: every counter the chip keeps.
 `--clear` then resets the named ports' counters (`lan counters cleared`).
 Switch port counters are not clear-on-read.
 
 ```
-counter                                            lan                 pon
+counter                                            lan                 pon  [unverified]
 ifInOctets                                     1234567             7654321
 ...
 ```
@@ -536,8 +546,8 @@ guard       armed: reboots in 141 s unless healthy (timeout 180 s)
 ```
 
 Guard states: `armed`, `stood down: the boot was healthy`, `stopped:
-committed`, `rebooting: <reason>`; `trial       no (bank N is committed)` on a
-committed boot. Only odi changes bank variables: `nv` refuses them
+committed`, `rebooting: <reason>`, `not armed (no <file>)`; `trial       no
+(bank N is committed)` on a committed boot. Only odi changes bank variables: `nv` refuses them
 ([shims](#shims-nv-and-flash)), so the OLT can't activate or commit an image.
 
 ## system safe-mode
@@ -548,7 +558,7 @@ odi system safe-mode [off]
 
 Without `off`: the same as `odi show system`. `off`: sets the count of
 unhealthy boots to 0, so the next boot uses `odi.toml` again (reboot to leave
-safe mode).
+safe mode); outside safe mode it prints `boot-loop count cleared`.
 
 Safe mode starts after `system.safe_mode.boots` boots in a row that were not
 healthy (default 3; healthy = `odi daemon` up 120 s with something listening
@@ -636,8 +646,8 @@ Run by the image's `rcS` and `inittab`, not by hand.
 
 | Command | Does |
 |---|---|
-| `odi init` | the boot sequence: config partition, first-boot import, a pending confirm, management, OMCI files, `omci_app`, SSH keys. One `odi init: <step>` line per step, ending `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
-| `odi daemon [--foreground] [--passes N]` | the resident daemon: log ring and remote syslog, NTP, DNS, SNMP, `/metrics`, the host SerDes search, `omci_app` supervision (a restart runs it with this boot's reboot keys), confirm deadlines, re-asserting enforced switch settings. Refuses to start while another runs. `--foreground` also prints its lines on stderr; `--passes N` runs N passes and exits (tests) |
+| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host SerDes, RG and OMCI driver, management, switch, OMCI (files, `omci_app`), SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
+| `odi daemon [--foreground] [--passes <n>]` | the resident daemon: log ring and remote syslog, NTP, DNS, SNMP, `/metrics`, `br0`'s port, the PON CDR reset, the host SerDes search, `omci_app` supervision (a restart runs it with this boot's reboot keys), PON stall recovery, host link drop, confirm deadlines, re-asserting the management trap and enforced switch settings. Refuses to start while another runs. `--foreground` also prints its lines on stderr; `--passes <n>` runs n passes and exits (tests) |
 | `odi sshd` | execs dropbear: key-only, port `ssh.port`, the host key in `/var/config` |
 | `odi clock save` | saves the time to `/var/config/odi.clock` (the stick has no RTC); `inittab`'s shutdown action |
 

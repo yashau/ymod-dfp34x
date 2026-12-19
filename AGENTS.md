@@ -33,9 +33,19 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
 
 ## Talking to the stick
 
-- Use `tools/stick-ssh.sh`. The dropbear server needs legacy KEX, host key and
-  cipher options; Paramiko can't negotiate them. Supply the password through
-  `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force` for unattended runs.
+On yMod (2IY3): `ssh root@<stick>`, key-only (ssh-ed25519), modern
+algorithms. At most 2 interactive sessions (legacy PTYs); commands without a
+PTY are not limited. Read the log with `odi log` (`odi daemon` owns
+`/proc/kmsg`); change settings with `odi set` / `odi config apply`
+(`docs/odi-cli.md`), not by editing `odi.toml` (unchecked until the next
+boot).
+
+On the stock base:
+
+- Use `tools/stick-ssh.sh` (SSH firmware). Its dropbear needs legacy KEX,
+  host key and cipher options; Paramiko can't negotiate them. Supply the
+  password through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force` for
+  unattended runs.
 - **Only one SSH session at a time.** A second connection is reset during key
   exchange. A command that hangs holds the slot: always wrap calls in
   `timeout`, and kill only your own stale `ssh` process, never every `ssh`.
@@ -47,7 +57,6 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
   with `(cmd </dev/null >/dev/null 2>&1 &)`.
 - `/proc/omci/*` and boot messages go to the kernel log; read `/proc/kmsg`
   briefly in the background (see `docs/diagnostics.md`).
-- GPON per-flow counters are clear-on-read; switch port counters are not.
 - **DFP-34X-2IY3** (see `docs/dfp-34x-2iy3.md`): stock firmware has telnet only,
   one session, and a connection closed without a clean login blocks telnet
   until reboot. Never probe port 23; use `tools/stick-telnet-bridge.py`, or
@@ -56,7 +65,9 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
   It ships with `DEVICE_TYPE=1` (router): set 0 or no traffic passes.
 - Applying the web UI's GPON/OMCI forms restarts OMCI and drops the WAN session.
 
-## Changing settings
+GPON per-flow counters are clear-on-read; switch port counters are not.
+
+## Changing settings (stock base)
 
 - `flash set` / `mib set`, then `mib commit`. The commit is asynchronous: wait a
   few seconds and confirm in `/var/config/lastgood*.xml` before rebooting, or
@@ -68,11 +79,13 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
 
 Each of these cuts off management access until a power cycle or worse:
 
-- `diag vlan set state enable` while port 0's PVID is 0.
-- A `LAN_SDS_MODE` the host can't link with. Use the `sds_confirm` one-shot in
-  `stick/rc.local` when trying modes.
-- Changing `ELAN_MAC_ADDR` without a matching `MAC_KEY` (stops `omci_app`, so
-  the stick never activates on the PON).
+- Stock: `diag vlan set state enable` while port 0's PVID is 0.
+- A `LAN_SDS_MODE` the host can't link with. On stock use the `sds_confirm`
+  one-shot in `stick/rc.local` when trying modes; on yMod `host.sds_mode`
+  takes `odi config apply --confirm <time>`.
+- Changing the MAC (`ELAN_MAC_ADDR`, `identity.mac`) without a matching
+  `MAC_KEY` (stops `omci_app`, so the stick never activates on the PON). On
+  yMod the two change together, under `--confirm`.
 
 Ask the user before any of these, before rebooting a router, and before
 anything that drops their internet connection.
@@ -85,9 +98,10 @@ anything that drops their internet connection.
 - Write kernel and rootfs together; the banks can hold different versions.
 - Verify every write against the padded MD5 (`tools/padded-md5.py`).
 - Boot the new bank with `sw_tryactive` first; set `sw_commit` only after it's
-  confirmed working. `tools/flash-inactive-bank.sh` does all of this.
-- The stick has ~2 MB of free RAM: delete uploaded images as soon as they're
-  written.
+  confirmed working. From stock, `tools/flash-inactive-bank.sh` does all of
+  this but the commit; on yMod, `odi system firmware install` and `--commit`.
+- The stock base has ~2 MB of free RAM: delete uploaded images as soon as
+  they're written.
 
 ## Timing
 

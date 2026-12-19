@@ -89,8 +89,8 @@ What a 2C3 build needs beyond the 2IY3 one:
    `me_00001000.so` absent); two OMCI ME plugins (`mib_FHOnu.so`,
    `mib_OMCI_ME_ONU_PRI_KEY_INFO.so`) exist only on the 2IY3.
 5. `/proc/lan_sds` has only `lan_sds_cfg` and `lan_sds_debug`: no EEPROM or
-   `sfp_app` entries, so `sfp.*` is 2IY3-only until the 2C3's EEPROM path is
-   known.
+   `sfp_app` entries, so `odi show optics`' `vendor` and `part` lines and the
+   `sfp_app` write are 2IY3-only until the 2C3's EEPROM path is known.
 6. `startup` clears a board GPIO (`diag debug gpio set pin <n> databit 0`) at
    boot; which pin and why must be read before shipping a 2C3 image.
 7. About 4 MB more RAM (27.5 MB against 23.3 MB).
@@ -168,9 +168,10 @@ logic or stick verification first). Each batch is independent.
    `omci.feature_options`, `omci.mib_cfg`).
 2. **SerDes**: done (`mode2`, `auto` as the default, forced 2.5G not
    offered). Left: the 2C3's `mode0` (with the per-device value table of
-   the 2C3 build), and the register write that comes with 1000BASE-X (needs
-   a register access without `diag`: find the sockopt `diag register set`
-   uses). Rename 5 and 6 only once the stick test names them.
+   the 2C3 build), and the register write that comes with 1000BASE-X for a
+   fixed `1000base-x` (`auto`'s search already makes it, through
+   `rtusr_reg_address_set`; `odi init` only writes `lan_sds_cfg`). Rename 5
+   and 6 only once the stick test names them.
 3. **Port settings**: done (`host.speed`, `host.duplex`,
    `host.flow_control`; the force calls are unverified on a stick).
 4. **QoS / rate limits**: dropped (see Decisions).
@@ -228,7 +229,7 @@ part ways:
 | `pon.led_spec` | **not offered** (class d); `odi init` makes stock's write with its default, 0 | the chip's PON LED outputs may drive SFP pins such as LOS, so stock's write is kept; no ISP or host needs another value |
 | `sfp.eeprom` vendor fields | **not offered** (class d) | vendor fields only matter to a host that whitelists SFP vendors |
 | Keys in general | a key only if an internet bridge user needs it: the OLT or ISP requires it, or it manages or recovers the stick (owner) | everything else is class d with a one-line reason |
-| NTP, remote syslog, time zone | keys for all three; NTP and syslog live in `odi daemon` (`[ntp]`, `[log]`), no BusyBox applets | log timestamps and off-stick logs |
+| NTP, remote syslog, time zone | keys for all three; NTP and syslog live in `odi daemon` (`[ntp]`, `[log]`), no BusyBox applets; the time zone key is still to add (batch 9) | log timestamps and off-stick logs |
 | Scheduled reboot (`REBOOT_TIME`) | not offered (class d) | not needed on a bridge |
 | Raw `omci_mib.cfg` lines | `omci.mib_cfg`, a list appended to the image's file | power users edit this file on stock |
 | IPv6 management | off (class d) | the management plane is IPv4 only |
