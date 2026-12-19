@@ -1,0 +1,36 @@
+# Completion for odi, in yash (installed as /usr/share/yash/completion/odi;
+# yash loads it the first time odi's arguments are completed). The
+# candidates are odi's own: `odi __complete <words>` prints the candidates
+# for the last word, one per line, the word, then a tab and a description
+# if it has one (docs/odi-cli.md, "Shorthand and completion"). A word that
+# ends in "." is a table of config keys: it gets no space after it, so the
+# next Tab goes on into the table. The nv and flash links to odi are the
+# vendor tools' shims, which pass their words through: no completion.
+
+function completion/odi {
+	typeset out line word desc tab='	' # a tab
+	# an odi without __complete prints its usage and fails: no candidates
+	out=$(command "${WORDS[1]}" __complete "${WORDS[2,-1]}" "$TARGETWORD" 2>/dev/null) ||
+		return 0
+	while IFS= read -r line; do
+		[ "$line" ] || continue
+		word=${line%%"$tab"*}
+		case $line in
+		(*"$tab"*) desc=${line#*"$tab"} ;;
+		(*) desc= ;;
+		esac
+		case $word in
+		(*.) set -- -T ;;
+		(*) set -- ;;
+		esac
+		if [ "$desc" ]; then
+			complete "$@" -D "$desc" -- "$word"
+		else
+			complete "$@" -- "$word"
+		fi
+	done <<END
+$out
+END
+}
+
+# vim: set ft=sh ts=8 sts=8 sw=8 noet:
