@@ -6,8 +6,9 @@ usage: test-busybox-complete.py <busybox> <dir with odi>
 
 Each case types keys (Tab single and double), then turns the line into
 echo 'LINE:<line>@E' (Ctrl-A, Ctrl-E) and runs it, so the line the editor
-holds is printed exactly, trailing space included. Runs in the current
-directory, which it puts files in. Only the standard library's core
+holds is printed exactly, trailing space included (so the cases quote
+with " and \\, never '). Runs in the current directory, which it puts
+files in. Only the standard library's core
 (os, fcntl, select, struct): the builder image has python3-minimal.
 """
 import fcntl
@@ -149,11 +150,12 @@ def main():
          "odi system backup zzfile1 ")
     case(sh, "after ;", ["true; odi sh", "\t"], "true; odi show ")
     # quoting and odd input: words are unquoted, never run
-    case(sh, "quoted word", ["odi 'sh' co", "\t"], "odi 'sh' counters ")
+    case(sh, "quoted word", ['odi "sh" co', "\t"], 'odi "sh" counters ')
+    case(sh, "escaped word", ["odi s\\how co", "\t"], "odi s\\how counters ")
     case(sh, "open quote", ['odi set "vl', "\t"], 'odi set "vlan.')
     case(sh, "$() is not run", ["odi set $(touch pwned1) vl", "\t"], "odi set $(touch pwned1) vl")
-    case(sh, "quoted ; is not run", ["odi set ';touch pwned2;' x", "\t"],
-         "odi set ';touch pwned2;' x")
+    case(sh, "quoted ; is not run", ['odi set ";touch pwned2;" x', "\t"],
+         'odi set ";touch pwned2;" x')
     case(sh, "backquote is not run", ["odi `touch pwned3` x", "\t"], "odi `touch pwned3` x")
     for f in ("pwned1", "pwned2", "pwned3"):
         check("nothing ran: %s" % f, not os.path.exists(f))
