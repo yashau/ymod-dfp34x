@@ -603,7 +603,10 @@ has 'path too long' "$T/out"
 # -- shorthand (src/cli.c, docs/odi-cli.md): an abbreviated command does
 # exactly what the whole one does, same output and exit code, each run
 # from the same state. tests/unit_cli.c covers every word and key; these
-# run the real binary end to end.
+# run the real binary end to end. Both runs must print the same bytes,
+# so time is held still: the wall clock by FAKE_CLOCK_FIXED, and no state
+# that odi shows against the monotonic clock (seconds left, ago, next in)
+# is there for them to print.
 # same '<abbreviated words> = <whole words>' (words without spaces)
 same() {
 	abbr=${1% = *} whole=${1#* = }
@@ -611,14 +614,14 @@ same() {
 	[ ! -d "$T/run" ] || cp -a "$T/run" "$T/snap/run"
 	[ ! -f "$T/log" ] || cp "$T/log" "$T/snap/log"
 	# shellcheck disable=SC2086 # word lists: split on purpose
-	"$ODI" $abbr >"$T/same.a" 2>&1 </dev/null
+	FAKE_CLOCK_FIXED=1797408000 "$ODI" $abbr >"$T/same.a" 2>&1 </dev/null
 	ra=$?
 	rm -rf "${T:?}/cfg" "${T:?}/run" "${T:?}/log"
 	cp -a "$T/snap/cfg" "$T/cfg"
 	[ ! -d "$T/snap/run" ] || cp -a "$T/snap/run" "$T/run"
 	[ ! -f "$T/snap/log" ] || cp "$T/snap/log" "$T/log"
 	# shellcheck disable=SC2086
-	"$ODI" $whole >"$T/same.w" 2>&1 </dev/null
+	FAKE_CLOCK_FIXED=1797408000 "$ODI" $whole >"$T/same.w" 2>&1 </dev/null
 	rw=$?
 	if [ "$ra" = "$rw" ] && cmp -s "$T/same.a" "$T/same.w"; then
 		ok
@@ -627,6 +630,9 @@ same() {
 		diff "$T/same.a" "$T/same.w" | head -10 >&2
 	fi
 }
+absent "$T/run/confirm"      # confirm: "N s left"
+absent "$T/run/time"         # show time: last sync "ago", "next in"
+absent "$T/run/pon-recovery" # show pon: "for N s", "next in"
 while IFS= read -r pair; do
 	case $pair in '' | '#'*) continue ;; esac
 	same "$pair"
