@@ -45,6 +45,16 @@ src_unpack() { # <name> <version>
 	echo "$WORK/$1-$2"
 }
 
+# Apply every fw/busybox/*.patch (sorted) to the BusyBox source in the
+# current directory.
+bb_patch() {
+	for _bb_p in "$FW"/busybox/*.patch; do
+		[ -e "$_bb_p" ] || continue
+		patch -p1 -s --batch --forward < "$_bb_p" ||
+			{ echo "busybox: $_bb_p does not apply" >&2; return 1; }
+	done
+}
+
 # Compiler warnings in a build log, one line per distinct warning with a count.
 warn_summary() { # <log>
 	n=$(grep -c ' warning: ' "$1" || true)

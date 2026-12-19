@@ -1,5 +1,6 @@
 #!/bin/sh
-# Static BusyBox for the stick from fw/busybox/config. Runs in the builder
+# Static BusyBox for the stick from fw/busybox/config and the patches in
+# fw/busybox/ (odi-completion.patch: ash completes odi's words). Runs in the builder
 # container (fw/build.sh). Output: $OUT/busybox
 set -eu
 # shellcheck source=env.sh
@@ -9,6 +10,7 @@ V=$(src_version busybox)
 SRC=$(src_unpack busybox "$V")
 LOG=$WORK/busybox.log
 cd "$SRC"
+bb_patch   # fw/busybox/*.patch: odi's Tab completion in ash
 
 # The checked-in config must be complete for this version: oldconfig may not
 # add or change anything.

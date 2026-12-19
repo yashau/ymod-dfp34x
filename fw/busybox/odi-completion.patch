@@ -1,0 +1,192 @@
+BusyBox ash: Tab completion of odi's words from `odi __complete`
+
+A patch to BusyBox, under BusyBox's licence (GPL-2.0);
+fw/scripts/build-busybox.sh applies every fw/busybox/*.patch. On Tab after
+"odi" or "/bin/odi", the line editor runs odi __complete with the words
+before the cursor (an argv, never a shell) and offers its candidates; a
+double Tab lists them with odi's descriptions. Nothing from odi, or any
+other command: the usual completion. docs/odi-cli.md has the format;
+fw/scripts/test-busybox-complete.py tests it through a pty.
+
+--- a/libbb/lineedit.c
++++ b/libbb/lineedit.c
+@@ -699,6 +699,8 @@
+ //Also, perhaps "foo b<TAB> needs to complete to "foo bar" <cursor>,
+ //not "foo bar <cursor>...
+ 
++static smallint odi_mode; /* the matches are odi's (odi_complete) */
++
+ static void free_tab_completion_data(void)
+ {
+ 	if (matches) {
+@@ -1144,6 +1146,17 @@
+ 	int nrows = nfiles;
+ 	int l;
+ 
++	if (odi_mode) { /* one per line, with odi's description */
++		for (row = 0; row < nfiles; row++)
++			if (column_width < (l = strlen(matches[row])))
++				column_width = l;
++		for (row = 0; row < nfiles; row++)
++			fprintf(stderr, "%-*s  %.*s\n", column_width, matches[row],
++				cmdedit_termw > column_width + 3 ? cmdedit_termw - column_width - 3 : 0,
++				matches[row] + strlen(matches[row]) + 1);
++		return;
++	}
++
+ 	/* find the longest file name - use that as the column width */
+ 	for (row = 0; row < nrows; row++) {
+ 		l = unicode_strwidth(matches[row]);
+@@ -1205,11 +1218,125 @@
+ 	return s;
+ }
+ 
++/* odi, the stick's CLI, completes its own words: on Tab after "odi" or
++ * "/bin/odi", run "odi __complete <words after odi> <partial word>"
++ * (argv, no shell) and offer what it prints, one per line: the word,
++ * then a tab and a description. A word ending in '.' gets no space after
++ * it. Nothing from odi: the usual completion. odi documents the format
++ * (docs/odi-cli.md in the yMod repo). */
++#define ODI_WORDS_MAX 64
++#define ODI_OUT_MAX 16384
++static void odi_complete(const char *line, unsigned *pfx_len)
++{
++	char *buf, *o, *out, *p, *nl, *tab, *m;
++	char *argv[ODI_WORDS_MAX + 2];
++	int argc = 0, inword = 0, quote = 0, fd[2], nul;
++	size_t plen;
++	ssize_t n;
++	pid_t pid;
++
++	odi_mode = 0;
++	o = buf = xzalloc(strlen(line) + 2);
++	/* the words of the last command on the line, unquoted */
++	for (; *line; line++) {
++		char c = *line;
++
++		if (quote) {
++			if (c == quote)
++				quote = 0;
++			else if (c == '\\' && quote == '"' && line[1])
++				*o++ = *++line;
++			else
++				*o++ = c;
++			continue;
++		}
++		if (c == ' ' || c == '\t') {
++			if (inword)
++				*o++ = '\0';
++			inword = 0;
++			continue;
++		}
++		if (c == ';' || c == '&' || c == '|') {
++			argc = inword = 0;
++			o = buf;
++			continue;
++		}
++		if (strchr("<>`$(){}#", c))
++			goto ret; /* redirections, expansions: not ours */
++		if (!inword) {
++			if (argc == ODI_WORDS_MAX)
++				goto ret;
++			argv[argc++] = o;
++			inword = 1;
++		}
++		if (c == '\'' || c == '"')
++			quote = c;
++		else if (c == '\\' && line[1])
++			*o++ = *++line;
++		else
++			*o++ = c;
++	}
++	*o = '\0';
++	if (!inword) {
++		if (argc == ODI_WORDS_MAX)
++			goto ret;
++		argv[argc++] = o; /* the cursor starts a new, empty word */
++	}
++	if (argc < 2 || (strcmp(argv[0], "odi") && strcmp(argv[0], "/bin/odi")))
++		goto ret;
++	/* odi __complete <words after odi> <partial> */
++	memmove(argv + 1, argv, argc * sizeof(argv[0]));
++	argv[1] = (char *)"__complete";
++	argv[argc + 1] = NULL;
++	if (pipe(fd))
++		goto ret;
++	pid = vfork();
++	if (pid == 0) {
++		nul = open("/dev/null", O_RDWR);
++		dup2(nul, 0);
++		dup2(nul, 2);
++		dup2(fd[1], 1);
++		execvp(argv[0], argv);
++		_exit(127);
++	}
++	close(fd[1]);
++	if (pid < 0) {
++		close(fd[0]);
++		goto ret;
++	}
++	out = xmalloc(ODI_OUT_MAX);
++	n = read_close(fd[0], out, ODI_OUT_MAX - 1);
++	safe_waitpid(pid, NULL, 0);
++	plen = strlen(argv[argc]);
++	for (p = out; n > 0 && (nl = memchr(p, '\n', out + n - p)); p = nl + 1) {
++		*nl = '\0';
++		tab = strchr(p, '\t');
++		if (tab)
++			*tab++ = '\0';
++		if (!*p || strncmp(p, argv[argc], plen))
++			continue;
++		/* the word, then its description after the NUL */
++		m = xasprintf("%s%c%s", p, '\0', tab ? tab : "");
++		for (tab = m + strlen(m) + 1; *tab; tab++)
++			if ((unsigned char)*tab < ' ' || (unsigned char)*tab >= 0x7f)
++				*tab = '?';
++		add_match(m);
++	}
++	free(out);
++	if (matches) {
++		odi_mode = 1;
++		*pfx_len = plen;
++	}
++ ret:
++	free(buf);
++}
++
+ /* Do TAB completion */
+ static NOINLINE void input_tab(smallint *lastWasTab)
+ {
+ 	char *chosen_match;
+ 	char *match_buf;
++	char *odi_line;
+ 	size_t len_found;
+ 	/* Length of string used for matching */
+ 	unsigned match_pfx_len = match_pfx_len;
+@@ -1255,11 +1382,15 @@
+ 		cursor_mb = strlen(match_buf);
+ 	}
+ # endif
++	odi_line = xstrdup(match_buf);
+ 	find_type = build_match_prefix(match_buf);
+ 
+ 	/* Free up any memory already allocated */
+ 	free_tab_completion_data();
+ 
++	odi_complete(odi_line, &match_pfx_len);
++	free(odi_line);
++
+ # if ENABLE_FEATURE_USERNAME_COMPLETION
+ 	/* If the word starts with ~ and there is no slash in the word,
+ 	 * then try completing this word as a username. */
+@@ -1331,7 +1462,9 @@
+ 
+ 		chosen_match = quote_special_chars(matches[0]);
+ 		len_found = strlen(chosen_match);
+-		if (chosen_match[len_found-1] != '/') {
++		if (chosen_match[len_found-1] != '/'
++		 && !(odi_mode && chosen_match[len_found-1] == '.')
++		) {
+ 			chosen_match[len_found] = ' ';
+ 			chosen_match[++len_found] = '\0';
+ 		}
