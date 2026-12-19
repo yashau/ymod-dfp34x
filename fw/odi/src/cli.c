@@ -242,18 +242,42 @@ static void sort_idx(int *idx, int n, const char *const *names)
 		}
 }
 
+/* Append s to the message in err (cap > 0) at o, cut to fit; the new o. */
+static size_t put(char *err, size_t cap, size_t o, const char *s)
+{
+	size_t l = strlen(s);
+
+	if (o >= cap - 1)
+		return o;
+	if (l > cap - 1 - o)
+		l = cap - 1 - o;
+	memcpy(err + o, s, l);
+	err[o + l] = 0;
+	return o + l;
+}
+
+/* names[idx[0..n-1]], ", "-joined, appended at o; the new o */
+static size_t put_list(char *err, size_t cap, size_t o, const int *idx, int n,
+		       const char *const *names)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		o = put(err, cap, put(err, cap, o, i ? ", " : ""), names[idx[i]]);
+	return o;
+}
+
 /* "<what> "<w>": a, b, c" into err */
 static void list_err(char *err, size_t cap, const char *what, const char *w, const int *idx, int n,
 		     const char *const *names)
 {
 	size_t o;
-	int i;
 
 	if (!cap)
 		return;
-	o = (size_t)snprintf(err, cap, "%s \"%s\": ", what, w);
-	for (i = 0; i < n && o < cap; i++)
-		o += (size_t)snprintf(err + o, cap - o, "%s%s", i ? ", " : "", names[idx[i]]);
+	err[0] = 0;
+	o = put(err, cap, put(err, cap, put(err, cap, put(err, cap, 0, what), " \""), w), "\": ");
+	put_list(err, cap, o, idx, n, names);
 }
 
 int cli_pick(const char *w, const char *const *names, const unsigned char *flags, int n, char *err,
@@ -285,13 +309,13 @@ int cli_pick(const char *w, const char *const *names, const unsigned char *flags
 	if (f) {
 		sort_idx(full, f, names);
 		if (cap) {
-			size_t o = (size_t)snprintf(err, cap, "no abbreviation for ");
+			size_t o;
 
-			for (i = 0; i < f && o < cap; i++)
-				o += (size_t)snprintf(err + o, cap - o, "%s%s", i ? ", " : "",
-						      names[full[i]]);
-			if (o < cap)
-				snprintf(err + o, cap - o, ": type it in full, not \"%s\"", w);
+			err[0] = 0;
+			o = put_list(err, cap, put(err, cap, 0, "no abbreviation for "), full, f,
+				     names);
+			put(err, cap,
+			    put(err, cap, put(err, cap, o, ": type it in full, not \""), w), "\"");
 		}
 		return CLI_INFULL;
 	}

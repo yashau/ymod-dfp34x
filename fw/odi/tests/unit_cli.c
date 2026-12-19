@@ -45,16 +45,36 @@ static int cmp_str(const void *a, const void *b)
 	return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-/* names, sorted, ", "-joined */
-static void join_sorted(const char **names, int n, char *out, size_t cap)
+/* Append s to out at o: toml_put_raw, so (size_t)-1 once it does not fit */
+static size_t cat(char *out, size_t cap, size_t o, const char *s)
 {
-	size_t o = 0;
+	return toml_put_raw(out, cap, o, s, strlen(s));
+}
+
+/* s into out[cap]; a test string that does not fit fails the test */
+static void copy_in(char *out, size_t cap, const char *s)
+{
+	out[0] = 0;
+	CHECK(cat(out, cap, 0, s) != (size_t)-1);
+}
+
+/* names, sorted, ", "-joined, appended to out at o */
+static size_t join_sorted(const char **names, int n, char *out, size_t cap, size_t o)
+{
 	int i;
 
 	qsort((void *)names, (size_t)n, sizeof(names[0]), cmp_str);
-	out[0] = 0;
-	for (i = 0; i < n && o < cap; i++)
-		o += (size_t)snprintf(out + o, cap - o, "%s%s", i ? ", " : "", names[i]);
+	for (i = 0; i < n; i++)
+		o = cat(out, cap, cat(out, cap, o, i ? ", " : ""), names[i]);
+	return o;
+}
+
+/* "<pre><w>": <names>" into err; one that does not fit fails the test */
+static void list_msg(char *err, size_t cap, const char *pre, const char *w, const char **names, int n)
+{
+	size_t o = cat(err, cap, cat(err, cap, cat(err, cap, 0, pre), w), "\": ");
+
+	CHECK(join_sorted(names, n, err, cap, o) != (size_t)-1);
 }
 
 static int starts(const char *s, const char *p)
@@ -66,7 +86,7 @@ static int starts(const char *s, const char *p)
 static int oracle_pick(const char *w, const struct sib *s, char *err, size_t cap)
 {
 	const char *hit[CLI_WORDS_MAX], *full[CLI_WORDS_MAX];
-	char l[2048];
+	size_t o;
 	int i, nh = 0, nf = 0, at = -1;
 
 	err[0] = 0;
@@ -88,13 +108,14 @@ static int oracle_pick(const char *w, const struct sib *s, char *err, size_t cap
 	if (nh == 1)
 		return at;
 	if (nh) {
-		join_sorted(hit, nh, l, sizeof(l));
-		snprintf(err, cap, "ambiguous \"%s\": %s", w, l);
+		list_msg(err, cap, "ambiguous \"", w, hit, nh);
 		return CLI_AMBIG;
 	}
 	if (nf) {
-		join_sorted(full, nf, l, sizeof(l));
-		snprintf(err, cap, "no abbreviation for %s: type it in full, not \"%s\"", l, w);
+		o = join_sorted(full, nf, err, cap, cat(err, cap, 0, "no abbreviation for "));
+		o = cat(err, cap, cat(err, cap, cat(err, cap, o, ": type it in full, not \""), w),
+			"\"");
+		CHECK(o != (size_t)-1);
 		return CLI_INFULL;
 	}
 	return CLI_NONE;
@@ -128,7 +149,7 @@ static int nsegs(const char *path)
 static int oracle_key(const char *w, char *err, size_t cap)
 {
 	const char *names[CLI_WORDS_MAX];
-	char a[64] = "", b[64] = "", l[4096];
+	char a[64] = "", b[64] = "";
 	int keep[CLI_WORDS_MAX], m = 0, k, i, j, nw = nsegs(w), any;
 
 	err[0] = 0;
@@ -169,8 +190,7 @@ static int oracle_key(const char *w, char *err, size_t cap)
 		return CLI_NONE;
 	for (j = 0; j < m; j++)
 		names[j] = reg_keys[keep[j]].path;
-	join_sorted(names, m, l, sizeof(l));
-	snprintf(err, cap, "ambiguous key \"%s\": %s", w, l);
+	list_msg(err, cap, "ambiguous key \"", w, names, m);
 	return CLI_AMBIG;
 }
 
@@ -549,9 +569,13 @@ static int key_mixes(int k)
 		cur[i] = 1;
 	}
 	for (;;) {
-		for (o = 0, i = 0; i < ns; i++)
-			o += (size_t)snprintf(w + o, sizeof(w) - o, "%s%.*s", i ? "." : "", cur[i],
-					      segs[i]);
+		for (o = 0, i = 0; i < ns; i++) {
+			char s1[64];
+
+			snprintf(s1, sizeof(s1), "%.*s", cur[i], segs[i]);
+			o = cat(w, sizeof(w), cat(w, sizeof(w), o, i ? "." : ""), s1);
+		}
+		CHECK(o != (size_t)-1);
 		check_key(w);
 		n++;
 		for (i = ns - 1; i >= 0 && ++cur[i] > len[i]; i--)
@@ -652,7 +676,7 @@ static void expect(const char *line, int rc, const char *want)
 	size_t o = 0;
 	static char got[1024];
 
-	snprintf(copy, sizeof(copy), "%s", line);
+	copy_in(copy, sizeof(copy), line);
 	for (t = strtok_r(copy, " ", &save); t && n < W_MAX; t = strtok_r(NULL, " ", &save))
 		words[n++] = t;
 	i = resolve(words, n, out, err, sizeof(err));
@@ -663,7 +687,8 @@ static void expect(const char *line, int rc, const char *want)
 	}
 	got[0] = 0;
 	for (i = 0; i < n; i++)
-		o += (size_t)snprintf(got + o, sizeof(got) - o, "%s%s", i ? " " : "", out[i]);
+		o = cat(got, sizeof(got), cat(got, sizeof(got), o, i ? " " : ""), out[i]);
+	CHECK(o != (size_t)-1);
 	CHECK_STR(got, want);
 }
 
@@ -804,7 +829,7 @@ static void complete_is(const char *line, const char *want)
 	int n = 0, ne = 0;
 	size_t l = strlen(line);
 
-	snprintf(copy, sizeof(copy), "%s", line);
+	copy_in(copy, sizeof(copy), line);
 	for (s = copy; n < W_MAX;) {
 		t = strchr(s, ' ');
 		if (t)
@@ -816,7 +841,7 @@ static void complete_is(const char *line, const char *want)
 	}
 	if (!l)
 		n = 0;
-	snprintf(wcopy, sizeof(wcopy), "%s", want);
+	copy_in(wcopy, sizeof(wcopy), want);
 	for (t = strtok_r(wcopy, " ", &s); t; t = strtok_r(NULL, " ", &s))
 		exp[ne++] = t;
 	/* the last word is the partial one */
@@ -986,11 +1011,11 @@ static void test_reference_complete(void)
 		char stack[64][128], *w[2] = { exec_arg("set"), NULL };
 		int sp = 0, found = 0, i, m;
 
-		snprintf(stack[sp++], sizeof(stack[0]), "%s", "");
+		stack[sp++][0] = 0;
 		while (sp) {
 			char cur[128];
 
-			snprintf(cur, sizeof(cur), "%s", stack[--sp]);
+			copy_in(cur, sizeof(cur), stack[--sp]);
 			w[1] = cur;
 			m = complete(w, 2, got);
 			for (i = 0; i < m; i++) {
@@ -999,7 +1024,7 @@ static void test_reference_complete(void)
 				if (got[i][l - 1] == '.') {
 					CHECK(sp < 64);
 					if (sp < 64)
-						snprintf(stack[sp++], sizeof(stack[0]), "%s", got[i]);
+						copy_in(stack[sp++], sizeof(stack[0]), got[i]);
 				} else {
 					CHECK(reg_find(got[i]) >= 0);
 					found++;
@@ -1157,7 +1182,7 @@ static void walk(char **w, int n, const char **peers, int npeers, const char *af
 	w[n] = exec_arg("");
 	m = complete(w, n + 1, c);
 	for (i = 0; i < m; i++)
-		snprintf(buf[i], sizeof(buf[i]), "%s", c[i]);
+		copy_in(buf[i], sizeof(buf[i]), c[i]);
 	for (i = 0; i < m; i++) {
 		size_t l = strlen(buf[i]);
 
