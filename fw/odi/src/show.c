@@ -1226,12 +1226,20 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 		if (!n)
 			fprintf(out, "rg-storm none (%s)\n", rc ? rterr(rc) : "-");
 	}
-	/* each with the switch meter's bucket (burst, bytes), which
-	 * rtk_rg_shareMeter_get does not give */
+	/* each with the switch meter's unit and bucket (burst, bytes), which
+	 * rtk_rg_shareMeter_get does not give. The rate's unit is the
+	 * meter's mode: kbps in bit mode, held in steps of 8 kbps (the switch
+	 * keeps rate >> 3), pps in packet mode */
 	for (j = 0; j < nm; j++) {
+		const char *unit;
+
+		rt_enc_meter_mode_get(b, (int)meters[j]);
+		unit = rt_do_get(&h->rt, RT_METER_MODE_GET, b) ? "(unit ?)"
+		       : rt_dec_meter_mode(b)                  ? "pps"
+							       : "kbps";
 		r2 = get_at(h, RT_RG_METER_GET, b, 0, meters[j]);
-		fprintf(out, "rg-meter %u rate=%s ifg=%s ", meters[j],
-			u32s(r2, rt_be32(b + 4), s[0], sizeof(s[0])),
+		fprintf(out, "rg-meter %u rate=%s %s ifg=%s ", meters[j],
+			u32s(r2, rt_be32(b + 4), s[0], sizeof(s[0])), unit,
 			u32s(r2, rt_be32(b + 8), s[1], sizeof(s[1])));
 		rt_enc_meter_bucket_get(b, (int)meters[j]);
 		r2 = rt_do_get(&h->rt, RT_METER_BUCKET_GET, b);

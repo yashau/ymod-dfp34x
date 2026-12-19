@@ -433,7 +433,8 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		switch (rt_be32(b + 0x24)) {
 		/* FAKE_TRCV_BAD: a control byte in the vendor name */
 		case RT_TRCV_VENDOR:
-			memcpy(b + 0x28, getenv("FAKE_TRCV_BAD") ? "VENDOR\aNAME     " : "VENDOR NAME     ",
+			memcpy(b + 0x28,
+			       getenv("FAKE_TRCV_BAD") ? "VENDOR\aNAME     " : "VENDOR NAME     ",
 			       16);
 			break;
 		/* what the 2IY3's driver answers (the host sees DFP-34X-2IY3),
@@ -508,7 +509,11 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 				: fake.meter_rate ? fake.meter_rate
 						  : 1000);
 		break;
-	case RT_METER_MODE_GET: rt_put32(b + 0x34, fake.meter_bits ? 0 : 1); break;
+	case RT_METER_MODE_GET: /* $FAKE_METER_BITS: bit mode; $FAKE_METER_MODE_FAIL */
+		if (getenv("FAKE_METER_MODE_FAIL"))
+			return 0x1003;
+		rt_put32(b + 0x34, fake.meter_bits || getenv("FAKE_METER_BITS") ? 0 : 1);
+		break;
 	case RT_METER_BUCKET_GET: rt_put32(b + 0x2c, 0x3fff); break; /* RG's init value */
 	case RT_STORM_PORT_GET: { /* every port/type enabled, unless the test says */
 		uint32_t p = rt_be32(b), t = rt_be32(b + 0x18);

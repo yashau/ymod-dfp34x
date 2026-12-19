@@ -1014,8 +1014,14 @@ pass max(CIR,PIR) and max(CBS,PBS). When neither CBS nor PBS is set (Calix),
 the burst is 0x3fff instead of 0: `pf_rg` gives the burst to
 `rtk_rate_shareMeterBucket_set`, and 0x3fff is the bucket RG gives every
 share meter at init (SDK `_rtk_rg_initParam_set`, "make sharemeter burst
-size larger"; the 2IY3's RG core is not in the dumps). `odi probe` prints
-each OLT meter's bucket on its `rg-meter` line. `odi show status`:
+size larger"; the 2IY3's RG core is not in the dumps). The rates stay in
+the TrafficDescriptor's bytes/s: `pf_rg`'s `pf_rtl96xx_SetDot1RateLimiter`
+sets the meter to bit mode and passes `rtk_rg_shareMeter_set` the rate × 8
+>> 10 in kbps (`sll 3`, `srl 10` at +0xe8/+0xf4). The switch holds a
+bit-mode rate as rate >> 3 and reads it back × 8, so PIR 3000 gives 23 kbps
+and reads back as 16 kbps. `odi probe` prints each OLT meter's rate with
+its unit (its mode: kbps or pps) and its bucket on its `rg-meter` line
+(`rg-meter 0 rate=16 kbps ifg=0 bucket=16383`). `odi show status`:
 `libomci     patched (...)`; `odi probe`: `libomci_mib: ...`.
 
 ### odi init and odi daemon

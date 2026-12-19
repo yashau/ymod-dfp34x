@@ -749,8 +749,9 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
   `br0`'s MAC in the L2 table, looked up in the FID of the LAN PVID and of
   VLAN 4009, where RG keeps it (`l2 br0 vid 1 fid 1: port=3 flags=0x4
   index=37`, or `miss`; port 3 is the CPU, flag 0x4 static); RG's storm control entries and
-  the share meters they use (`rg-storm 0 valid=1 port=0 type=3 meter=30`,
-  `rg-meter 30 rate=2000 ifg=1`); and a checksum of each RG ACL and
+  the share meters they use, each rate with its unit (kbps or pps, by the
+  meter's mode) and the bucket (`rg-storm 0 valid=1 port=0 type=3 meter=30`,
+  `rg-meter 30 rate=2000 kbps ifg=1 bucket=16383`); and a checksum of each RG ACL and
   interface (`rg-acl 0 sum=...`), so that one changing shows; each port's
   VLAN ingress and ACL state (`port lan accept=0 igr-filter=1 acl=1`: which
   frames it accepts, 0 being all; whether it drops frames of VLANs it isn't
