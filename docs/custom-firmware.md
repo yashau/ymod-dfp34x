@@ -224,7 +224,7 @@ Cheap `/proc` interfaces already exposing state (one `open`/`read` each):
 | Path | Use |
 |---|---|
 | `/proc/lan_sds/lan_sds_cfg` | host SerDes mode (read and write) |
-| `/proc/lan_sds/eeprom`, `dump_eeprom` | the SFP EEPROM/DDM the stick presents to the host; `odi show optics` reads `vendor` and `part` (A0 bytes 20–35, 40–55) from `eeprom`, raw or as a hex dump; the format is not in the dumps |
+| `/proc/lan_sds/dump_eeprom`, `dump_mirror` | the SFP EEPROM/DDM the stick presents to the host, printed to the reader (not the kernel log): an `EEPROM:` line (`EEPROM Mirror(SRAM):` for the mirror), a column header, a blank line, then 32 rows `NNNN  xx … xx` with A0h at 0x000–0x0ff and A2h at 0x100–0x1ff (format from a stick; no stock program reads them). `odi show optics` reads `vendor` and `part` (A0 bytes 20–35, 40–55) from `dump_eeprom`, each row placed by its offset. `/proc/lan_sds/eeprom` returns nothing |
 | `/proc/rg/*` (~150 entries) | RG knobs, including broadcast, unknown-DA, unlearned-SA, ARP-request and IPv4-multicast rate limits with port masks |
 | `/proc/omci/*` | OMCI driver state (`wanInfo`, `devMode`, `l2`, `veip` …); several print to the kernel log instead of `read()` |
 | `/proc/watchdog/{watchdog_flag,kick_wdg_time,wdg_timeout}` | watchdog |
@@ -936,6 +936,33 @@ stays untagged there until the stick reboots. `odi init` mounts it over
 the stock module loads. `odi show status`: `pf_rg       untag-write patch
 loaded`.
 
+**pvid downstream.** In pvid mode `libomci_mib.so`'s
+`omci_UpdateTrafficRuleByManual` (0x27d38) rewrites the bidirectional rule
+whose filter C-VID is `vlan.vid` into "untagged in, add C {`vlan.priority`,
+`vlan.vid`}". `pf_rg` makes no use of a downstream rule from libomci: it
+inverts the upstream one (`omci_SetUsRuleInvert2Ds`), and ends with an
+equality test. When the inverted downstream filter tags equal the upstream
+rule's filter tags (S and C, `{pri, vid, tpid}` each), it takes the rule for
+"no change" and sets both tag actions to TRANSPARENT. The downstream filter
+is the add action's tag, `{vlan.priority, vlan.vid}`; the rewrite leaves the
+upstream filter C tag as the base rule had it, `{p-bit index, vlan.vid}`.
+Whenever the index equals `vlan.priority` (0 and 0 on a trial), the two are
+equal and the classify entry keeps the tag (RG's TRANSPARENT; a CF action
+overrides the VLAN's untag set), so the router sees VID 66. Verified on a
+stick (`/proc/omci/l2`: `Ctag action: Transparent`) and under Unicorn.
+
+The `libomci-mib` patch stores 8 (ignore the p-bit) into that filter C pri.
+The upstream filter is untagged (filter mode 4), so `pf_rg` reads no filter
+tag value for it: its classify entry is byte for byte the stock rule's.
+`vlan.priority` is 0..7, never 8, so the inversion keeps REMOVE on both tags
+and the entry untags. The downstream rule still filters TCI
+`{vlan.priority, vlan.vid}` (TagPri = `vlan.priority`): pri 8 changes the
+upstream filter only. A downstream frame with another p-bit misses that
+rule, is permitted as unmatched, and leaves by the VLAN table, where the
+`pf-rg-untag` untag set strips it (inferred; no stick has sent one). Only
+pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and Tagging); in
+`auto` the rule is left as it was.
+
 **What the OLT expects.** In O5 `odi daemon` reads `/proc/omci/l2` (pf_rg
 prints the rules into the kernel log) and keeps the upstream rules for the
 LAN port. `odi show status` and `odi probe` show them; nothing changes:
@@ -949,7 +976,7 @@ and after each `Index:`).
 
 ### Patched stock binaries
 
-Three stock files get a patched copy in `/lib/odi`, which `odi init` bind-mounts
+Four stock files get a patched copy in `/lib/odi`, which `odi init` bind-mounts
 over the original. The repository holds only the patch, never the file:
 `fw/image/patches/<name>.patch` names the input, its md5, each hunk's
 offset with the old and new bytes, and the output's md5 when the file
@@ -961,7 +988,8 @@ patch passes four checks or the build fails:
 2. `fw/scripts/patch-elf.py`: the output's section and program header tables
    parse, no sections overlap, every hunk is in a header table or executable
    code, no hunk touches a relocated word, and the relocations and symbols
-   equal the stock file's.
+   equal the stock file's (for a library without section headers, as
+   `libomci_mib.so` is, those of its dynamic table).
 3. `fw/scripts/patch-proof.sh`: the disassembly diff of the patched code
    against stock equals the reviewed `<name>.proof`.
 4. `fw/scripts/patch-emu.py`: the patched code runs under Unicorn with the
@@ -971,8 +999,24 @@ patch passes four checks or the build fails:
 | Patch | File | What | When |
 |---|---|---|---|
 | `ext-vlan-off` | `lib/omci/mib_ExtVlanTagOperCfgData.so` | ME 171 never attached ([The ME 171 attach](#the-lan-ports-vlan)) | pvid mode |
-| `rate-limiter-pir` | `lib/omci/mib_Dot1RateLimiter.so` | the OLT's rate limits as max(CIR,PIR), bursts as max(CBS,PBS); stock reads CIR alone, so an OLT that sets only PIR gets a 0-kbps meter ([calix-axos.md](calix-axos.md#storm-control)) | every mode |
+| `rate-limiter-pir` | `lib/omci/mib_Dot1RateLimiter.so` | the OLT's rate limits as max(CIR,PIR), bursts as max(CBS,PBS), or 0x3fff when both are 0; stock reads CIR and CBS alone, so an OLT that sets only PIR gets a 0-kbps meter ([calix-axos.md](calix-axos.md#storm-control)) | every mode, not safe mode |
+| `libomci-mib` | `lib/libomci_mib.so` | the same for the meters' second writer ([The second rate writer](#patched-stock-binaries)), and the pvid downstream untag ([pvid downstream](#the-lan-ports-vlan)) | every mode, not safe mode |
 | `pf-rg-untag` | `lib/modules/pf_rg.ko` | the VLAN untag sets written ([The untag sets](#the-lan-ports-vlan)); the function's section moves to the end of the file and grows by 32 bytes for the code | every mode, not safe mode |
+
+**The second rate writer.** `mib_Dot1RateLimiter.so`'s handler sets nothing
+while the bridge has no UNI (port mask 0). When the UNI joins,
+`mib_MacBriPortCfgData.so` calls `libomci_mib.so`'s
+`omci_update_dot1_rate_limiter_port_mask` (0x28b64), which rewrites every ME
+298 row of the bridge with the new mask, and the rates from CIR and CBS
+alone. On a Calix line the meters came out 0 kbps with only
+`rate-limiter-pir` mounted (trial: `rg-meter 0..2 rate=0`). Both patches
+pass max(CIR,PIR) and max(CBS,PBS). When neither CBS nor PBS is set (Calix),
+the burst is 0x3fff instead of 0: `pf_rg` gives the burst to
+`rtk_rate_shareMeterBucket_set`, and 0x3fff is the bucket RG gives every
+share meter at init (SDK `_rtk_rg_initParam_set`, "make sharemeter burst
+size larger"; the 2IY3's RG core is not in the dumps). `odi probe` prints
+each OLT meter's bucket on its `rg-meter` line. `odi show status`:
+`libomci     patched (...)`; `odi probe`: `libomci_mib: ...`.
 
 ### odi init and odi daemon
 
@@ -1913,9 +1957,9 @@ own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 | eth0.2 back in br0 restores management after OMCI's `delif` ([br0's port](#br0s-port)) | a fibre trial: `odi log \| grep br0` for the re-add line and its uptime, the ping gap around it, `odi probe`'s `pin br0 port` line |
 | RG keeps br0's MAC as a static SVL entry in the FID every VLAN shares, and hands ARP for the stick to the stack ([What RG does for management](#rg-init-and-the-lan-interface)) | `odi probe`'s `l2 br0 vid <v> fid <f>: port=3 flags=0x4` lines for 4009 and the LAN PVID after O5 (one FID, the entry on the CPU port, static); then, with the router's static ARP entry removed, the router's ARP for the stick answered in auto and pvid mode and with `management.vlan`, and in an IPoE setup the router's ARP for its gateway answered over the PON |
 | `odi daemon`'s resident size | `grep -E 'VmRSS\|RssAnon' /proc/$(cat /var/run/odi/daemon.pid)/status` |
-| Optics: `/proc/lan_sds/eeprom` carries live DDM, so no RTDRV call is needed | `cat /proc/lan_sds/eeprom` twice, a minute apart, next to `diag pon get transceiver rx-power` |
+| Optics: `/proc/lan_sds/dump_mirror` carries live DDM (A2h), so no RTDRV call is needed | `cat /proc/lan_sds/dump_mirror` twice, a minute apart, next to `diag pon get transceiver rx-power` |
 | `odi daemon` holding user app 5 stops the kernel's `send to user app (5) fail (-1)` lines | `odi show status`'s `sfp app` line counting up; no such line in `odi log` |
-| `/proc/lan_sds/eeprom`'s format (`odi show optics` takes raw bytes or a hex dump) | `cat /proc/lan_sds/eeprom`; `odi show optics`' `vendor` and `part` match what the host reads (`DFP-34X-2IY3`) |
+| The boot log's `[RT_ERR] dal_rtl9602c_ponmac.c:1039 _rtl9602c_ponMacGponModeV2_set Error Code: 0x8848` is stock behaviour, not odi's (inferred): `pf_rg`'s platform init calls `rtk_rg_gpon_initial(1)` right after `omci platform attached!`, which sets the PON MAC mode (`dal_rtl9602c_ponmac_mode_set` → `_rtl9602c_ponMacGponModeV2_set` on a chip past rev A, in the SDK); odi sets no PON MAC mode, only reads it. What 0x8848 means is in no source tree in the dumps | a stock boot's kernel log from its start (`cat /proc/kmsg` from the boot hook, before `omci_app` starts): the same line, after `omci platform attached!` |
 | BOSA calibration isn't in `/var/config` | `ls /var/config`; the boot log line `rtkbosa: Use general file` (read `/proc/kmsg` after boot) |
 | `sfpapp` isn't needed for the host to read DDM (the kernel's `sfp_main` keeps A2h fresh: [DOM to the host](#dom-to-the-host)) | the host's optical readings with `sfpapp` stopped; on the new image, [Testing on a stick](#snmp-traps-and-the-host-link-drop) |
 | `rtk_port_adminEnable_set(0, 0)` takes the SFP host link down as the host sees it | [Testing on a stick](#snmp-traps-and-the-host-link-drop) |
@@ -2394,7 +2438,7 @@ present and close to `odiOpticsRxPower`/`odiOpticsTxPower`, and the values
 move a little between reads (they are live). On the new image `sfpapp` is
 not running (`/proc/lan_sds/sfp_app` is 1, as stock), so this shows the
 kernel keeps A2h fresh by itself. If the host shows nothing or values that
-never change, report `cat /proc/lan_sds/sfp_app; cat /proc/lan_sds/eeprom`
+never change, report `cat /proc/lan_sds/sfp_app; cat /proc/lan_sds/dump_mirror`
 next to the host's output.
 
 **4. Pull the fibre** for about 30 seconds, then put it back. Expected on

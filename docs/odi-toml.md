@@ -149,9 +149,11 @@ How the LAN (host) port's traffic maps to the OLT's service VLAN. `reboot`.
 
 `odi show status`'s `vlan` line shows what the OLT expects and, for a single
 translation, the `pvid` values to use. `priority` is the 802.1p priority in
-`pvid` mode. That mode needs the OLT's ME 84 VLAN filter for `vid`, and
-downstream frames leave the LAN port untagged only when their p-bit equals
-`priority`, as on the 2C3. `vid` must be 0 in `auto` mode.
+`pvid` mode. That mode needs the OLT's ME 84 VLAN filter for `vid`.
+Downstream, the rule `pf_rg` builds matches `vid` with the p-bit `priority`
+(its `TagPri`) and removes the tag; frames with another p-bit miss it and
+leave untagged through the VLAN's untag set (inferred: no stick has been
+sent one). `vid` must be 0 in `auto` mode.
 
 ```toml
 [vlan]

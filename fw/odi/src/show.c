@@ -171,84 +171,79 @@ static int hexval(char c)
 	return -1;
 }
 
-size_t sfp_a0_parse(const char *s, size_t n, uint8_t *a0, size_t cap)
+/* a blank between the words of a dump line */
+static int blank(char c)
 {
-	size_t i, got = 0;
+	return c == ' ' || c == '\t' || c == '\r';
+}
 
+size_t sfp_eeprom_parse(const char *s, size_t n, uint8_t *mem, size_t cap)
+{
+	uint8_t seen[SFP_EEPROM_MAX] = { 0 };
+	size_t i, got;
+
+	if (cap > sizeof(seen))
+		cap = sizeof(seen);
 	for (i = 0; i < n; i++) {
-		unsigned char c = (unsigned char)s[i];
-
-		if ((c < 0x20 && c != '\t' && c != '\r' && c != '\n') || c >= 0x7f) {
-			got = n < cap ? n : cap; /* not text: the bytes themselves */
-			memcpy(a0, s, got);
-			return got;
-		}
-	}
-	for (i = 0; i < n && got < cap;) {
-		size_t e = i, w;
-		const char *c;
+		size_t e = i, off = 0, k;
 
 		while (e < n && s[e] != '\n')
 			e++;
-		if ((c = memchr(s + i, ':', e - i)))
-			i = (size_t)(c - s) + 1;
-		while (i < e && got < cap) {
-			while (i < e && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r'))
-				i++;
-			for (w = i; w < e && s[w] != ' ' && s[w] != '\t' && s[w] != '\r'; w++)
-				;
-			if (w - i == 4 && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X'))
-				i += 2;
-			if (w - i != 2 || hexval(s[i]) < 0 || hexval(s[i + 1]) < 0)
-				break;
-			a0[got++] = (uint8_t)(hexval(s[i]) << 4 | hexval(s[i + 1]));
-			i = w;
+		/* a row: four hex digits (its offset), then a blank */
+		for (k = 0; k < 4 && i + k < e && hexval(s[i + k]) >= 0; k++)
+			off = off << 4 | (size_t)hexval(s[i + k]);
+		if (k == 4 && i + 4 < e && blank(s[i + 4])) {
+			for (k = i + 4;; off++) {
+				size_t t;
+
+				while (k < e && blank(s[k]))
+					k++;
+				for (t = k; t < e && !blank(s[t]); t++)
+					;
+				/* a byte: a word of exactly two hex digits */
+				if (t != k + 2 || hexval(s[k]) < 0 || hexval(s[k + 1]) < 0)
+					break;
+				if (off < cap) {
+					mem[off] = (uint8_t)(hexval(s[k]) << 4 | hexval(s[k + 1]));
+					seen[off] = 1;
+				}
+				k = t;
+			}
 		}
-		i = e + 1;
+		i = e;
 	}
+	for (got = 0; got < cap && seen[got]; got++)
+		;
 	return got;
 }
 
 /* The vendor name (A0 bytes 20..35) and part number (40..55) the host
- * reads from the stick. */
+ * reads from the stick, from /proc/lan_sds/dump_eeprom. */
 static void host_a0_lines(const struct hw_ro *h, int w, FILE *out)
 {
-	static char buf[4096];
+	static const char path[] = "/proc/lan_sds/dump_eeprom";
+	static char buf[8192];
 	static const struct {
 		const char *label;
 		int off;
 	} f[] = { { "vendor", 20 }, { "part", 40 } };
-	static const char unknown[] = "(/proc/lan_sds/eeprom: format not recognised)";
-	uint8_t a0[96];
+	uint8_t mem[SFP_EEPROM_MAX];
 	char why[96], v[2][17];
-	long n = h->read_file(h->ctx, "/proc/lan_sds/eeprom", buf, sizeof(buf));
+	long n = h->read_file(h->ctx, path, buf, sizeof(buf));
 	int k, i, bad = 1;
 
-	snprintf(why, sizeof(why), "%s", unknown);
-	if (n == 0) {
-		/* a read gives nothing back: the driver printed the page to
-		 * the kernel log, which odi daemon kept (l2hint.h) */
-		FILE *lf = fopen(odi_path(P_EEPROMLOG), "r");
-
-		snprintf(why, sizeof(why), "%s",
-			 lf ? "(/proc/lan_sds/eeprom empty; the kernel log's copy: format not "
-			      "recognised)"
-			    : "(/proc/lan_sds/eeprom empty; odi daemon has not read the kernel "
-			      "log's copy yet)");
-		if (lf) {
-			n = (long)fread(buf, 1, sizeof(buf), lf);
-			fclose(lf);
-		}
-	}
-	if (n < 0) {
-		snprintf(why, sizeof(why), "(/proc/lan_sds/eeprom not readable: %s)",
-			 strerror((int)-n));
-	} else if (sfp_a0_parse(buf, (size_t)n, a0, sizeof(a0)) >= 56) {
+	if (n < 0)
+		snprintf(why, sizeof(why), "(%s not readable: %s)", path, strerror((int)-n));
+	else if (n == 0)
+		snprintf(why, sizeof(why), "(%s empty)", path);
+	else
+		snprintf(why, sizeof(why), "(%s: format not recognised)", path);
+	if (n > 0 && sfp_eeprom_parse(buf, (size_t)n, mem, sizeof(mem)) >= 56) {
 		/* both fields printable ASCII, else the format is not this */
 		bad = 0;
 		for (k = 0; k < 2; k++) {
 			for (i = 0; i < 16; i++) {
-				uint8_t c = a0[f[k].off + i];
+				uint8_t c = mem[f[k].off + i];
 
 				if (c < 0x20 || c >= 0x7f)
 					bad = 1;
@@ -434,6 +429,8 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	ev_state(h, applied, out);
 	fprintf(out, "%-12s", "rate-limit");
 	rl_state(h, out);
+	fprintf(out, "%-12s", "libomci");
+	lm_state(h, out);
 	fprintf(out, "%-12s", "pf_rg");
 	rg_state(h, out);
 	sfp_app_line(out);
@@ -1215,11 +1212,16 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 		if (!n)
 			fprintf(out, "rg-storm none (%s)\n", rc ? rterr(rc) : "-");
 	}
+	/* each with the switch meter's bucket (burst, bytes), which
+	 * rtk_rg_shareMeter_get does not give */
 	for (j = 0; j < nm; j++) {
 		r2 = get_at(h, RT_RG_METER_GET, b, 0, meters[j]);
-		fprintf(out, "rg-meter %u rate=%s ifg=%s\n", meters[j],
+		fprintf(out, "rg-meter %u rate=%s ifg=%s ", meters[j],
 			u32s(r2, rt_be32(b + 4), s[0], sizeof(s[0])),
 			u32s(r2, rt_be32(b + 8), s[1], sizeof(s[1])));
+		rt_enc_meter_bucket_get(b, (int)meters[j]);
+		r2 = rt_do_get(&h->rt, RT_METER_BUCKET_GET, b);
+		fprintf(out, "bucket=%s\n", u32s(r2, rt_dec_meter_bucket(b), s[0], sizeof(s[0])));
 	}
 	rg_acls(h, out);
 	ports_ingress(h, out);
@@ -1265,6 +1267,8 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 	ev_state(h, NULL, out);
 	fprintf(out, "omci rate-limiter: ");
 	rl_state(h, out);
+	fprintf(out, "libomci_mib: ");
+	lm_state(h, out);
 	fprintf(out, "pf_rg: ");
 	rg_state(h, out);
 }

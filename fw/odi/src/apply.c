@@ -487,7 +487,8 @@ int apply_omci(const struct cfg *c, const struct hw *hw, FILE *out)
 		return -1;
 	}
 	/* a failure is said; omci_app still restarts */
-	bad = (ev_sync(c, hw, "  ", out) != 0) + (rl_sync(hw, "  ", out) != 0);
+	bad = (ev_sync(c, hw, "  ", out) != 0) + (rl_sync(hw, "  ", out) != 0) +
+	      (lm_sync(hw, "  ", out) != 0);
 	if (hw->omci_restart(hw->ctx, a.argv, err, sizeof(err))) {
 		fprintf(out, "  omci_app restart failed: %s\n", err);
 		return -1;

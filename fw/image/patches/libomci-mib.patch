@@ -1,0 +1,139 @@
+# omci_app's libomci_mib.so: the OLT's Dot1RateLimiter (ME 298) rates when
+# a UNI joins the bridge, and the downstream untag of vlan.mode pvid
+# (docs/custom-firmware.md "The second rate writer" and "pvid downstream").
+# Applied by fw/scripts/patch-bin.py when the image is assembled; only
+# these values are in the repo, never the library.
+#
+# 1. omci_update_dot1_rate_limiter_port_mask (0x28b64), called by
+# mib_MacBriPortCfgData.so when a bridge port's UNI mask changes, rewrites
+# every ME 298 row of that bridge with the new mask. It reads each Traffic
+# Descriptor (ME 280) row with omci_is_traffic_descriptor_existed into
+# sp+56: CIR 60(sp), PIR 64(sp), CBS 68(sp), PBS 72(sp). For each of the
+# three rates (unknown-unicast flood, broadcast, multicast payload) it
+# fills the request at sp+40 {port mask, type, rate 48(sp), burst 52(sp)}
+# from CIR and CBS and calls omci_wrapper_setDot1RateLimiter. It is the
+# second writer of the same meters as mib_Dot1RateLimiter.so's handler
+# (rate-limiter-pir.patch). That handler sets nothing while the bridge
+# has no UNI (port mask 0), so when the OLT creates ME 298 before the UNI
+# joins, this function sets the meters, from CIR alone: 0 kbps for an OLT
+# that sets only PIR.
+# Here too the rate becomes max(CIR, PIR), the burst max(CBS, PBS), and
+# 0x3fff when both are 0 (rate-limiter-pir.patch says why).
+#
+# Each call site (0x28cb0, 0x28d5c, 0x28e0c) is, in stock:
+#   +00 8fa2003c  lw    v0,60(sp)          CIR
+#   +04 27a40028  addiu a0,sp,40           the request
+#   +08 8f998190  lw    t9,-32368(gp)      omci_wrapper_setDot1RateLimiter
+#   +0c afa20030  sw    v0,48(sp)          rate = CIR
+#   +10 8fa20044  lw    v0,68(sp)          CBS
+#   +14 afb10028  sw    s1,40(sp)          port mask
+#   +18 0320f809  jalr  t9
+#   +1c afa20034  sw    v0,52(sp)          burst = CBS (delay slot)
+# and becomes (branches into the site land on +00 only; +00 is no delay
+# slot, the word before it being a b's):
+#   +00 0411xxxx  bal   0x39a90            rate and burst, below
+#   +04 27a40028  addiu a0,sp,40           (delay slot)
+#   +08 8f998190  lw    t9,-32368(gp)
+#   +0c 00000000  nop
+#   +10 00000000  nop
+#   +14 afb10028  sw    s1,40(sp)
+#   +18 0320f809  jalr  t9
+#   +1c 00000000  nop
+# bal's offset is (0x39a90 - (site + 4)) / 4. It overwrites ra, which the
+# function saved on entry (sw ra,116(sp)) and jalr overwrites anyway.
+#
+# The shared code at 0x39a90, a leaf on the function's frame, in the zero
+# padding after the text segment's last byte (0x39a84; the data segment's
+# file offset is 0x3a000):
+#   39a90 8fa2003c  lw    v0,60(sp)        CIR
+#   39a94 8fa30040  lw    v1,64(sp)        PIR
+#   39a98 8fa90044  lw    t1,68(sp)        CBS
+#   39a9c 8faa0048  lw    t2,72(sp)        PBS
+#   39aa0 0043402b  sltu  t0,v0,v1         CIR < PIR
+#   39aa4 11000002  beqz  t0,39ab0
+#   39aa8 012a582b  sltu  t3,t1,t2         CBS < PBS (delay slot)
+#   39aac 00601025  move  v0,v1            rate = PIR
+#   39ab0 11600002  beqz  t3,39abc
+#   39ab4 afa20030  sw    v0,48(sp)        rate (delay slot)
+#   39ab8 01404825  move  t1,t2            burst = PBS
+#   39abc 15200002  bnez  t1,39ac8
+#   39ac0 00000000  nop
+#   39ac4 34093fff  li    t1,0x3fff        no burst: RG's default
+#   39ac8 03e00008  jr    ra
+#   39acc afa90034  sw    t1,52(sp)        burst (delay slot)
+# Only caller-saved registers (v0, v1, t0-t3); a0, t9, gp, sp untouched.
+#
+# 2. omci_UpdateTrafficRuleByManual (0x27d38) rewrites a rule when
+# PrivateVlanCfg is Manual (+2 == 1) and Tagging (+3 == 1) and the rule's
+# filter C VID (+40) is ManualTagVid (+4): vlan.mode pvid. Its upstream
+# branch (0x27e18) makes it "untagged in, add C {ManualTagPri,
+# ManualTagVid}" but leaves the filter C tag (+36 pri, +40 vid) as it
+# was. pf_rg builds the downstream rule by inverting the upstream one
+# (omci_SetUsRuleInvert2Ds), and takes a rule whose filter tags equal the
+# inverted ones for "no change": downstream then keeps the tag
+# (TRANSPARENT) instead of removing it (REMOVE), whenever the rule's
+# p-bit index is ManualTagPri. The branch also stores 8 (ignore the
+# p-bit) into the filter C pri, which ManualTagPri (0..7) never equals.
+# The upstream filter is untagged, so pf_rg reads no filter tag value for
+# it. Any other PrivateVlanCfg (vlan.mode auto) returns before the branch.
+#
+# Stock, the branch's first two words (0x27e18 is a branch target, and no
+# delay slot):
+#   27e18 24040004  li    a0,4
+#   27e1c ae250014  sw    a1,20(s1)        filter mode 5
+# becomes:
+#   27e18 0411472d  bal   0x39ad0          (0x39ad0 - 0x27e1c) / 4
+#   27e1c ae250014  sw    a1,20(s1)        (delay slot)
+# and the code at 0x39ad0:
+#   39ad0 24040008  li    a0,8
+#   39ad4 ae240024  sw    a0,36(s1)        filter C pri = 8
+#   39ad8 03e00008  jr    ra
+#   39adc 24040004  li    a0,4             as stock (delay slot)
+# ra: saved on entry (sw ra,52(sp)), restored before the return.
+#
+# The text LOAD segment's p_filesz and p_memsz (program header 1, at 0x64)
+# grow from 0x39a84 to 0x39ae0 so the segment covers the code.
+#
+# The copy goes to "out"; odi bind-mounts it over "in" before omci_app
+# starts, in every vlan.mode (fw/odi/src/extvlan.h).
+in      lib/libomci_mib.so
+out     lib/odi/libomci_mib.so
+md5     09e9ce8de4b56c6386476e57f5e41d3b
+
+# program header 1 (LOAD R E): p_filesz, p_memsz
+offset  0x64
+old     00039a8400039a84
+new     00039ae000039ae0
+
+# manual mode, upstream branch
+offset  0x27e18
+old     24040004
+new     0411472d
+
+# unknown-unicast flood rate
+offset  0x28cb0
+old     8fa2003c27a400288f998190afa200308fa20044afb100280320f809afa20034
+new     0411437727a400288f9981900000000000000000afb100280320f80900000000
+
+# broadcast rate
+offset  0x28d5c
+old     8fa2003c27a400288f998190afa200308fa20044afb100280320f809afa20034
+new     0411434c27a400288f9981900000000000000000afb100280320f80900000000
+
+# multicast payload rate
+offset  0x28e0c
+old     8fa2003c27a400288f998190afa200308fa20044afb100280320f809afa20034
+new     0411432027a400288f9981900000000000000000afb100280320f80900000000
+
+# the shared code (stock: zero padding)
+offset  0x39a90
+old     0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+new     8fa2003c8fa300408fa900448faa00480043402b11000002012a582b0060102511600002afa2003001404825152000020000000034093fff03e00008afa9003424040008ae24002403e0000824040004
+md5_out d8e425082b2e5074d7ab442352aa67df
+# the two functions and the added code, stock and patched
+# (fw/scripts/patch-proof.sh)
+proof   0x27d38:0x190
+proof   0x28b64:0x364
+proof   0x39a90:0x50
+# the functional test (fw/scripts/patch-emu.py)
+emu     libomci-mib

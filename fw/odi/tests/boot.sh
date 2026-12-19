@@ -35,9 +35,11 @@ reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 
 # The 2IY3 flash layout (sizes scaled down: 16 KiB kernels, 64 KiB rootfs).
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$T/cfg"
-# the image's patched ME 171 and rate-limiter libraries and pf_rg (extvlan.h)
+# the image's patched ME 171, rate-limiter and libomci_mib libraries and
+# pf_rg (extvlan.h)
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_ExtVlanTagOperCfgData.so" &&
-	echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" && echo patched >"$R/lib/odi/pf_rg.ko"
+	echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" && echo patched >"$R/lib/odi/pf_rg.ko" &&
+	echo patched >"$R/lib/odi/libomci_mib.so"
 cat >"$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd0: 00040000 00001000 "boot"
@@ -523,6 +525,32 @@ mv "$T/rlp" "$R$RLP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   omci rate limiter: mounting $RLP over $RL: " "$T/out"
+# the patched libomci_mib.so (extvlan.h), in every mode: before omci_app
+LM=/lib/libomci_mib.so LMP=/lib/odi/libomci_mib.so
+lmorder() { grep "^bind $LMP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
+reboot
+run 0 show status
+has '^libomci     stock (UNI join sets CIR alone; pvid downstream keeps the tag)$' "$T/out"
+run 0 init
+if [ "$(lmorder)" = "bind,omci_restart," ]; then ok; else bad "auto boot, libomci_mib: $(lmorder)"; fi
+has "^bind $LMP on $LM\$" "$T/log"
+has "^odi init:   libomci_mib: $LMP mounted over $LM: rate limits max(CIR,PIR) on UNI join; pvid downstream untagged$" "$T/out"
+has 'done, 0 failures' "$T/out"
+run 0 show status
+has '^libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)$' "$T/out"
+run 0 probe
+has '^libomci_mib: patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)$' "$T/out"
+# not in the image: said, and a failure; omci_app still starts
+mv "$R$LMP" "$T/lmp"
+reboot
+run 1 init
+has "^odi init:   libomci_mib: $LMP is not in the image: a UNI joining the bridge sets the OLT.s rate limits from CIR alone; pvid downstream keeps the service tag$" "$T/out"
+has '^omci_restart ' "$T/log"
+mv "$T/lmp" "$R$LMP"
+# a mount that fails: said, and a failure
+reboot
+FAKE_BIND_FAIL=1 run 1 init
+has "^odi init:   libomci_mib: mounting $LMP over $LM: " "$T/out"
 # the patched pf_rg.ko (extvlan.h), in every mode: mounted over the stock
 # module before its insmod, which then loads the patched copy
 RG=/lib/modules/pf_rg.ko RGP=/lib/odi/pf_rg.ko
@@ -585,6 +613,7 @@ reboot
 run 0 init
 if [ "$(evorder)" = "bind,omci_restart," ]; then ok; else bad "pvid boot: $(evorder)"; fi
 if [ "$(rlorder)" = "bind,omci_restart," ]; then ok; else bad "pvid boot, rate limiter: $(rlorder)"; fi
+if [ "$(lmorder)" = "bind,omci_restart," ]; then ok; else bad "pvid boot, libomci_mib: $(lmorder)"; fi
 has "^bind $EVP on $EV\$" "$T/log"
 has "odi init:   vlan.mode pvid: $EVP mounted over $EV" "$T/out"
 has '^omci_restart .* -iot_vid 66 ' "$T/log"
@@ -772,36 +801,6 @@ run 0 config apply
 reboot
 run 0 init
 rm -f "$R/fake/omci-l2" "$T/run/omci-l2-rules"
-
-# -- /proc/lan_sds/eeprom gives a read nothing back on a stick; the page
-# goes to the kernel log, which odi daemon keeps for show optics
-# (l2hint.h): the level and stamp cut, every line in order
-python3 -I -c '
-a = bytearray(96)
-a[0] = 3
-a[20:36] = b"ODI".ljust(16)
-a[40:56] = b"DFP-34X-2IY3".ljust(16)
-for o in range(0, 96, 16):
-    print("<4>[   12.345678] %04x: %s" % (o, " ".join("%02x" % b for b in a[o:o + 16])))
-' >"$R/fake/eeprom-kmsg"
-reboot
-run 0 show optics
-has '^part          (/proc/lan_sds/eeprom empty; odi daemon has not read the kernel log.s copy yet)$' "$T/out"
-: >"$T/log"
-run 0 daemon --passes 10
-if [ "$(grep -c '^read /proc/lan_sds/eeprom$' "$T/log")" = 1 ]; then ok; else bad "want 1 read of /proc/lan_sds/eeprom"; fi
-has '^0000: 03 00 ' "$T/run/lan-sds-eeprom"
-lacks '<4>\|12.345678' "$T/run/lan-sds-eeprom"
-run 0 show optics
-has '^vendor        ODI$' "$T/out"
-has '^part          DFP-34X-2IY3$' "$T/out"
-# a page the parser can't read: said
-printf '<4>garbage\n' >"$R/fake/eeprom-kmsg"
-reboot
-run 0 daemon --passes 10
-run 0 show optics
-has '^part          (/proc/lan_sds/eeprom empty; the kernel log.s copy: format not recognised)$' "$T/out"
-rm -f "$R/fake/eeprom-kmsg"
 
 # -- br0's port (pin.h): omci_app's mib_EthUni runs `brctl delif br0
 # eth0.2` when the OLT sets the PPTP UNI to bridged, which leaves br0
@@ -1264,8 +1263,9 @@ reboot
 KEEP_BOOTS=1 run 0 init
 has 'SAFE MODE: 3 boots in a row were not healthy' "$T/out"
 has 'SAFE MODE: omci_app not started' "$T/out"
-# safe mode loads the stock pf_rg.ko
+# safe mode loads the stock pf_rg.ko, and mounts no patched library
 lacks '^bind /lib/odi/pf_rg.ko ' "$T/log"
+lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so ' "$T/log"
 has '^insmod /lib/modules/pf_rg.ko$' "$T/log"
 has 'taken from odi.toml' "$T/out"
 lacks 'omci_restart' "$T/log"

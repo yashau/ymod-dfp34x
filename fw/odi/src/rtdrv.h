@@ -50,6 +50,7 @@ enum rt_call {
 	RT_PVID_GET,
 	RT_METER_GET,
 	RT_METER_MODE_GET,
+	RT_METER_BUCKET_GET,
 	RT_STORM_PORT_GET,
 	RT_STORM_IDX_GET,
 	RT_MAXPKT_GET,
@@ -189,6 +190,7 @@ void rt_enc_stat_reset(uint8_t *buf, int port);
 void rt_enc_pvid_get(uint8_t *buf, int port);
 void rt_enc_meter_get(uint8_t *buf, int idx);
 void rt_enc_meter_mode_get(uint8_t *buf, int idx);
+void rt_enc_meter_bucket_get(uint8_t *buf, int idx);
 void rt_enc_storm_port_get(uint8_t *buf, int port, int type);
 void rt_enc_storm_idx_get(uint8_t *buf, int port, int type);
 void rt_enc_maxpkt_get(uint8_t *buf, int port);
@@ -450,6 +452,7 @@ uint64_t rt_dec_stat(const uint8_t *buf);
 uint32_t rt_dec_pvid(const uint8_t *buf);
 void rt_dec_meter(const uint8_t *buf, uint32_t *rate, uint32_t *ifg);
 uint32_t rt_dec_meter_mode(const uint8_t *buf);
+uint32_t rt_dec_meter_bucket(const uint8_t *buf);
 uint32_t rt_dec_storm_port(const uint8_t *buf);
 uint32_t rt_dec_storm_idx(const uint8_t *buf);
 uint32_t rt_dec_maxpkt(const uint8_t *buf);

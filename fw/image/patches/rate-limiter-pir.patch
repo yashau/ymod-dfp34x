@@ -15,6 +15,13 @@
 # gets 0 kbps. G.988 takes a PIR below the CIR as the CIR: the rate the
 # OLT asks for is max(CIR, PIR), its burst max(CBS, PBS).
 #
+# pf_rg gives the burst to rtk_rate_shareMeterBucket_set as the meter's
+# bucket. An OLT that sets neither CBS nor PBS (Calix's do not) would get
+# a bucket of 0; such a burst becomes 0x3fff instead, the bucket RG gives
+# every share meter at init (the SDK's _rtk_rg_initParam_set, "make
+# sharemeter burst size larger"; the 2IY3's RG core is not in the dumps),
+# so the OLT's meters have the depth every other meter has.
+#
 # Each call site (0x268c, 0x2760, 0x2834) is, in stock:
 #   +00 8fa2002c  lw    v0,44(sp)          CIR
 #   +04 27a40018  addiu a0,sp,24           the request
@@ -47,11 +54,14 @@
 #   2d20 11600002  beqz  t3,2d2c
 #   2d24 afa20020  sw    v0,32(sp)         rate (delay slot)
 #   2d28 01404825  move  t1,t2             burst = PBS
-#   2d2c 03e00008  jr    ra
-#   2d30 afa90024  sw    t1,36(sp)         burst (delay slot)
+#   2d2c 15200002  bnez  t1,2d38
+#   2d30 00000000  nop
+#   2d34 34093fff  li    t1,0x3fff         no burst: RG's default
+#   2d38 03e00008  jr    ra
+#   2d3c afa90024  sw    t1,36(sp)         burst (delay slot)
 # Only caller-saved registers (v0, v1, t0-t3); a0, t9, gp, sp untouched.
 # The text LOAD segment's p_filesz and p_memsz (program header 1, at 0x64)
-# grow from 0x2cfc to 0x2d34 so the segment covers the code.
+# grow from 0x2cfc to 0x2d40 so the segment covers the code.
 #
 # The copy goes to "out"; odi bind-mounts it over "in" before omci_app
 # starts, in every vlan.mode.
@@ -62,7 +72,7 @@ md5     ecb4b0bcd979fa17d838f3323efa547b
 # program header 1 (LOAD R E): p_filesz, p_memsz
 offset  0x64
 old     00002cfc00002cfc
-new     00002d3400002d34
+new     00002d4000002d40
 
 # unknown-unicast flood rate (UsUcFloodRatePtr)
 offset  0x268c
@@ -81,12 +91,12 @@ new     0411013227a400188f99804000000000000000000320f80900000000
 
 # the shared code (stock: zero padding)
 offset  0x2d00
-old     00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-new     8fa2002c8fa300308fa900348faa00380043402b11000002012a582b0060102511600002afa200200140482503e00008afa90024
-md5_out b1f1a9ad444d3d57da82480929f639c8
+old     00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+new     8fa2002c8fa300308fa900348faa00380043402b11000002012a582b0060102511600002afa2002001404825152000020000000034093fff03e00008afa90024
+md5_out aa6bfa13b5c45f0ccadb65d2f7d62d70
 # the handler and the shared code, stock and patched
 # (fw/scripts/patch-proof.sh)
 proof   0x2508:0x3f4
-proof   0x2d00:0x34
+proof   0x2d00:0x40
 # the functional test (fw/scripts/patch-emu.py)
 emu     rate-limiter-pir

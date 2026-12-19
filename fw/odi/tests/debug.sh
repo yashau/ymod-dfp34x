@@ -10,8 +10,10 @@ ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 T=$(mktemp -d "${TMPDIR:-.}/odi-debug.XXXXXX") || exit 1
 R=$T/root
 D=$T/cfg/odi-debug
+# edit the guard state as its writers do: under its lock (src/guard.c)
+gedit() { flock "$T/run/trial-guard.lock" sed -i "$1" "$T/run/trial-guard"; }
 cleanup() {
-	[ -f "$T/run/trial-guard" ] && sed -i 's/^state=armed$/state=committed/' "$T/run/trial-guard"
+	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
 	sleep 0.3
 	rm -rf "$T"
 }
@@ -39,7 +41,7 @@ size() { wc -c <"$1" | tr -d ' '; }
 total() { cat "$D"/* 2>/dev/null | wc -c | tr -d ' '; }
 # a fresh boot: RAM gone, empty fake log
 boot() {
-	[ -f "$T/run/trial-guard" ] && sed -i 's/^state=armed$/state=committed/' "$T/run/trial-guard"
+	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
 	rm -rf "${T:?}/run"
 	: >"$T/log"
 	mkdir -p "$T/run"
@@ -55,9 +57,10 @@ wait_reboot() {
 }
 
 mkdir -p "$R/proc/net" "$R/etc" "$T/cfg"
-# the image's patched rate limiter and pf_rg (extvlan.h): odi init mounts them
+# the image's patched rate limiter, libomci_mib and pf_rg (extvlan.h): odi
+# init mounts them
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" &&
-	echo patched >"$R/lib/odi/pf_rg.ko"
+	echo patched >"$R/lib/odi/pf_rg.ko" && echo patched >"$R/lib/odi/libomci_mib.so"
 cat >"$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd1: 00000400 00001000 "env"
@@ -239,7 +242,7 @@ has '^l2 br0 vid 1 fid 1: miss (' "$T/out"
 has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$T/out"
 has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
 lacks '^rg-storm 2 ' "$T/out"
-c=$(grep -c '^rg-meter 30 rate=2000 ifg=1$' "$T/out")
+c=$(grep -c '^rg-meter 30 rate=2000 ifg=1 bucket=16383$' "$T/out")
 if [ "$c" = 1 ]; then ok; else bad "rg-meter 30 printed $c times, want 1"; fi
 has '^rg-acl 0 weight=500 fields=0x0/0x81 ports=0x1 ethertype=0x0 dmac=00:e0:4c:86:70:01 action=4 qos=0x0 meter=0 sum=[0-9a-f]\{8\}$' "$T/out"
 lacks '^rg-acl [12] ' "$T/out"

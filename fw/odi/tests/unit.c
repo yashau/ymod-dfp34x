@@ -1061,6 +1061,11 @@ static void test_rtdrv(void)
 	BUF_IS(b, RT_METER_MODE_SET, { 0x1c, 7 }, { 0x34, 1 });
 	rt_enc_meter_mode_get(b, 6);
 	BUF_IS(b, RT_METER_MODE_GET, { 0x1c, 6 });
+	rt_enc_meter_bucket_get(b, 2);
+	BUF_IS(b, RT_METER_BUCKET_GET, { 0x1c, 2 });
+	rt_put32(b + 0x2c, 0x3fff);
+	CHECK(rt_dec_meter_bucket(b) == 0x3fff && rt_calls[RT_METER_BUCKET_GET].opt == 12730 &&
+	      rt_calls[RT_METER_BUCKET_GET].len == 64);
 	rt_enc_storm_port_set(b, 2, 3, 1);
 	BUF_IS(b, RT_STORM_PORT_SET, { 0, 2 }, { 0xc, 1 }, { 0x18, 3 });
 	rt_enc_storm_port_get(b, 2, 3);

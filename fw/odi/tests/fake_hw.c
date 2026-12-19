@@ -504,6 +504,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 						  : 1000);
 		break;
 	case RT_METER_MODE_GET: rt_put32(b + 0x34, fake.meter_bits ? 0 : 1); break;
+	case RT_METER_BUCKET_GET: rt_put32(b + 0x2c, 0x3fff); break; /* RG's init value */
 	case RT_STORM_PORT_GET: { /* every port/type enabled, unless the test says */
 		uint32_t p = rt_be32(b), t = rt_be32(b + 0x18);
 
@@ -940,22 +941,6 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 		l2[r] = 0;
 		for (line = strtok_r(l2, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
 			l2_kmsg(line);
-		return 0;
-	}
-	/* the host's A0 page, as a stick's lan_sds driver is thought to
-	 * give it: ODI_FAKE_ROOT/fake/eeprom-kmsg's lines to the kernel log
-	 * (eep_kmsg), nothing to the read */
-	if (!strcmp(path, "/proc/lan_sds/eeprom")) {
-		static char ek[4096];
-		const char *line;
-		char *save = NULL;
-
-		logf_("read /proc/lan_sds/eeprom");
-		if ((r = root_file("/fake/eeprom-kmsg", ek, sizeof(ek) - 1)) < 0)
-			return root_file(path, buf, cap);
-		ek[r] = 0;
-		for (line = strtok_r(ek, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
-			eep_kmsg(line);
 		return 0;
 	}
 	if ((r = root_file(path, buf, cap)) >= 0)

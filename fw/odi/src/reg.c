@@ -525,7 +525,8 @@ const struct key reg_keys[] = {
 	  "vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates"),
 	I("vlan.priority", AC_REBOOT, BK_OMCI, 0, 0, 7, "0",
 	  "802.1p priority for vlan.mode = pvid; that mode needs the OLT's ME 84 VLAN filter for "
-	  "vlan.vid, and downstream frames leave the LAN port untagged only with this p-bit"),
+	  "vlan.vid; downstream, pf_rg's rule removes the tag from frames with this p-bit "
+	  "(TagPri), the VLAN's untag set from the others"),
 
 	E("host.sds_mode", AC_REBOOT, BK_BOOT, KF_CONFIRM, en_sds_mode,
 	  "\"auto\"", "LAN_SDS_MODE: the SFP edge interface; auto: stock boa's search, the next mode every 21 s without host link"),

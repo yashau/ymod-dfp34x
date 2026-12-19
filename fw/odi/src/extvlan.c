@@ -133,6 +133,22 @@ int rg_sync(const struct hw *h, const char *pfx, FILE *o)
 			  "VLAN untag sets as the OLT's rules ask", pfx, o);
 }
 
+int lm_sync(const struct hw *h, const char *pfx, FILE *o)
+{
+	return patch_sync(h, LM_STOCK, LM_PATCHED, "libomci_mib",
+			  "a UNI joining the bridge sets the OLT's rate limits from CIR alone; "
+			  "pvid downstream keeps the service tag",
+			  "rate limits max(CIR,PIR) on UNI join; pvid downstream untagged", pfx, o);
+}
+
+void lm_state(const struct hw_ro *h, FILE *out)
+{
+	fprintf(out, "%s\n",
+		lib_mounted(h, LM_STOCK)
+		    ? "patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)"
+		    : "stock (UNI join sets CIR alone; pvid downstream keeps the tag)");
+}
+
 void rg_state(const struct hw_ro *h, FILE *out)
 {
 	fprintf(out, "%s\n",

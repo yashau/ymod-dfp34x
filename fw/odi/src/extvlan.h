@@ -46,9 +46,9 @@ int lib_mounted(const struct hw_ro *h, const char *dir);
  * 0 kbps meters that drop every broadcast from the router (PPPoE PADI,
  * DHCP, ARP). G.988 takes a PIR below the CIR as the CIR, so the limit
  * the OLT asks for is max(CIR, PIR). The image carries a copy patched to
- * pass max(CIR,PIR) and max(CBS,PBS) (fw/image/patches/
- * rate-limiter-pir.patch); odi bind-mounts it over the stock library
- * before omci_app starts. */
+ * pass max(CIR,PIR) and max(CBS,PBS), or RG's default bucket 0x3fff
+ * when the OLT gives no burst (fw/image/patches/rate-limiter-pir.patch);
+ * odi bind-mounts it over the stock library before omci_app starts. */
 #define RL_STOCK "/lib/omci/mib_Dot1RateLimiter.so"
 #define RL_PATCHED "/lib/odi/mib_Dot1RateLimiter.so"
 
@@ -79,5 +79,26 @@ void rl_state(const struct hw_ro *h, FILE *out);
 int rg_sync(const struct hw *h, const char *pfx, FILE *o);
 /* After "pf_rg: ": "untag-write patch loaded" or the stock state. */
 void rg_state(const struct hw_ro *h, FILE *out);
+
+/* Every vlan.mode: libomci_mib.so, which omci_app and its MIB modules
+ * link, with two fixes (fw/image/patches/libomci-mib.patch):
+ * - omci_update_dot1_rate_limiter_port_mask, the second writer of the
+ *   OLT's Dot1RateLimiter meters (when a UNI joins the bridge), passes
+ *   max(CIR,PIR) and max(CBS,PBS) as rate-limiter-pir.patch does; stock
+ *   it passes CIR, so the meters are 0 kbps again once the UNI joins;
+ * - omci_UpdateTrafficRuleByManual (vlan.mode pvid) marks its upstream
+ *   rule's filter C priority "ignore" (8), so pf_rg's upstream-to-
+ *   downstream inversion removes the service tag downstream instead of
+ *   taking the rule for "no change" and keeping it.
+ * odi bind-mounts it over the stock library before omci_app starts (not
+ * in safe mode, which starts no omci_app). */
+#define LM_STOCK "/lib/libomci_mib.so"
+#define LM_PATCHED "/lib/odi/libomci_mib.so"
+
+/* Before omci_app starts: mount the patched copy unless it is, logging it
+ * on o after pfx. 0, or -1 when that failed. */
+int lm_sync(const struct hw *h, const char *pfx, FILE *o);
+/* After "libomci_mib: ": "patched (...)" or the stock state. */
+void lm_state(const struct hw_ro *h, FILE *out);
 
 #endif
