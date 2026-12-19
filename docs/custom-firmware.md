@@ -1269,7 +1269,7 @@ keeps BusyBox ash as `/bin/sh`: `rcS`, `odi`'s own commands, and the
 | What | Where | Why |
 |---|---|---|
 | yash, static | `/bin/yash` | `/etc/passwd` names it for root; listed in `/etc/shells`, or dropbear refuses the login |
-| completion scripts | `/usr/share/yash/completion/` (yash's load path) | yash's `INIT` and its scripts for its own built-ins (`fw/yash/completion.list`); ours for `odi` (`fw/yash/completion/odi`). yash's scripts for external commands describe GNU and BSD tools, not BusyBox's applets, so they stay out |
+| completion scripts | `/usr/share/yash/completion/` (yash's load path) | yash's `INIT` and its scripts for `cd`, `set` and the job-control built-ins (`fw/yash/completion.list`); ours for `odi` (`fw/yash/completion/odi`). yash's scripts for external commands describe GNU and BSD tools, not BusyBox's applets, so they stay out |
 | login profile | `/.yash_profile` (root's home is `/`) | yash reads it instead of `/etc/profile`; it sources `/etc/profile`, so `PATH`, `HOME` and `TERM` match the console's |
 | interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#`, emacs keys, history |
 | safe mode's passwd | `/etc/odi/passwd.safe` | root with `/bin/sh` ([Safe mode](#safe-mode)) |
@@ -1299,9 +1299,12 @@ is UTF-8. Logins get no `LANG`, so yash edits bytes; `LC_CTYPE=C.UTF-8`
 in the session makes it edit UTF-8 characters.
 
 **Left out of the build:** native language support (gettext), the `help`
-built-in's text, and the manual. Kept: line editing, history, arrays,
-the directory stack, `[[ ]]`, `printf`/`echo`/`test`/`ulimit`, and
-`/dev/tcp` redirections.
+built-in's text, the manual, `/dev/tcp` and `/dev/udp` redirections, the
+directory stack (`pushd`, `popd`, `dirs`), and `[[ ]]` (`[ ]` stays). Kept:
+line editing, history, arrays, `printf`/`echo`/`test` (completion calls
+`printf` and `[` in loops, which as BusyBox applets would fork each time)
+and `ulimit`. Completion scripts ship for `odi` and for `cd`, `set` and
+the job-control built-ins; other commands complete file names.
 
 **History** is `/var/run/yash_history`, in RAM (`/var` is a ramfs): shared
 by the sessions, 500 commands at most, gone at a reboot. It is never on

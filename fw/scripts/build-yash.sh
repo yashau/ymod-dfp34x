@@ -39,6 +39,11 @@ NC_OPTS="--without-shared --with-normal --without-debug --without-profile
 	--with-termlib --disable-widec --disable-termcap --disable-home-terminfo
 	--without-gpm --without-dlsym --without-pthread"
 
+# Code for the stick: small, each function and object in its own section
+# for --gc-sections, and no unwind tables (C, no exceptions; strip keeps
+# .eh_frame).
+CF="-Os $RLX_CFLAGS -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables"
+
 # 1. Host tic and infocmp (only to make the fallback entries).
 NH=$WORK/ncurses-host
 rm -rf "$NH" && mkdir -p "$NH"
@@ -53,7 +58,7 @@ NT=$WORK/ncurses-target
 rm -rf "$NT" && mkdir -p "$NT"
 # shellcheck disable=SC2086
 (cd "$NT" && CC=$T-gcc AR=$T-ar RANLIB=$T-ranlib \
-	CFLAGS="-Os $RLX_CFLAGS -ffunction-sections -fdata-sections" \
+	CFLAGS="$CF" \
 	"$NSRC/configure" --host="$T" --build="$(sh "$NSRC/config.guess")" --with-build-cc=gcc \
 	$NC_OPTS --disable-database --with-fallbacks="$(echo "$TERMS" | tr ' ' ,)" \
 	--with-tic-path="$NH/progs/tic" --with-infocmp-path="$NH/progs/infocmp") >> "$LOG" 2>&1 ||
@@ -78,14 +83,19 @@ n=$(grep -c '^cross_compiling=false$' configure || true)
 [ "$n" -eq 1 ] || fail "configure: expected one 'cross_compiling=false' line, found $n"
 sed -i 's/^cross_compiling=false$/cross_compiling=true/' configure
 # --disable-nls: no gettext; --disable-help: the help built-in's text (the
-# manual is online); --disable-doc: no manual build. Line editing, history,
-# arrays, the directory stack, [[ ]], printf/echo/test/ulimit and
-# /dev/tcp redirections stay.
+# manual is online); --disable-doc: no manual build; --disable-socket: no
+# /dev/tcp, /dev/udp redirections (nc is there); --disable-dirstack: no
+# pushd/popd/dirs; --disable-double-bracket: no [[ ]] ([ ] stays). Line
+# editing, history, arrays, printf/echo/test and ulimit stay: completion
+# calls printf and [ in loops, which as BusyBox applets would fork each
+# time.
 CC=$T-gcc AR=$T-ar \
-CFLAGS="-Os $RLX_CFLAGS -ffunction-sections -fdata-sections" \
+CFLAGS="$CF" \
 CPPFLAGS="-I$NT/include" LDFLAGS="-static -Wl,--gc-sections" LDLIBS="-L$NT/lib -ltinfo" \
 sh ./configure --host="$T" --prefix=/usr --default-loadpath=/usr/share/yash \
-	--disable-nls --disable-help --disable-doc >> "$LOG" 2>&1 || fail "configure failed"
+	--disable-nls --disable-help --disable-doc \
+	--disable-socket --disable-dirstack --disable-double-bracket >> "$LOG" 2>&1 ||
+	fail "configure failed"
 grep -q 'define YASH_ENABLE_LINEEDIT 1' config.h || fail "configured without line editing"
 # signum.h from cross-signum.h (the target's <signal.h> constants), never
 # by running makesignum: an empty makesignum, older than signum.h, is up
@@ -110,5 +120,7 @@ echo "yash-lib: $(find "$L" -type f | wc -l) files, $(cat "$L"/completion/* | wc
 
 # Guard the size, as for dropbear: raise the ceiling on purpose, with the
 # reason, when it must grow.
-MAX=600000 # provisional, to be set just above the first CI build's size
+# 646000: 615032 bytes (CI job 155955604516, PR #87, before the
+# --disable-socket/dirstack/double-bracket and unwind-table trims) plus 5%.
+MAX=646000
 [ "$SIZE" -le "$MAX" ] || { echo "yash: $SIZE bytes, over its $MAX-byte ceiling" >&2; exit 1; }

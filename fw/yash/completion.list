@@ -1,37 +1,15 @@
 # yash's own completion scripts the image ships (share/completion/ of the
 # release in fw/sources), with completion/INIT, which loads the rest on
-# demand. Only yash's built-ins: their completions describe yash itself,
-# whereas yash's scripts for external commands describe GNU or BSD tools,
-# not BusyBox's applets. fw/yash/completion/ adds ours (odi).
+# demand and which every completion function (ours too) builds on. Only
+# what is used at a prompt on the stick: cd, set (yash's options), and job
+# control. A command with no script here completes file names. yash's
+# scripts for external commands describe GNU or BSD tools, not BusyBox's
+# applets, so none are here. fw/yash/completion/ adds ours (odi).
 INIT
-[
-alias
 bg
-bindkey
 cd
-command
-dirs
-exec
-exit
-export
-fc
 fg
-hash
-history
 jobs
 kill
-popd
-pushd
-pwd
-read
-readonly
-return
 set
-test
-trap
-type
-typeset
-ulimit
-unalias
-unset
 wait

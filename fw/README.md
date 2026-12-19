@@ -44,14 +44,15 @@ shell](../docs/custom-firmware.md#login-shell)), built by
   `infocmp`, which the cross build can't run, so a host build of the same
   ncurses, configured the same way, comes first. The build fails if
   configure drops the fallbacks (it only warns) or an entry is missing.
-- yash with `--disable-nls --disable-help --disable-doc`, linked
+- yash with `--disable-nls --disable-help --disable-doc --disable-socket
+  --disable-dirstack --disable-double-bracket`, no unwind tables, linked
   `-static -Wl,--gc-sections` against that `libtinfo`. yash's configure
   decides "cross compiling" by running a test program, which a host with
   qemu in binfmt_misc would run; the build makes it a cross build always,
   and takes `signum.h` from yash's `cross-signum.h`, so the binary is the
   same on every host. It fails if configure leaves line editing out.
-- `fw/out/yash-lib/completion/`: yash's `INIT` and the scripts for its
-  own built-ins (`fw/yash/completion.list`), and `fw/yash/completion/odi`;
+- `fw/out/yash-lib/completion/`: yash's `INIT` and its scripts for `cd`,
+  `set` and the job-control built-ins (`fw/yash/completion.list`), and `fw/yash/completion/odi`;
   the image installs it as `/usr/share/yash`, yash's default load path.
 - The stripped binary has a size ceiling (`MAX` in the script), as
   dropbear's has.
