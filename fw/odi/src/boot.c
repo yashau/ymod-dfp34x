@@ -740,9 +740,14 @@ static int step_rg_gwsvc(const struct hw *h, FILE *o)
  * one reaches Linux only a stick can show, so the debug build reads it
  * from <config dir>/odi-debug/trap-action: "2", "4" or "off". ARP to
  * the stick is broadcast and does not match: RG hands ARP for a LAN
- * interface address to the stack itself (pin.h), but a 0-kbps
- * broadcast meter may drop it first, so on such a line the router
- * keeps a static ARP entry (docs/calix-axos.md). */
+ * interface address to the stack itself (pin.h) once the LAN port's
+ * broadcast meter lets it through. With the omci rate limiter and
+ * libomci_mib patches mounted (rl_sync, lm_sync) that meter takes
+ * max(CIR,PIR), not 0 kbps from a PIR-only limit, so the router needs
+ * no static ARP entry. Only a boot whose odi init says one of those
+ * patches is not mounted runs the stock limiter; on a Calix line that
+ * leaves a 0-kbps broadcast meter that drops the router's ARP, and
+ * only then does a static entry matter (docs/calix-axos.md). */
 #define MGMT_TRAP_WEIGHT 500
 
 int mgmt_trap_action(const char *path)
