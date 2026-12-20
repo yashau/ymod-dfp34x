@@ -339,7 +339,8 @@ Report the time from power-on to that reboot.
 **4. `odi init` failing on a trial.** Not something to provoke on purpose
 (it means a broken config partition or image); the host tests cover it. If
 it happens, the stick reboots within 5 s of `odi init`'s last line and the
-console shows `odi: trial guard: odi init exited with status 1`.
+console shows `odi: trial guard: odi init finished with 1 failure; rebooting to the
+committed bank (trial bank N)`.
 
 ### Logging, NTP and DNS
 

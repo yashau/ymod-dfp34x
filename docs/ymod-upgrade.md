@@ -75,7 +75,7 @@ partition, before the watchdog flag). The guard checks every 5 seconds:
 
 | Check | Healthy when |
 |---|---|
-| `odi init` | finished with status 0 (`/var/run/odi/init-done`) |
+| `odi init` | finished with no failures (`/var/run/odi/init-done` holds 0) |
 | SSH | something listens on `ssh.port` (`/proc/net/tcp`, `tcp6`) |
 | `odi daemon` | its pid in `/var/run/odi/daemon.pid` is alive |
 | `omci_app` | running (`system.trial_omci`, default on: without it the stick does no PON) |
@@ -85,7 +85,7 @@ partition, before the watchdog flag). The guard checks every 5 seconds:
 - All six at two checks in a row: the guard stands down. The trial keeps
   running; `odi system firmware install --commit` makes it permanent, and a
   power cycle before that still returns to the committed bank.
-- `odi init` exits non-zero, or dies before writing its status: reboot at
+- `odi init` finishes with failures, or dies before writing its count: reboot at
   the next check, without waiting.
 - Not healthy `system.trial_timeout` seconds (default 180) after the guard
   started: reboot. The reason goes to the kernel log and

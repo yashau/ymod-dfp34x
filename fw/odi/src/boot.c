@@ -1159,7 +1159,7 @@ int odi_init(const struct hw *h, FILE *out)
 {
 	cookie_io_functions_t io = { NULL, tee_write, NULL, NULL };
 	FILE *o;
-	int rc;
+	int fails;
 
 	tee_out = out;
 	tee_n = 0;
@@ -1167,18 +1167,18 @@ int odi_init(const struct hw *h, FILE *out)
 		o = out;
 	else
 		setvbuf(o, tee_io, _IOLBF, sizeof(tee_io));
-	rc = init_steps(h, o);
-	/* The guard reboots a trial boot at once for anything but 0. */
+	fails = init_steps(h, o);
+	/* The guard reboots a trial boot at once for any failure. */
 	fflush(o);
 	fflush(out);
 #ifdef ODI_DEBUG
 	/* before the guard hears it: a failure makes it reboot at once */
-	dbg_note("debug: odi init finished: init-done %d (%d failures)", rc, rc);
+	dbg_note("debug: odi init finished: init-done %d (%d failures)", fails, fails);
 #endif
-	guard_init_done(rc);
+	guard_init_done(fails);
 	if (o != out)
 		fclose(o);
-	return rc;
+	return fails;
 }
 
 int odi_sshd(const struct hw *h)

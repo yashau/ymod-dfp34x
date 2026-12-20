@@ -190,8 +190,8 @@ cat /var/log/odi-init.log
   in `/var/log/odi-init.log` and then copies it to the console (each line also
   goes to the kernel log, so `odi log` has it too). Exit status 0 when
   nothing failed, 1 otherwise; rcS carries on either way (SSH must come up).
-  It writes that status to `/var/run/odi/init-done` as it exits; on a trial
-  boot the guard reboots within one check (5 s) when the status is not 0, or
+  It writes its failure count to `/var/run/odi/init-done` as it exits; on a
+  trial boot the guard reboots within one check (5 s) when the count is not 0, or
   when `odi init` is gone without writing it (it crashed).
   A reboot-class trial still unconfirmed at boot is undone before anything
   is applied (the old `odi.toml` comes back); the trial deadline itself is

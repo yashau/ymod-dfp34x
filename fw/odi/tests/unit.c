@@ -2182,10 +2182,13 @@ static void test_guard(void)
 	CHECK(guard_decide(&g, &x, 1, 1010, why, sizeof(why)) == GA_REBOOT);
 	CHECK_STR(why, "odi init died before finishing");
 	x.init_done = 1;
-	x.init_rc = 1;
+	x.init_fails = 1;
 	CHECK(guard_decide(&g, &x, 1, 1010, why, sizeof(why)) == GA_REBOOT);
-	CHECK_STR(why, "odi init exited with status 1");
-	x.init_rc = 0;
+	CHECK_STR(why, "odi init finished with 1 failure");
+	x.init_fails = 3;
+	CHECK(guard_decide(&g, &x, 1, 1010, why, sizeof(why)) == GA_REBOOT);
+	CHECK_STR(why, "odi init finished with 3 failures");
+	x.init_fails = 0;
 	x.ssh = x.daemon = x.omci = x.unicast = 1;
 	/* no host link: not healthy; rebooted at the deadline, saying why */
 	snprintf(x.link_why, sizeof(x.link_why), "port down");

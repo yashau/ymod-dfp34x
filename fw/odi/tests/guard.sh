@@ -138,10 +138,10 @@ boot
 daemon_up
 FAKE_OMCI=1 FAKE_MOUNT_FAIL=1 run 1 init
 wait_state rebooting
-has '^why=odi init exited with status 1$' "$T/run/trial-guard"
+has '^why=odi init finished with 1 failure$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
 run 0 system firmware status
-has '^guard       rebooting: odi init exited with status 1$' "$T/out"
+has '^guard       rebooting: odi init finished with 1 failure$' "$T/out"
 
 # -- odi init dies half-way (it never writes its status)
 boot

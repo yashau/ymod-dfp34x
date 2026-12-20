@@ -48,7 +48,7 @@ struct gframes {
 };
 
 struct ghealth {
-	int init_done, init_rc, ssh, daemon, omci;
+	int init_done, init_fails, ssh, daemon, omci;
 	int link;           /* the host link, read as the SerDes search does */
 	char link_why[48];  /* what the read saw (rt_host_link) */
 	int unicast;        /* br0 has received a unicast frame to its MAC */
@@ -85,8 +85,8 @@ int guard_decide(const struct gstate *g, const struct ghealth *x, int init_gone,
 int guard_arm(const struct hw *h, int bank, unsigned timeout, int omci, int port);
 /* `odi init` once the config is loaded: its timeout, omci and port. */
 void guard_configure(unsigned timeout, int omci, int port);
-/* `odi init`'s last act: its exit status for the guard. */
-void guard_init_done(int rc);
+/* `odi init`'s last act: its failure count for the guard (0: none). */
+void guard_init_done(int fails);
 /* `--commit`: stop an armed guard. 1 if one was stopped. */
 int guard_stop(void);
 
