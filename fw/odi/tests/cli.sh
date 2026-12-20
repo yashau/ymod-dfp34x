@@ -726,8 +726,16 @@ run 2 sy sa o
 has 'no abbreviation for off' "$T/out"
 run 2 sh co --cl
 has 'no abbreviation for --clear' "$T/out"
+# the image's own commands are hidden: no prefix names them, so these
+# are unknown commands (usage), and in full they are taken
 run 2 da
-has 'no abbreviation for daemon' "$T/out"
+has '^usage:' "$T/out"
+lacks 'daemon:' "$T/out"
+run 2 ss
+has '^usage:' "$T/out"
+run 2 fl get x
+has '^usage:' "$T/out"
+run 0 clock save
 run 2 se host.speed 1
 has '^odi: ambiguous "1": 10, 100, 1000$' "$T/out"
 run 2 se s.p 1
@@ -761,6 +769,14 @@ has '^pvid$' "$T/out"
 has '^show	' "$T/out"
 has '^config	' "$T/out"
 lacks '__complete' "$T/out"
+# hidden: the commands only the image runs; descriptions are plain
+for w in init daemon sshd clock flash; do lacks "^$w" "$T/out"; done
+lacks '[()]' "$T/out"
+"$ODI" __complete s >"$T/out" 2>&1
+lacks sshd "$T/out"
+"$ODI" __complete config '' >"$T/out" 2>&1
+lacks '^boot' "$T/out"
+lacks '^tick' "$T/out"
 "$ODI" __complete s '' >"$T/out" 2>&1
 if [ ! -s "$T/out" ]; then ok; else bad "__complete after an ambiguous word printed"; cat "$T/out" >&2; fi
 # odd words are data, never run: quotes, $(), ;, a newline
