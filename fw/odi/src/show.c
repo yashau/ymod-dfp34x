@@ -883,6 +883,11 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 				fprintf(out,
 					"    value meter %u mode=%u (@0x34; 0 bits, 1 packets)\n",
 					used[k], rt_dec_meter_mode(b));
+			/* diag's "burst" */
+			rt_enc_meter_bucket_get(b, (int)used[k]);
+			if (!pcall(h, RT_METER_BUCKET_GET, b, args, NULL, verbose, out))
+				fprintf(out, "    value meter %u bucket=%u (@0x2c)\n", used[k],
+					rt_dec_meter_bucket(b));
 		}
 	}
 	/* The bridge-mode capture's calls, raw (the layouts are from diag

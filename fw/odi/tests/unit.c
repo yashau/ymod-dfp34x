@@ -1038,6 +1038,27 @@ static void test_rtdrv_pin(void)
 	CHECK(rt_dec_vlan_accept(b) == 2 && rt_dec_vlan_igrflt(b) == 1);
 }
 
+/* The calls marked verified, exactly: from both sticks' binaries (the
+ * MAC table gets, the host link, the lookup-miss and PON LED writes), and
+ * from `odi probe` matching stock diag on a 2IY3 running yMod (trial 7,
+ * docs/custom-firmware.md "Testing on a stick"). */
+static int rt_is_verified(int k)
+{
+	static const enum rt_call v[] = {
+		RT_L2_AGING_GET,  RT_L2_LIMIT_GET, RT_L2_LIMACT_GET,  RT_L2_FLUSH_GET,
+		RT_PORT_LINK_GET, RT_L2_LMISS_SET, RT_PON_LED_SET,    RT_PON_STATUS,
+		RT_ALARM,         RT_SERIAL,       RT_TRCV,           RT_STAT_GET,
+		RT_PVID_GET,      RT_MAXPKT_GET,   RT_RG_SALIMIT_GET, RT_STORM_PORT_GET,
+		RT_STORM_IDX_GET, RT_METER_GET,    RT_METER_MODE_GET,
+	};
+	unsigned i;
+
+	for (i = 0; i < sizeof(v) / sizeof(v[0]); i++)
+		if ((int)v[i] == k)
+			return 1;
+	return 0;
+}
+
 static void test_rtdrv(void)
 {
 	uint8_t b[RT_BUF_MAX];
@@ -1061,11 +1082,7 @@ static void test_rtdrv(void)
 	      rt_calls[RT_RG_ACL_FIND].dir == 'g');
 	for (k = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
-		/* verified from both sticks' binaries: the MAC table calls and
-		 * the host link, the lookup-miss and PON LED writes */
-		CHECK(rt_calls[k].verified == (k >= RT_L2_AGING_GET && k <= RT_L2_FLUSH_GET) +
-						  (k == RT_PORT_LINK_GET) + (k == RT_L2_LMISS_SET) +
-						  (k == RT_PON_LED_SET));
+		CHECK(rt_calls[k].verified == rt_is_verified(k));
 	}
 
 	memset(b, 0xee, sizeof(b));

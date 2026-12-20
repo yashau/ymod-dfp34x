@@ -8,20 +8,34 @@
 #include <string.h>
 
 const struct rtcall rt_calls[RT_NCALLS] = {
-	[RT_PON_STATUS] = { "rtk_gpon_ponStatus_get", 'g', 12519, 4, 0 },
-	[RT_ALARM] = { "rtk_gpon_alarmStatus_get", 'g', 12520, 8, 0 },
-	[RT_SERIAL] = { "rtk_gpon_serialNumber_get", 'g', 12517, 8, 0 },
+	/* Verified (1) below: `odi probe` matched stock diag on a 2IY3
+	 * running yMod (trial 7; docs/custom-firmware.md "Testing on a
+	 * stick"). The alarms all read clear there; odi daemon logged LOS,
+	 * LOF and LOM raised before ranging and cleared after, so the status
+	 * word reads 1 too. The transceiver's layout is one for every type:
+	 * vendor, part, voltage, tx and rx power matched; diag's temperature
+	 * is made up after the call (librtk 3c780, rt_trcv_value) and its
+	 * bias is the same word x 2 uA, read a moment apart. Counters, PVID
+	 * and max length matched on ports 0 and 2. Storm control and the RG
+	 * limit below were checked on port 0 only, the meters on 0..2. */
+	[RT_PON_STATUS] = { "rtk_gpon_ponStatus_get", 'g', 12519, 4, 1 },
+	[RT_ALARM] = { "rtk_gpon_alarmStatus_get", 'g', 12520, 8, 1 },
+	[RT_SERIAL] = { "rtk_gpon_serialNumber_get", 'g', 12517, 8, 1 },
+	/* Not verified: no capture recorded sd and sync on working fibre */
 	[RT_PON_MODE] = { "rtk_ponmac_mode_get", 'g', 11322, 100, 0 },
 	[RT_LINK] = { "rtk_ponmac_linkState_get", 'g', 11323, 100, 0 },
-	[RT_TRCV] = { "rtk_ponmac_transceiver_get", 'g', 11321, 100, 0 },
-	[RT_STAT_GET] = { "rtk_stat_port_get", 'g', 11822, 376, 0 },
-	[RT_PVID_GET] = { "rtk_vlan_portPvid_get", 'g', 12434, 132, 0 },
-	[RT_METER_GET] = { "rtk_rate_shareMeter_get", 'g', 12729, 64, 0 },
-	[RT_METER_MODE_GET] = { "rtk_rate_shareMeterMode_get", 'g', 12732, 64, 0 },
+	[RT_TRCV] = { "rtk_ponmac_transceiver_get", 'g', 11321, 100, 1 },
+	[RT_STAT_GET] = { "rtk_stat_port_get", 'g', 11822, 376, 1 },
+	[RT_PVID_GET] = { "rtk_vlan_portPvid_get", 'g', 12434, 132, 1 },
+	[RT_METER_GET] = { "rtk_rate_shareMeter_get", 'g', 12729, 64, 1 },
+	[RT_METER_MODE_GET] = { "rtk_rate_shareMeterMode_get", 'g', 12732, 64, 1 },
+	/* not verified: odi probe had not printed the bucket beside diag's
+	 * burst (16383) yet */
 	[RT_METER_BUCKET_GET] = { "rtk_rate_shareMeterBucket_get", 'g', 12730, 64, 0 },
-	[RT_STORM_PORT_GET] = { "rtk_rate_stormControlPortEnable_get", 'g', 12726, 64, 0 },
-	[RT_STORM_IDX_GET] = { "rtk_rate_stormControlMeterIdx_get", 'g', 12725, 64, 0 },
-	[RT_MAXPKT_GET] = { "rtk_switch_maxPktLenByPort_get", 'g', 12127, 656, 0 },
+	[RT_STORM_PORT_GET] = { "rtk_rate_stormControlPortEnable_get", 'g', 12726, 64, 1 },
+	[RT_STORM_IDX_GET] = { "rtk_rate_stormControlMeterIdx_get", 'g', 12725, 64, 1 },
+	[RT_MAXPKT_GET] = { "rtk_switch_maxPktLenByPort_get", 'g', 12127, 656, 1 },
+	/* not verified: diag has no command that prints it */
 	[RT_DEVINFO] = { "rtk_switch_deviceInfo_get", 'g', 12119, 656, 0 },
 	/* RG: librtk issues every rtk_rg_* call as a getsockopt, the mutating
 	 * ones too ('r' below). `odi probe` makes these two lookups so a
@@ -36,7 +50,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * rtdrv.h, rt_enc_rg_salimit_set). Verified: both sticks' librtk.so
 	 * agree, and both sticks' diag issue all four (`l2-table get
 	 * aging-time`, `limit-learning port ... count`, `... action`,
-	 * `link-down-flush state`). */
+	 * `link-down-flush state`); on a 2IY3 odi probe matched them too. */
 	[RT_L2_AGING_GET] = { "rtk_l2_aging_get", 'g', 10830, 516, 1 },
 	[RT_L2_LIMIT_GET] = { "rtk_l2_portLimitLearningCnt_get", 'g', 10828, 516, 1 },
 	[RT_L2_LIMACT_GET] = { "rtk_l2_portLimitLearningCntAction_get", 'g', 10829, 516, 1 },
@@ -95,9 +109,9 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	[RT_ACL_STATE_GET] = { "rtk_acl_igrState_get", 'g', 10223, 500, 0 },
 	/* switch.learning_limit (rt_enc_rg_salimit_set): the 2IY3's librtk
 	 * wrappers c9f9c (set) and cf494 (get), which its diag imports for
-	 * `rg add/get softwareSourceAddrLearningLimit`. No stick has run
-	 * them. */
-	[RT_RG_SALIMIT_GET] = { "rtk_rg_softwareSourceAddrLearningLimit_get", 'g', 13275, 12, 0 },
+	 * `rg add/get softwareSourceAddrLearningLimit`. The get matched diag
+	 * on a 2IY3 (port 0: -1, action 2); the set is not verified. */
+	[RT_RG_SALIMIT_GET] = { "rtk_rg_softwareSourceAddrLearningLimit_get", 'g', 13275, 12, 1 },
 	[RT_CDR_RESET] = { "rtk_ponmac_serdesCdr_reset", 's', 11325, 100, 0 },
 	[RT_STAT_RESET] = { "rtk_stat_port_reset", 's', 11821, 376, 0 },
 	[RT_METER_SET] = { "rtk_rate_shareMeter_set", 's', 12729, 64, 0 },
