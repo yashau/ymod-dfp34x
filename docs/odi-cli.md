@@ -97,6 +97,10 @@ fit completes, with a space unless it is a key table (`vlan.`); several
 complete their common prefix, and a second Tab lists them with a short
 description. Where odi offers nothing (a file name, a free-form value),
 Tab completes file names as usual. Other commands complete as before.
+root's SSH login shell, yash, completes the same words through
+`/usr/share/yash/completion/odi`: a first Tab completes or lists the
+candidates with their descriptions, a second steps through them
+([Login shell](custom-firmware.md#login-shell)).
 
 Shells get the candidates from `odi __complete <word>... <partial>`: the
 words typed so far (abbreviated ones too), then the word being completed

@@ -53,6 +53,8 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
 int port_forced(const struct cfg *c);
 int apply_mgmt(const struct cfg *from, const struct cfg *to, const struct hw *hw, FILE *out);
 int apply_sshkeys(const struct cfg *c, FILE *out);
+/* system.hostname as the kernel's host name (/proc/sys/kernel/hostname). */
+int apply_hostname(const struct cfg *c, const struct hw *hw, FILE *out);
 int apply_omci(const struct cfg *c, const struct hw *hw, FILE *out);
 /* A check that omci_app's files and arguments build from c; nothing is
  * written: odi init writes them from the startup config at the next
@@ -65,6 +67,7 @@ int apply_omci_files(const struct cfg *c, const struct hw *hw, FILE *out);
 #ifndef ODI_OMCI_MIB_IMAGE
 #define ODI_OMCI_MIB_IMAGE "/etc/omci_mib.cfg"
 #endif
+#define ODI_HOSTNAME_PROC "/proc/sys/kernel/hostname"
 
 /* Port/type storm enables that differ from what c asks for (OMCI
  * provisioning can change them); -1 if they can't be read. */

@@ -46,7 +46,7 @@ Read-only SNMPv2c agent. Off until `snmp.enable = true` and
 | `snmp.listen`, `snmp.port` | bind address (empty = all) and UDP port (161). A change reopens the socket; a failed bind is logged and retried when either changes |
 | `snmp.allowed_sources` | up to 8 `a.b.c.d` or `a.b.c.d/n`; empty = any |
 | `snmp.community` | secret; checked on requests, sent in traps |
-| `snmp.sys_name`, `sys_location`, `sys_contact` | `sysName`, `sysLocation`, `sysContact`. `sysName` is never filled from the GPON serial |
+| `snmp.sys_name`, `sys_location`, `sys_contact` | `sysName`, `sysLocation`, `sysContact`. An empty `sysName` is `system.hostname` (default `ymod`), never the GPON serial |
 | `snmp.trap_receivers` | up to 4 `host[:port]` (162), see [Traps](#traps) |
 
 Limits: datagrams up to 1472 bytes each way; at most 16 varbinds per
@@ -76,7 +76,7 @@ SNMPv2-MIB system group:
 | `1.3.6.1.2.1.1.2.0` | `sysObjectID` | `ODI` |
 | `1.3.6.1.2.1.1.3.0` | `sysUpTime` | the daemon's uptime, not the kernel's |
 | `1.3.6.1.2.1.1.4.0` | `sysContact` | `snmp.sys_contact` |
-| `1.3.6.1.2.1.1.5.0` | `sysName` | `snmp.sys_name` |
+| `1.3.6.1.2.1.1.5.0` | `sysName` | `snmp.sys_name`, else `system.hostname` |
 | `1.3.6.1.2.1.1.6.0` | `sysLocation` | `snmp.sys_location` |
 
 `odiGpon` (`ODI.1.1`):
@@ -242,7 +242,7 @@ Forwarding:
 | `log.targets` | up to 4 `host[:port]` (514), UDP only (no TCP, no TLS) |
 | `log.format` | `rfc5424` (default) or `rfc3164` |
 | `log.level` | least severe level sent (default `info`); the ring keeps every level |
-| `log.hostname` | HOSTNAME field; empty = `odi`. Never the GPON serial |
+| `log.hostname` | HOSTNAME field; empty = `system.hostname` (default `ymod`). Never the GPON serial |
 
 - Each target has its own position in the ring and gets at most 64 lines
   per pass. At boot a target gets the ring from the start (kernel boot and

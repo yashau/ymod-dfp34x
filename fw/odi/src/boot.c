@@ -877,6 +877,24 @@ int mgmt_trap_check(const struct hw *h, FILE *o)
 	return acl_add(h, o, "management trap", &a) ? -1 : 1;
 }
 
+/* Safe mode: root logs in over SSH with the image's safe passwd
+ * (ODI_PASSWD_SAFE, BusyBox ash), mounted over ODI_PASSWD (yash): the
+ * fewest programs between a broken boot and a shell. A failure is
+ * counted and leaves yash, which works too. 0, or 1 when it failed. */
+static int safe_login_shell(const struct hw *h, FILE *o)
+{
+	int rc = h->bind_mount(h->ctx, ODI_PASSWD_SAFE, ODI_PASSWD);
+
+	if (rc) {
+		fprintf(o, "odi init:   SAFE MODE: mounting %s over %s: %s; root's shell is unchanged\n",
+			ODI_PASSWD_SAFE, ODI_PASSWD, strerror(-rc));
+		return 1;
+	}
+	fprintf(o, "odi init:   SAFE MODE: %s mounted over %s: SSH logins get BusyBox ash\n",
+		ODI_PASSWD_SAFE, ODI_PASSWD);
+	return 0;
+}
+
 static int init_steps(const struct hw *h, FILE *o)
 {
 	struct cfg *c = &ca;
@@ -919,6 +937,9 @@ static int init_steps(const struct hw *h, FILE *o)
 	STEP(o, "clock");
 	fails += clock_restore(h, o);
 	fails += step_config(h, o, cfg_ok, safe, c);
+	/* before the shells, the daemon's syslog and SNMP */
+	STEP(o, "host name");
+	fails += apply_hostname(c, h, o) != 0;
 	guard_configure((unsigned)cfg_int(c, K("system.trial_timeout")),
 			(int)cfg_int(c, K("system.trial_omci")), (int)cfg_int(c, K("ssh.port")));
 
@@ -1072,6 +1093,8 @@ rg_done:
 
 	STEP(o, "SSH");
 	fails += apply_sshkeys(c, o) != 0;
+	if (safe)
+		fails += safe_login_shell(h, o);
 	if (!exists(P_HOSTKEY)) {
 		char *argv[] = { exec_arg(ODI_DROPBEARKEY),     exec_arg("-t"),
 				 exec_arg("ed25519"),           exec_arg("-f"),

@@ -22,6 +22,7 @@ enum backend {
 	BK_DAEMON,   /* read by `odi daemon` on its next pass */
 	BK_BOOT,     /* read only at boot */
 	BK_PORT,     /* rtdrv MAC force on the host port */
+	BK_HOSTNAME, /* the kernel's host name */
 	BK_COUNT
 };
 
@@ -66,6 +67,7 @@ int chk_ssh_key(const char *s, char *m, size_t cap);
 int chk_port_name(const char *s, char *m, size_t cap);
 int chk_hostname(const char *s, char *m, size_t cap);
 int chk_hostname_or_empty(const char *s, char *m, size_t cap);
+int chk_label(const char *s, char *m, size_t cap);
 int chk_host_port(const char *s, char *m, size_t cap);
 int chk_ipv4_port(const char *s, char *m, size_t cap);
 

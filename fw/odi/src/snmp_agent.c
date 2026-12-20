@@ -198,7 +198,7 @@ static void mib(struct mib_ctx *c)
 	c->st = &ev_stat;
 	c->ticks = ticks();
 	c->descr = descr;
-	c->name = cfg_str(&ca, k_name);
+	c->name = cfg_str_or_host(&ca, k_name);
 	c->location = cfg_str(&ca, k_loc);
 	c->contact = cfg_str(&ca, k_contact);
 	c->odi_version = ODI_VERSION;

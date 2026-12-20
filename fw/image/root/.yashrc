@@ -1,0 +1,16 @@
+# root's yashrc, read by every interactive yash (docs/custom-firmware.md,
+# "Login shell"). The image is read-only: change it in fw/image/root.
+
+# The prompt: the host name (read once, without a fork), the directory,
+# and # for root.
+read -r _host < /proc/sys/kernel/hostname || _host=stick
+PS1='${_host}:${PWD}\$ '
+
+# History in RAM (/var is a ramfs): shared by the sessions, gone at a
+# reboot, never written to the config partition's flash. 500 commands at
+# most; a command typed after a space stays out of it.
+HISTFILE=/var/run/yash_history HISTSIZE=500
+set --hist-space
+
+# Line editing: emacs keys; 8-bit input taken as typed, not as Meta.
+set --emacs --le-no-conv-meta

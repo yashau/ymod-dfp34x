@@ -66,6 +66,7 @@ in `odi show` have not been proven on a stick yet.
 
 - Management address, VLAN, extra addresses, DNS
 - SSH as root, key-only, ssh-ed25519
+- yash login shell: Tab completes `odi` commands, keys and values
 - Root shell on the `ttyS0` serial console
 
 </td>
@@ -135,6 +136,11 @@ in `odi show` have not been proven on a stick yet.
 - SSH (dropbear) as root, key-only, ssh-ed25519; keys baked into the image
   plus up to 16 in config ([`[ssh]`](docs/odi-toml.md#ssh)). Root shell on
   the `ttyS0` serial console.
+- Root's SSH login shell is [yash](https://magicant.github.io/yash/): line
+  editing, history, and Tab completion of `odi`'s commands, options, config
+  keys and values with their descriptions; `/bin/sh` and the console stay
+  BusyBox ash, and safe mode logs in with ash
+  ([Login shell](docs/custom-firmware.md#login-shell)).
 
 #### Monitoring ([monitoring.md](docs/monitoring.md))
 
@@ -153,7 +159,8 @@ in `odi show` have not been proven on a stick yet.
 - `odi show`: status, PON, optics, OMCI, identity, time, DNS
   ([odi-cli.md](docs/odi-cli.md#show)).
 - Shorthand (`odi sh co`, `odi se vl.mo pv`) and Tab completion of every
-  word, key and value in ash ([odi-cli.md](docs/odi-cli.md#shorthand-and-completion)).
+  word, key and value in ash and yash
+  ([odi-cli.md](docs/odi-cli.md#shorthand-and-completion)).
 
 #### Configuration ([odi-cli.md, Config](docs/odi-cli.md#config))
 

@@ -119,6 +119,13 @@ absent "$T/run/config-unmounted"
 # auto boots in 0, what stock 2IY3's runlansds.sh writes (its
 # LAN_SDS_MODE); boa's search then takes over (odi daemon)
 has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
+# the host name (system.hostname's default) right after the config, before
+# the host SerDes and every later step (the debug image arms the watchdog
+# earlier, before the config is read)
+has '^write /proc/sys/kernel/hostname ymod$' "$T/log"
+has '^  host name ymod$' "$T/out"
+order=$(grep -n '^write /proc/sys/kernel/hostname \|^write /proc/lan_sds/lan_sds_cfg ' "$T/log" | cut -d' ' -f2 | tr '\n' ,)
+if [ "$order" = "/proc/sys/kernel/hostname,/proc/lan_sds/lan_sds_cfg," ]; then ok; else bad "host name not before the SerDes: $order"; fi
 # boa writes 0x021808 only with 1 (fiber mode)
 lacks 'reg set 0xbb021808' "$T/log"
 # stock runlansds.sh: sfp_app 1 right after the SerDes mode
@@ -1427,11 +1434,13 @@ if [ $? = 1 ]; then ok; else bad "nv setenv sw_tryactive not refused"; fi
 echo "root=31:5" >"$R/proc/cmdline"
 reboot
 rm -f "$T/cfg/odi.boots" "$T/run/safe-mode"
-printf '[identity]\ngpon_sn = "ABCD12345678"\n[management]\naddress = "10.9.9.9/24"\n[log]\ntargets = ["192.0.2.7"]\n' >"$T/cfg/odi.toml"
+printf '[identity]\ngpon_sn = "ABCD12345678"\n[management]\naddress = "10.9.9.9/24"\n[log]\ntargets = ["192.0.2.7"]\n[system]\nhostname = "edge-1"\n' >"$T/cfg/odi.toml"
 for _ in 1 2 3; do
 	reboot
+	: >"$T/log"
 	KEEP_BOOTS=1 run 0 init
 	lacks 'SAFE MODE' "$T/out"
+	has '^write /proc/sys/kernel/hostname edge-1$' "$T/log"
 done
 has '^3$' "$T/cfg/odi.boots"
 reboot
@@ -1439,6 +1448,11 @@ reboot
 KEEP_BOOTS=1 run 0 init
 has 'SAFE MODE: 3 boots in a row were not healthy' "$T/out"
 has 'SAFE MODE: omci_app not started' "$T/out"
+# SSH logins get ash: safe mode's passwd over the image's (yash)
+has '^bind /etc/odi/passwd.safe on /etc/passwd$' "$T/log"
+has 'SAFE MODE: /etc/odi/passwd.safe mounted over /etc/passwd: SSH logins get BusyBox ash' "$T/out"
+# odi.toml is not used: the default host name
+has '^write /proc/sys/kernel/hostname ymod$' "$T/log"
 # safe mode loads the stock pf_rg.ko, and mounts no patched library
 lacks '^bind /lib/odi/pf_rg.ko ' "$T/log"
 lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so ' "$T/log"
@@ -1492,6 +1506,7 @@ reboot
 : >"$T/log"
 KEEP_BOOTS=1 run 0 init
 lacks 'SAFE MODE' "$T/out"
+lacks 'passwd' "$T/log"
 has 'omci_restart' "$T/log"
 has 'address = "10.9.9.10/24"' "$T/run/applied.toml"
 # a healthy boot clears the count
@@ -1519,9 +1534,12 @@ has '^boots       5 in a row not healthy yet (safe mode off: system.safe_mode.bo
 # a file that does not parse: the default 3, not 0
 printf '[system.safe_mode]\nboots = 0\n[[[\n' >"$T/cfg/odi.toml"
 reboot
-KEEP_BOOTS=1 run 0 init
+# (and safe mode's passwd that does not mount: counted, yash stays)
+FAKE_BIND_FAIL=1 KEEP_BOOTS=1 run 1 init
 has 'arrays of tables are not supported' "$T/out"
 has 'SAFE MODE: 5 boots in a row' "$T/out"
+has "SAFE MODE: mounting /etc/odi/passwd.safe over /etc/passwd: Operation not permitted; root's shell is unchanged" "$T/out"
+has 'odi init: done, 1 failure$' "$T/out"
 run 0 show system
 has '(safe mode after 3)$' "$T/out"
 run 0 system safe-mode off

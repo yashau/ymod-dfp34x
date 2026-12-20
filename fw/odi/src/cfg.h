@@ -54,6 +54,9 @@ const char *cfg_str(const struct cfg *c, int k);
 unsigned cfg_list_n(const struct cfg *c, int k);
 const char *cfg_list_item(const struct cfg *c, int k, unsigned i);
 int cfg_is_set(const struct cfg *c, int k);
+/* String key k, or system.hostname where k is empty (log.hostname,
+ * snmp.sys_name). */
+const char *cfg_str_or_host(const struct cfg *c, int k);
 /* By path; abort()s on an unknown path (a programming error). */
 int K(const char *path);
 

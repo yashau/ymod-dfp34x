@@ -188,7 +188,7 @@ Details: [monitoring.md, SNMP](monitoring.md#snmp).
 | `snmp.listen` | string | up to 15 bytes | `""` | live | address the agent listens on; empty = all |
 | `snmp.port` | integer | 1 to 65535 | `161` | live | UDP port the agent listens on |
 | `snmp.allowed_sources` | list | 0 to 8 items of up to 18 bytes | `[]` | live | addresses or a.b.c.d/n networks allowed to query; empty = any |
-| `snmp.sys_name` | string | up to 63 bytes | `""` | live | sysName |
+| `snmp.sys_name` | string | up to 63 bytes | `""` | live | sysName; empty = system.hostname |
 | `snmp.sys_location` | string | up to 63 bytes | `""` | live | sysLocation |
 | `snmp.sys_contact` | string | up to 63 bytes | `""` | live | sysContact |
 | `snmp.trap_receivers` | list | 0 to 4 items of up to 80 bytes | `[]` | live | where SNMPv2 traps go: host[:port], port 162 if not given |
@@ -205,7 +205,7 @@ Details: [monitoring.md, Syslog](monitoring.md#syslog).
 | `log.targets` | list | 0 to 4 items of up to 80 bytes | `[]` | live | remote syslog over UDP: host[:port], port 514 if not given |
 | `log.format` | enum | `rfc5424`, `rfc3164` | `"rfc5424"` | live | remote syslog format |
 | `log.level` | enum | `emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug` | `"info"` | live | the least severe level sent to log.targets (the ring keeps all) |
-| `log.hostname` | string | up to 63 bytes | `""` | live | HOSTNAME in remote syslog; empty = "odi" |
+| `log.hostname` | string | up to 63 bytes | `""` | live | HOSTNAME in remote syslog; empty = system.hostname |
 
 ### [ntp]
 
@@ -232,6 +232,7 @@ Details: [monitoring.md, Prometheus metrics](monitoring.md#prometheus-metrics).
 
 | Key | Type | Values | Default | Applies | Description |
 |---|---|---|---|---|---|
+| `system.hostname` | string | up to 63 bytes | `"ymod"` | live | the stick's host name, one DNS label: shell prompts, syslog, SNMP sysName |
 | `system.watchdog` | bool | `true`, `false` | `true` | reboot | hardware watchdog |
 | `system.trial_timeout` | integer | 60 to 3600 | `180` | reboot | trial boot of a new bank: seconds to prove healthy, else reboot to the committed bank |
 | `system.trial_omci` | bool | `true`, `false` | `true` | reboot | trial boot: omci_app must be running to count as healthy |
