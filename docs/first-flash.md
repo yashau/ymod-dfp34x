@@ -226,32 +226,30 @@ A mismatch doesn't stop the run (the RTDRV values are only displayed by
 ```sh
 cd $REPO
 fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flash/rootfs.bin \
-  2>&1 | tee ~/first-flash/build.log | tail -11
+  2>&1 | tee ~/first-flash/build.log | tail -14
 ```
 
 The keys file must hold ssh-ed25519 keys only: dropbear is built without RSA
 and ECDSA, and the build stops at once on any other key type.
 
-Expected (for a stock `V1.1.4` dump at feat/yash `81865ef`, before
-dropbear's `scp` and `sftp-server` were added, whose sizes are shown as
-`<bytes>`; the sizes and counts move with the commit, and the MD5 is your
-own):
+Expected (for a stock `V1.1.4` dump at main `fecb3b6`; the sizes and
+counts move with the commit, and the MD5 is your own):
 
 ```
-rootfs: <bytes> bytes, partition 2572288, <bytes> free
+rootfs: 1892352 bytes, partition 2572288, 679936 free
 size of each part packed alone (LZMA, 128 KiB blocks):
   vendor keep set (lib, OMCI, etc)     962560
   busybox                              331776
-  dropbearmulti                        <bytes>
-  sftp-server                          <bytes>
-  odi                                  163840
+  dropbearmulti                        155648
+  sftp-server                           65536
+  odi                                  167936
   yash (with libtinfo)                 204800
   yash completion (/usr/share/yash)     12288
   fw/image/root + keys                   4096
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
-check-image: <n> entries, tree in /img/rootfs.bin.tree
-check-image: ok (5 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
+check-image: 351 entries, tree in /img/rootfs.bin.tree
+check-image: ok (5 audited binaries, 129 vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the
@@ -607,7 +605,7 @@ As in [stage 4](#4-build-the-image), with `ODI_DEBUG=1`:
 ```sh
 cd $REPO
 ODI_DEBUG=1 fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flash/rootfs-debug.bin \
-  2>&1 | tee ~/first-flash/build-debug.log | tail -11
+  2>&1 | tee ~/first-flash/build-debug.log | tail -14
 ```
 
 Its version is `<fw/VERSION>-debug+g<commit>` (`odi --version`, the

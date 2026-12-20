@@ -18,7 +18,7 @@ read-only output of a running stick.
 
 | | Stock | New |
 |---|---|---|
-| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,806,336 bytes, 766 KB free ([sizes](#image-size)) |
+| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,892,352 bytes, 680 KB free ([sizes](#image-size)) |
 | Resident processes | configd, omci_app, pondetect, sfpapp, systemd, spppd, boa, udhcpd, dnsmasq, inetd, login | omci_app, dropbear, `odi` daemon, init, console shell |
 | Settings | `lastgood.xml` + `lastgood_hs.xml`, read through configd | `/var/config/odi.toml` |
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |
@@ -253,7 +253,7 @@ each first touch decompresses a whole block. On a stick with about 1 MB free,
 in, and everything stalls while it's read back. A burst of `diag` calls is
 enough to delay OMCI past the OLT's timeouts.
 
-`odi` makes the same calls directly: a static MIPS-I binary of 410,332 bytes
+`odi` makes the same calls directly: a static MIPS-I binary of 431,140 bytes
 (stripped), no shared libraries, one syscall per value.
 
 ## What is kept
@@ -274,11 +274,11 @@ enough to delay OMCI past the OLT's timeouts.
 | new: `lib/odi/mib_Dot1RateLimiter.so` | 21,443 | the stock ME 298 plugin, the OLT's rate limits as max(CIR,PIR) ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](#patched-stock-binaries)) |
-| new: `bin/odi` | 420,124 | CLI, init helper, daemon, `flash` and `nv` shims |
+| new: `bin/odi` | 431,140 | CLI, init helper, daemon, `flash` and `nv` shims |
 | new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)); `scp` for legacy `scp -O` |
 | new: `usr/libexec/sftp-server` | 163,308 | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem ([SSH file transfer](#ssh-file-transfer)) |
 | new: `bin/busybox` + applet links | 826,972 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
-| new: `bin/yash`, `usr/share/yash` | 583,088 + 57,434 | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](#login-shell)) |
+| new: `bin/yash`, `usr/share/yash` | 583,088 + 57,608 | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](#login-shell)) |
 
 ## What is dropped
 
@@ -313,20 +313,20 @@ Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
 The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
-blocks, one ed25519 key) measures **1,806,336 bytes, 765,952 free** (30 %
-of the partition; feat/yash 81865ef, 2026-12-20). Before yash (main
-4e26712) it was 1,589,248 bytes, 983,040 free, and the debug image
-1,609,728 bytes. Each part packed on its own (LZMA, 128 KiB blocks; the
+blocks, one ed25519 key) measures **1,892,352 bytes, 679,936 free** (26 %
+of the partition; main fecb3b6), and the debug image 1,912,832 bytes,
+659,456 free. Each part packed on its own (LZMA, 128 KiB blocks; the
 build log prints these):
 
 | Part | Bytes |
 |---|---|
 | Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 962,560 |
 | `busybox` (826,972 uncompressed) | 331,776 |
-| `dropbearmulti` (340,124) | 139,264 |
-| `odi` (420,124) | 163,840 |
+| `dropbearmulti` (386,624) | 155,648 |
+| `sftp-server` (163,308) | 65,536 |
+| `odi` (431,140) | 167,936 |
 | `yash` with `libtinfo` (583,088; [Login shell](#login-shell)) | 204,800 |
-| yash's completion scripts, `/usr/share/yash` (9 files, 57,434) | 12,288 |
+| yash's completion scripts, `/usr/share/yash` (9 files, 57,608) | 12,288 |
 | `fw/image/root` + keys | 4,096 |
 
 The free space is smaller than the trial tree's because the static BusyBox
@@ -339,7 +339,7 @@ life of the mount, so its fixed cost is four blocks: 1 MiB at the stock
 256 KiB, 512 KiB at 128 KiB, and 4 MiB with the 1 MiB blocks that
 [tools/build-rootfs.sh](../tools/build-rootfs.sh) and the SSH firmware
 currently use. Smaller blocks also mean less to decompress per page fault. The
-128 KiB image leaves 766 KB free. Realtek's LZMA squashfs may differ
+128 KiB image leaves 680 KB free. Realtek's LZMA squashfs may differ
 from mainline here; the live SSH-image stick shows 8 MB of unreclaimable slab,
 and comparing it with the stock bank settles it
 ([Verify](#verify-on-a-stick)).
