@@ -430,7 +430,7 @@ static void test_cfg(void)
 	cfg_init(&c2);
 	CHECK(cfg_validate(&c2, err, sizeof(err)) == 0);
 	set1(&c2, "vlan.mode", "pvid", err, sizeof(err));
-	CHECK(cfg_validate(&c2, err, sizeof(err)) != 0);
+	CHECK(cfg_validate(&c2, err, sizeof(err)) == 0); /* vlan.vid 0: from the OLT (pvid.h) */
 	set1(&c2, "vlan.vid", "100", err, sizeof(err));
 	CHECK(cfg_validate(&c2, err, sizeof(err)) == 0);
 	set1(&c2, "identity.mac", "02:11:22:33:44:55", err, sizeof(err));
@@ -2746,6 +2746,7 @@ int main(void)
 	test_sntp();
 	test_clock();
 	test_safe();
+	test_pvid();
 	test_backup();
 	test_guard_state();
 	test_snmp();

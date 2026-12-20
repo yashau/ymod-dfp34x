@@ -20,6 +20,7 @@
 #include "fw.h"
 #include "log.h"
 #include "metrics.h"
+#include "pvid.h"
 #include "reg.h"
 #include "safe.h"
 #include "show.h"
@@ -413,6 +414,54 @@ static void send_trap(const struct ev *ev)
 			cold_pending |= 1u << k;
 }
 
+/* odiVlanVid (pvid.h): what the OLT's rule said, and what odi did. */
+static void vlan_report(const struct ev *ev)
+{
+	static const char *const why[] = { "", "learned", "mismatch", "unresolved", "notApplied" };
+	const struct odi_stat *s = &ev_stat;
+	char sd[LOG_SD_MAX + 1] = "", vid[12], olt[12], from[12], rule[12];
+	int a = ev->arg <= PVE_NOTAPPLIED ? ev->arg : PVE_NONE;
+
+	snprintf(vid, sizeof(vid), "%d", s->vlan_vid);
+	snprintf(olt, sizeof(olt), "%d", s->vlan_olt);
+	snprintf(from, sizeof(from), "%d", s->vlan_from);
+	snprintf(rule, sizeof(rule), "%d", s->vlan_rule);
+	log_sd(sd, sizeof(sd), "vlanVid", "reason", why[a], "vid", vid, "olt", olt, "from", from,
+	       "rule", rule, LOG_SD_END);
+	switch (a) {
+	case PVE_LEARNED:
+		if (s->vlan_from)
+			odi_log(LS_WARNING, "vlanVid", sd,
+				"the OLT's rule now gives VID %d (rule %d), not %d: vlan.vid "
+				"follows it",
+				s->vlan_olt, s->vlan_rule, s->vlan_from);
+		else
+			odi_log(LS_NOTICE, "vlanVid", sd,
+				"the OLT's rule gives VID %d (rule %d): vlan.vid follows it",
+				s->vlan_olt, s->vlan_rule);
+		break;
+	case PVE_MISMATCH:
+		odi_log(LS_ERR, "vlanVid", sd,
+			"vlan.vid %d is pinned, but the OLT's rule gives VID %d (rule %d): no "
+			"service until vlan.vid follows it",
+			s->vlan_vid, s->vlan_olt, s->vlan_rule);
+		break;
+	case PVE_UNRESOLVED:
+		odi_log(LS_ERR, "vlanVid", sd,
+			"the OLT's rules give no single usable VID for the LAN port; vlan.vid "
+			"stays %d (odi show status)",
+			s->vlan_vid);
+		break;
+	case PVE_NOTAPPLIED:
+		odi_log(LS_ERR, "vlanVid", sd,
+			"VID %d did not take effect (no manual PVID rule after the change); no "
+			"further change this boot, it is used from the next one",
+			s->vlan_vid);
+		break;
+	default: break;
+	}
+}
+
 /* Each event is one log line: the MSGID and the SD-ID are the event's
  * name (as the ODI-MIB notification), the SD-PARAMs its values. */
 static void report(const struct ev *ev, unsigned grace)
@@ -513,6 +562,7 @@ static void report(const struct ev *ev, unsigned grace)
 			(unsigned)ev->repeat, v3);
 		break;
 	}
+	case TRAP_VLAN_VID: vlan_report(ev); break;
 	default: /* TRAP_N or out of range: not a notification */ break;
 	}
 }

@@ -145,20 +145,39 @@ How the LAN (host) port's traffic maps to the OLT's service VLAN. `reboot`.
 | `mode` | Router | Use |
 |---|---|---|
 | `auto` (default) | tags the LAN-side VID the OLT's rules expect (10 on the Calix line) | any ISP, any number of VLANs; as stock |
-| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID (66 on the Calix line), never the LAN-side one. Uses the ME 171 attach patch, which turns off the OLT's VLAN translation for the port, so the stick behaves like a 2C3 |
+| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID (66 on the Calix line), never the LAN-side one; 0 (the default): the VID of the OLT's own rule. Uses the ME 171 attach patch, which turns off the OLT's VLAN translation for the port, so the stick behaves like a 2C3 |
 
-`odi show status`'s `vlan` line shows what the OLT expects and, for a single
-translation, the `pvid` values to use. `priority` is the 802.1p priority in
-`pvid` mode. That mode needs the OLT's ME 84 VLAN filter for `vid`.
-Downstream, the rule `pf_rg` builds matches `vid` with the p-bit `priority`
-(its `TagPri`) and removes the tag; frames with another p-bit miss it and
-leave untagged through the VLAN's untag set (inferred: no stick has been
-sent one). `vid` must be 0 in `auto` mode.
+In `pvid` mode `omci_app` only builds the LAN port's rule when `vid` is the
+VID of the OLT's own rule (its ME 84 VLAN filter); any other VID leaves the
+port with no rule and no service. With `vid = 0` odi follows the OLT:
+
+- at boot `omci_app` starts with the VID last seen (`odi.pvid` on the
+  config partition), or with its manual PVID off when none is known;
+- in O5 `odi daemon` reads the rules (at 15, 45 and 120 s, then every
+  600 s). If the manual rule is missing in two scans in a row, it turns
+  the manual PVID off, reads the OLT's own rule and sets that VID, live
+  and without a reboot. At most one such cycle per 600 s; none while a
+  firmware trial's guard or a MAC trial runs, and none in safe mode;
+- only a single VID counts. Several, none, or one that is
+  `management.vlan` or RG's keeps the last known VID; a VID that does not
+  take effect is not tried again until the next boot. Each is an
+  `odiVlanVid` event ([monitoring.md](monitoring.md)).
+
+A non-zero `vid` pins it: odi never changes it, and reports an OLT rule with
+another VID (`pinned; OLT now says 67`). `odi show status`'s `pvid` line
+says which VID is in use and where it came from. In `auto` mode the `vlan`
+line shows what the OLT expects, and the PON VID of a single translation is
+kept in `odi.pvid` so a switch to `pvid` starts with it.
+
+`priority` is the 802.1p priority in `pvid` mode. Downstream, the rule
+`pf_rg` builds matches `vid` with the p-bit `priority` (its `TagPri`) and
+removes the tag; frames with another p-bit miss it and leave untagged
+through the VLAN's untag set (inferred: no stick has been sent one). `vid`
+must be 0 in `auto` mode.
 
 ```toml
 [vlan]
-mode = "pvid"                     # untagged router
-vid = 66                          # PON-side VID, from `odi show status`
+mode = "pvid"                     # untagged router; vid 0: the OLT's VID
 ```
 
 ## [host]
@@ -406,7 +425,7 @@ custom = { bdp = 136, rdp = 0, mcast = 0, me = 36928 }
 
 [vlan]                            # reboot
 mode = "auto"                     # auto: router tags the LAN-side VID; pvid: untagged router
-vid = 0                           # pvid: the PON-side VID
+vid = 0                           # pvid: the PON-side VID; 0: the OLT's
 priority = 0
 
 [host]

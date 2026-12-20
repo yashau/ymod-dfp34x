@@ -35,11 +35,12 @@ void l2_kmsg(const char *line);
  * and their count, or -1 when no scan was running. */
 int l2_scan_end(struct l2rule *r);
 /* The last scan's rules from the run file (at most L2_MAX in r) and
- * their count, or -1 when there is none; *vid (may be NULL) the
- * vlan.vid the scan was made under, 0 when vlan.mode was not pvid. */
+ * their count, or -1 when there is none; *vid (may be NULL) omci_app's
+ * manual PVID the scan was made under, 0 when vlan.mode was not pvid,
+ * -1 when it was with the manual PVID off (pvid.h: the OLT's own rule). */
 int l2_load(struct l2rule *r, int *vid);
-/* Keep a scan's result and vid (vlan.vid in vlan.mode pvid, else 0) in
- * the run file; 0 or -1. */
+/* Keep a scan's result and vid (as l2_load gives it) in the run file;
+ * 0 or -1. */
 int l2_save(const struct l2rule *r, int n, int vid);
 /* The hint, one line: lead, then what the rules expect. Under vlan.mode
  * auto, when they are a single C-VID translation, the pvid setting that

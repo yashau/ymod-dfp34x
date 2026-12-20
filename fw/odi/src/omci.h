@@ -101,4 +101,19 @@ struct omci_msg {
  * but with no reply. omci_app's start does neither. */
 void omci_mib_reset_msg(struct omci_msg *m);
 
+/* `omcicli set iotvlancfg <type> <mode> <vid> <pri>`: command 20
+ * (omcicli 0x403480) with the type, mode and priority bytes at 227..229
+ * of the data and the VID (u16) at 230 (0x4034ac..0x403540); omci_app
+ * passes them to OMCI_IotVlanCfgSet_Cmd (0x40b0a8..0x40b0b8), which sets
+ * libomci_mib's PrivateVlanCfg row, and a changed row rebuilds every
+ * bridge's rules (pvid.h). vid > 0: manual PVID on (type 1, mode 1
+ * tagging) with vid and pri; 0: off (type 0; mode and priority 0xff,
+ * VID 0xffff, as omcicli sends type 0 and as vlan.mode auto starts). */
+#define OMCI_CMD_IOTVLAN 20
+#define OMCI_IOTVLAN_TYPE 227
+#define OMCI_IOTVLAN_MODE 228
+#define OMCI_IOTVLAN_PRI 229
+#define OMCI_IOTVLAN_VID 230
+void omci_iotvlan_msg(struct omci_msg *m, int vid, int pri);
+
 #endif

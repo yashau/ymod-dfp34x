@@ -522,7 +522,8 @@ const struct key reg_keys[] = {
 	  "auto: the OLT's VLAN rules as given, the router tags what they expect; pvid: "
 	  "untagged router, single-VLAN service only (2IY3: the OLT's VLAN translation off)"),
 	I("vlan.vid", AC_REBOOT, BK_OMCI, 0, 0, 4094, "0",
-	  "vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates"),
+	  "vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates; 0: "
+	  "the VID of the OLT's own rule, read in O5 and followed when it changes"),
 	I("vlan.priority", AC_REBOOT, BK_OMCI, 0, 0, 7, "0",
 	  "802.1p priority for vlan.mode = pvid; that mode needs the OLT's ME 84 VLAN filter for "
 	  "vlan.vid; downstream, pf_rg's rule removes the tag from frames with this p-bit "

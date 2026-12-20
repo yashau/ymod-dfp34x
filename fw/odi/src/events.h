@@ -55,6 +55,13 @@ struct odi_stat {
 	long long rec_next;        /* recovering: when the next action is due */
 	int safe_mode;             /* this boot runs in boot-loop safe mode (safe.h) */
 	int safe_boots;            /* the boot-loop count when it started */
+	/* vlan.mode pvid (pvid.h) */
+	int vlan_vid;              /* omci_app's manual PVID; 0 off, or another mode */
+	int vlan_olt;              /* the OLT's VID as last seen; 0 not known */
+	int vlan_rule;             /* the rule it was seen in; -1 none */
+	int vlan_from;             /* the last event: the VID before it */
+	int vlan_event;            /* the last event, PVE_* */
+	unsigned vlan_events;      /* events since the daemon started */
 };
 
 enum { CFGEV_NONE, CFGEV_APPLIED, CFGEV_CONFIRMED, CFGEV_ROLLEDBACK };
@@ -77,12 +84,14 @@ enum {
 	TRAP_LINK_RESTORED,
 	TRAP_PON_RECOVERY,
 	TRAP_SAFE_MODE,
+	TRAP_VLAN_VID,
 	TRAP_N
 };
 
 struct ev {
 	uint8_t trap;
-	uint8_t arg;      /* alarm type for the alarm traps; PR_* for recovery */
+	uint8_t arg;      /* alarm type for the alarm traps; PR_* for recovery; PVE_* for
+			   * odiVlanVid */
 	uint32_t repeat;  /* 0 first report, n the n-th repeat; recovery: attempt */
 };
 
@@ -99,7 +108,7 @@ struct ev_det {
 		long long sent;
 	} c[EC_N];
 	int omci_pid, omci_skip;
-	unsigned omci_checks, omci_planned, rollbacks, rec_actions;
+	unsigned omci_checks, omci_planned, rollbacks, rec_actions, vlan_events;
 };
 
 struct ev_cfg {

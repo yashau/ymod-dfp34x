@@ -16,6 +16,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "pvid.h"
+
 static int add(struct omci_argv *a, const char *s)
 {
 	size_t n = strlen(s) + 1;
@@ -163,10 +165,9 @@ size_t omci_render_mib(const struct cfg *c, char *buf, size_t blen, size_t cap)
 int omci_build_argv(const struct cfg *c, struct omci_argv *a, char *err, size_t cap)
 {
 	const char *sn = cfg_str(c, K("identity.gpon_sn"));
-	const char *vmode = cfg_str(c, K("vlan.mode"));
 	const char *s;
 	char hex[OMCI_PLOAM_HEX + 1];
-	int r = 0;
+	int r = 0, pvid;
 
 	a->argc = 0;
 	a->used = 0;
@@ -211,18 +212,20 @@ int omci_build_argv(const struct cfg *c, struct omci_argv *a, char *err, size_t 
 	/* runomci.sh: VLAN_CFG_TYPE 0 -> -iot_vt 0 -iot_vm 255 (mode
 	 * unset) -iot_vid 65535 -iot_pri 255; type 1 mode 1 (PVID) ->
 	 * the VID and priority. Manual transparent (-iot_vm 0) is not
-	 * offered: asymmetric on the 2IY3. */
+	 * offered: asymmetric on the 2IY3. vlan.mode pvid with no VID yet
+	 * (vlan.vid 0 and none learned: pvid.h) starts as auto does. */
+	pvid = pv_boot_vid(c);
 	r |= add(a, "-iot_vt");
-	r |= add(a, strcmp(vmode, "auto") ? "1" : "0");
+	r |= add(a, pvid ? "1" : "0");
 	r |= add(a, "-iot_vm");
-	r |= add(a, !strcmp(vmode, "pvid") ? "1" : "255");
+	r |= add(a, pvid ? "1" : "255");
 	r |= add(a, "-iot_vid");
-	if (!strcmp(vmode, "pvid"))
-		r |= addn(a, cfg_int(c, K("vlan.vid")));
+	if (pvid)
+		r |= addn(a, pvid);
 	else
 		r |= add(a, "65535");
 	r |= add(a, "-iot_pri");
-	if (!strcmp(vmode, "pvid"))
+	if (pvid)
 		r |= addn(a, cfg_int(c, K("vlan.priority")));
 	else
 		r |= add(a, "255");
@@ -239,6 +242,22 @@ int omci_build_argv(const struct cfg *c, struct omci_argv *a, char *err, size_t 
 		return -1;
 	}
 	return 0;
+}
+
+void omci_iotvlan_msg(struct omci_msg *m, int vid, int pri)
+{
+	unsigned char *b = (unsigned char *)m->data;
+	uint16_t v = vid > 0 ? (uint16_t)vid : 0xffff;
+
+	memset(m, 0, sizeof(*m));
+	m->mtype = 2;
+	m->type = 4;
+	m->len = 20 + sizeof(m->data);
+	m->data[0] = OMCI_CMD_IOTVLAN;
+	b[OMCI_IOTVLAN_TYPE] = vid > 0 ? 1 : 0;
+	b[OMCI_IOTVLAN_MODE] = vid > 0 ? 1 : 0xff;
+	b[OMCI_IOTVLAN_PRI] = vid > 0 ? (unsigned char)pri : 0xff;
+	memcpy(b + OMCI_IOTVLAN_VID, &v, sizeof(v)); /* omci_app's byte order: the CPU's */
 }
 
 void omci_mib_reset_msg(struct omci_msg *m)

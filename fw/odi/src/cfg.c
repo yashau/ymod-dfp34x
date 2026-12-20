@@ -565,8 +565,6 @@ int cfg_validate(const struct cfg *c, char *err, size_t cap)
 	unsigned long a;
 	int p;
 
-	if (!strcmp(mode, "pvid") && cfg_int(c, K("vlan.vid")) == 0)
-		return ferr(err, cap, "vlan.mode = \"pvid\" needs vlan.vid (1..4094)");
 	if (strcmp(mode, "pvid") && cfg_int(c, K("vlan.vid")) != 0)
 		return ferr(err, cap, "vlan.vid is only used with vlan.mode = \"pvid\"");
 	if (!strcmp(cfg_str(c, K("identity.mac")), "auto") !=
