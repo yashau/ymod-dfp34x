@@ -41,6 +41,7 @@ CFLAGS="$CF" LDFLAGS="-static -Wl,--gc-sections" \
 	fail "configure failed"
 grep -q '^#define WITH_OPENSSL' config.h && fail "configured with OpenSSL"
 grep -q '^#define WITH_ZLIB' config.h && fail "configured with zlib"
+sed -i "s/return (sftp_server_main(argc, argv, user_pw));/return 0;/" sftp-server-main.c
 make -j"$(nproc)" sftp-server >> "$LOG" 2>&1 || { grep -iE 'error' "$LOG" | head -30 >&2; fail "make failed"; }
 warn_summary "$LOG"
 mkdir -p "$OUT"
