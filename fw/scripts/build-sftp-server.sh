@@ -42,6 +42,11 @@ CFLAGS="$CF" LDFLAGS="-static -Wl,--gc-sections" \
 grep -q '^#define WITH_OPENSSL' config.h && fail "configured with OpenSSL"
 grep -q '^#define WITH_ZLIB' config.h && fail "configured with zlib"
 make -j"$(nproc)" sftp-server >> "$LOG" 2>&1 || { grep -iE 'error' "$LOG" | head -30 >&2; fail "make failed"; }
+# Expected warnings, all upstream's and harmless: GCC's -Wformat-truncation
+# on bounded snprintf calls that truncate on purpose (log.c's message
+# buffers; misc.c's fmt_timeframe, whose 9-byte buffer overflows only past
+# 99 weeks), and GNU make on OpenSSH's ".c.lo: Makefile.in config.h" suffix
+# rule (libtool objects, not built here).
 warn_summary "$LOG"
 mkdir -p "$OUT"
 "$T-strip" -o "$OUT/sftp-server" sftp-server
@@ -49,7 +54,7 @@ SIZE=$(wc -c < "$OUT/sftp-server")
 echo "sftp-server (OpenSSH $V): $SIZE bytes"
 
 # Guard the size, as for dropbear and yash: raise the ceiling on purpose,
-# with the reason, when it must grow. Provisional until CI measures the
-# first build: then the measured size plus 5%.
-MAX=220000
+# with the reason, when it must grow.
+# 171000: 163308 bytes (CI run 50625338285, PR #93 at bc42b88) plus 5%.
+MAX=171000
 [ "$SIZE" -le "$MAX" ] || { echo "sftp-server: $SIZE bytes, over its $MAX-byte ceiling" >&2; exit 1; }
