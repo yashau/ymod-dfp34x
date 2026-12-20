@@ -8,6 +8,11 @@ OUT=${OUT:-/out}              # results
 DL=${DL:-/dl}                 # download cache
 WORK=${WORK:-/var/tmp/fw-work} # scratch inside the container
 
+# Where the image installs OpenSSH's sftp-server, and dropbear runs it from
+# (SFTPSERVER_PATH in fw/dropbear/localoptions.h; build-dropbear.sh checks
+# the two agree).
+SFTP_SERVER=/usr/libexec/sftp-server
+
 # Realtek RLX core: MIPS-I, soft-float. The toolchain already never emits
 # lwl/lwr/swl/swr; -fno-expensive-optimizations is kept as well, as the
 # setting dropbear was first proven with on the stick.
@@ -30,9 +35,10 @@ version_format_ok() { # <version>
 	printf '%s\n' "$1" | grep -qxE "$_vf_re"
 }
 
-# Version of a package from fw/sources: src_version busybox -> 1.38.0
+# Version of a package from fw/sources: src_version busybox -> 1.38.0,
+# src_version openssh -> 10.6p2 (OpenSSH portable's pN suffix)
 src_version() {
-	sed -n "s/^$1-\\([0-9][0-9.]*\\)\\.tar\\.[a-z0-9]* .*/\\1/p" "$FW/sources"
+	sed -n "s/^$1-\\([0-9][0-9.]*\\(p[0-9]*\\)\\{0,1\\}\\)\\.tar\\.[a-z0-9]* .*/\\1/p" "$FW/sources"
 }
 
 # Fetch, check and unpack a package into $WORK; prints the source directory.
