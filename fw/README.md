@@ -110,6 +110,11 @@ kernel can): `put`, `ls`, `rename`, `get`, `rm`, `mkdir`, `rmdir`; a text
 file, a file with every byte value and runs of NULs, and 4 MiB of random
 data, each compared by sha256 after the round trip and with the stick's own
 `sha256sum`; under each login shell (ash, and yash when the build has it).
+dropbear runs there with `execveat` answering `ENOSYS` (seccomp), as on the
+stick's 2.6.30 kernel, so its per-connection re-exec takes the stick's path:
+musl's `fexecve` falls back to `/proc/self/fd/<fd>`. A modern kernel
+refuses `execveat` on dropbear's close-on-exec descriptor of a binary run
+through binfmt_misc; the test prints a probe of both paths.
 
 ### Versioning
 

@@ -6,7 +6,8 @@
 #
 # Runs on the CI runner (.github/workflows/ci.yml, firmware job), not in the
 # builder container: it needs root (chroot, device nodes), the MIPS binaries
-# run through binfmt_misc (qemu-user-static), and the OpenSSH client.
+# run through binfmt_misc (qemu-user-static), the OpenSSH client and
+# python3-seccomp.
 #
 # Why a chroot under binfmt_misc and not qemu-mips on each program: dropbear
 # starts every command, the sftp subsystem included, as "<login shell> -c
@@ -74,33 +75,58 @@ mknod -m 666 "$R/dev/zero" c 1 5
 mknod -m 666 "$R/dev/random" c 1 8
 mknod -m 666 "$R/dev/urandom" c 1 9
 # dropbear re-execs itself for every connection (DROPBEAR_REEXEC):
-# fexecve() on an O_CLOEXEC descriptor of its own binary. musl's fexecve is
-# execveat(fd, "", AT_EMPTY_PATH), and only on ENOSYS execve of
-# /proc/self/fd/<fd>. The stick's kernel (2.6.30) has no execveat, so there
-# it takes the /proc path (rcS mounts /proc); this kernel has execveat, and
-# for a close-on-exec descriptor binfmt_misc refuses it with ENOENT unless
-# the handler opens the binary itself (flag O, implied by C): the
-# interpreter could not reach /dev/fd/<fd> once it is closed (dropbear
-# then logs "fexecve failed, disabling re-exec: No such file or
-# directory" and serves the connection in the forked child). A handler
-# without it is registered again with O added. /proc is mounted in the
-# chroot as on the stick.
-echo "test-sftp: binfmt qemu-mips: $(sed -n 's/^flags: //p' "$BF") ($(sed -n 's/^interpreter //p' "$BF"))"
-case $(sed -n 's/^flags: //p' "$BF") in
-*O* | *C*) ;;
-*)
-	bf_flags=$(sed -n 's/^flags: //p' "$BF")
-	bf_interp=$(sed -n 's/^interpreter //p' "$BF")
-	bf_off=$(sed -n 's/^offset //p' "$BF")
-	bf_magic=$(sed -n 's/^magic //p' "$BF" | sed 's/../\\x&/g')
-	bf_mask=$(sed -n 's/^mask //p' "$BF" | sed 's/../\\x&/g')
-	echo -1 > "$BF"
-	printf ':qemu-mips:M:%s:%s:%s:%s:%sO\n' "$bf_off" "$bf_magic" "$bf_mask" "$bf_interp" "$bf_flags" \
-		> /proc/sys/fs/binfmt_misc/register
-	grep -q '^flags:.*O' "$BF" || die "could not register qemu-mips with the O flag"
-	echo "test-sftp: binfmt qemu-mips registered again: $(sed -n 's/^flags: //p' "$BF")"
-	;;
-esac
+# fexecve() on an O_CLOEXEC descriptor of its own binary (svr-main.c).
+# musl's fexecve is execveat(fd, "", AT_EMPTY_PATH), and only when that
+# fails with ENOSYS execve("/proc/self/fd/<fd>") (src/process/fexecve.c).
+# The stick's kernel (2.6.30) predates execveat (3.19): ENOSYS there, so it
+# takes the /proc path (rcS mounts /proc). This kernel has execveat, and
+# refuses it for a close-on-exec descriptor of anything that needs an
+# interpreter, binfmt_misc included, whatever the handler's flags: the
+# binary's path (/dev/fd/<fd>) is gone after the exec
+# (BINPRM_FLAGS_PATH_INACCESSIBLE, -ENOENT). The probe below shows which
+# of the two ways works here, with the real handler, on our busybox; then
+# dropbear runs with execveat answering ENOSYS (a seccomp filter), as on
+# the stick's kernel, so it re-execs the stick's way.
+echo "test-sftp: kernel $(uname -r)"
+# every handler for 32-bit big-endian ELF, MIPS or not: which one matches
+for e in /proc/sys/fs/binfmt_misc/*; do
+	case ${e##*/} in register | status) continue ;; esac
+	grep -q '^magic 7f454c460102' "$e" || continue
+	echo "test-sftp: binfmt ${e##*/}: $(head -n 1 "$e"), flags $(sed -n 's/^flags: //p' "$e"), $(sed -n 's/^interpreter //p' "$e"), magic $(sed -n 's/^magic //p' "$e")"
+done
+probe=$(python3 -I - "$OUT/busybox" <<'PY'
+import os, sys
+b = sys.argv[1]
+def run(name, how):
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        try:
+            fd = os.open(b, os.O_RDONLY)          # Python opens with O_CLOEXEC
+            if how == "inheritable":
+                os.set_inheritable(fd, True)
+            if how == "proc":
+                os.execv("/proc/self/fd/%d" % fd, ["busybox", "true"])
+            os.execve(fd, ["busybox", "true"], {})  # glibc: execveat(AT_EMPTY_PATH)
+        except OSError as e:
+            os.write(w, os.strerror(e.errno).encode())
+            os._exit(127)
+    os.close(w)
+    err = os.read(r, 200).decode()
+    st = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    print("%s: %s" % (name, err or "ran, exit %d" % st))
+run("execveat, O_CLOEXEC fd (dropbear here)", "cloexec")
+run("execveat, inheritable fd", "inheritable")
+run("execve /proc/self/fd, O_CLOEXEC fd (dropbear on the stick)", "proc")
+PY
+) || die "the exec probe failed"
+echo "$probe" | sed 's/^/test-sftp: exec probe: /'
+if echo "$probe" | grep -qx 'execve /proc/self/fd, O_CLOEXEC fd (dropbear on the stick): ran, exit 0'; then
+	pass "the stick's re-exec path (execve of /proc/self/fd/<fd>) runs a MIPS binary"
+else
+	fail "the stick's re-exec path (execve of /proc/self/fd/<fd>) runs a MIPS binary"
+fi
 mkdir -p "$R/proc"
 mount -t proc proc "$R/proc"
 trap 'umount "$R/proc" 2> /dev/null || true' EXIT
@@ -116,7 +142,13 @@ cp "$D/id.pub" "$R/.ssh/authorized_keys"
 chmod 700 "$R/.ssh"
 chmod 600 "$R/.ssh/authorized_keys"
 
-chroot "$R" /bin/dropbear -F -E -s -p "127.0.0.1:$PORT" -r /etc/dropbear/key > "$D/dropbear.log" 2>&1 &
+# execveat answers ENOSYS, as on the stick's kernel (above)
+python3 -I -c 'import errno, os, sys, seccomp
+f = seccomp.SyscallFilter(seccomp.ALLOW)
+f.add_rule(seccomp.ERRNO(errno.ENOSYS), "execveat")
+f.load()
+os.execvp(sys.argv[1], sys.argv[1:])' \
+	chroot "$R" /bin/dropbear -F -E -s -p "127.0.0.1:$PORT" -r /etc/dropbear/key > "$D/dropbear.log" 2>&1 &
 SPID=$!
 stop() {
 	kill "$SPID" 2> /dev/null || true
@@ -224,12 +256,12 @@ for sh in $shells; do
 	ssh_ 'rm -rf /srv/t' || fail "$t: clean up"
 done
 
-# Every connection went through dropbear's re-exec, as on the stick.
+# Every connection went through dropbear's re-exec, the stick's way.
 if grep -q 'fexecve failed' "$D/dropbear.log"; then
 	grep 'fexecve' "$D/dropbear.log" | head -3 >&2
-	fail "dropbear re-execs itself for each connection"
+	fail "dropbear re-execs itself for each connection (execveat ENOSYS, /proc/self/fd)"
 else
-	pass "dropbear re-execs itself for each connection"
+	pass "dropbear re-execs itself for each connection (execveat ENOSYS, /proc/self/fd)"
 fi
 
 [ $fails -eq 0 ] || { echo "test-sftp: $fails failure(s)" >&2; exit 1; }
