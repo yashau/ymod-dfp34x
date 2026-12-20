@@ -32,6 +32,34 @@ t_sha() { printf 'abc' | bb sha256sum | bb cut -d' ' -f1; }
 t_key() { db dropbearkey -t ed25519 -f "$TMP/k" > /dev/null 2>&1 && db dropbearkey -y -f "$TMP/k" | bb cut -d' ' -f1 | bb grep ssh-; }
 t_dbver() { db dropbear -V 2>&1 | bb head -n 1; }
 t_norsa() { db dropbearkey -t rsa -f "$TMP/r" 2>&1 | bb grep -c "Unknown key type 'rsa'"; }
+t_scp() { db scp 2>&1 | bb head -n 1; }
+# sftp-server speaks SFTP on stdin/stdout: SSH_FXP_INIT (version 3) gets one
+# SSH_FXP_VERSION packet back, version 3. It exits on EOF on stdin before
+# it writes what it has queued (ssh keeps the channel open until the reply
+# is in), so stdin stays open, on a FIFO, until the whole reply has been
+# read. It looks up the caller's uid in /etc/passwd, which qemu reads from
+# the -L prefix. Prints the packet's type and version (hex) and the exit
+# status, and says so if the length field doesn't match what follows.
+mkdir -p "$TMP/root/etc"
+echo "u:x:$(id -u):$(id -g)::/:/bin/sh" > "$TMP/root/etc/passwd"
+t_sftp() {
+	mkfifo "$TMP/sftp.in" "$TMP/sftp.out"
+	qemu-mips -L "$TMP/root" "$OUT/sftp-server" < "$TMP/sftp.in" > "$TMP/sftp.out" &
+	ts_pid=$!
+	exec 3> "$TMP/sftp.in" 4< "$TMP/sftp.out"
+	printf '\000\000\000\005\001\000\000\000\003' >&3
+	ts_len=$(timeout 30 dd bs=1 count=4 <&4 2> /dev/null | od -An -tu4 --endian=big | tr -d ' ')
+	ts_pkt=$(timeout 30 dd bs=1 count="${ts_len:-0}" <&4 2> /dev/null | od -An -tx1 -v | tr -d ' \n')
+	exec 3>&-
+	ts_rest=$(timeout 30 od -An -tx1 <&4 | tr -d ' \n')
+	exec 4<&-
+	ts_rc=0
+	wait "$ts_pid" || ts_rc=$?
+	rm -f "$TMP/sftp.in" "$TMP/sftp.out"
+	[ "${#ts_pkt}" -eq $((${ts_len:-0} * 2)) ] || echo "short packet: length $ts_len, got ${#ts_pkt} hex digits"
+	[ -z "$ts_rest" ] || echo "more after the packet: $ts_rest"
+	echo "$(echo "$ts_pkt" | cut -c1-10) exit $ts_rc"
+}
 
 check "busybox echo" ok bb echo ok
 # shellcheck disable=SC2016 # expanded by the busybox shell, not this one
@@ -45,6 +73,8 @@ check "sha256sum" ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015
 check "dropbearkey ed25519" ssh-ed25519 t_key
 check "dropbearkey: no RSA" 1 t_norsa
 check "dropbear -V" "Dropbear v$(src_version dropbear)" t_dbver
+check "dropbearmulti scp" "usage: scp [-1246BCpqrv] [-c cipher] [-F ssh_config] [-i identity_file]" t_scp
+check "sftp-server: INIT -> VERSION 3, exit 0 on EOF" "0200000003 exit 0" t_sftp
 
 # yash (fw/scripts/test-yash.sh drives it on a terminal)
 ys() { qemu-mips "$OUT/yash" "$@"; }

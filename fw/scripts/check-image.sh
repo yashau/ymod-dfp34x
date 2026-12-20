@@ -13,6 +13,9 @@
 #  - a vendor ELF's interpreter or NEEDED library is missing;
 #  - dropbearmulti would allocate UNIX98 PTYs, which the kernel lacks
 #    (dropbear_pty_check in env.sh);
+#  - SFTP or scp would not work: dropbearmulti's sftp subsystem path
+#    (SFTPSERVER_PATH) must be $SFTP_SERVER, which must be our audited,
+#    executable sftp-server; /bin/scp must be dropbearmulti, with scp in it;
 #  - a way in would be locked: root's login shell in /etc/passwd (SSH)
 #    and in /etc/odi/passwd.safe (SSH in safe mode) must be in the image,
 #    executable, listed in /etc/shells (dropbear refuses a login whose
@@ -31,7 +34,7 @@ IMG=$1
 KEEP=${KEEP:-$FW/image/keep}
 PATCHES=${PATCHES:-$FW/image/patches}
 X=$WORK/check
-OURS="bin/busybox bin/dropbearmulti bin/odi bin/yash"
+OURS="bin/busybox bin/dropbearmulti ${SFTP_SERVER#/} bin/odi bin/yash"
 bad=0
 problem() { echo "check-image: $*" >&2; bad=1; }
 
@@ -163,8 +166,21 @@ if [ -z "$c" ]; then
 else
 	shell_ok "ttyS0 console" "$c" 0
 fi
+# SFTP and scp. dropbear runs the sftp subsystem as "<login shell> -c
+# <SFTPSERVER_PATH>", and legacy "scp -O" as "<login shell> -c 'scp -t
+# ...'", which finds /bin/scp on dropbear's PATH.
+sp=$(grep -aoE '/[A-Za-z0-9/._-]*/sftp-server' "$X/bin/dropbearmulti" | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$sp" = "$SFTP_SERVER " ] || problem "dropbearmulti's sftp subsystem runs '${sp% }', want $SFTP_SERVER"
+if [ -L "$X$SFTP_SERVER" ] || [ ! -f "$X$SFTP_SERVER" ]; then
+	problem "$SFTP_SERVER: not in the image (as a file)"
+elif [ ! -x "$X$SFTP_SERVER" ]; then
+	problem "$SFTP_SERVER: not executable"
+fi
+[ "$(readlink "$X/bin/scp" 2>/dev/null)" = dropbearmulti ] || problem "/bin/scp: not a link to dropbearmulti"
+qemu-mips -0 scp "$X/bin/dropbearmulti" 2>&1 | head -n 1 | grep -q '^usage: scp ' ||
+	problem "dropbearmulti: no scp in it"
 rm -rf "$X"
 
-[ $ours -eq 4 ] || problem "expected our 4 binaries, found $ours"
+[ $ours -eq 5 ] || problem "expected our 5 binaries, found $ours"
 [ $bad -eq 0 ] || { echo "check-image: FAIL" >&2; exit 1; }
-echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells$logins and the console's $c run)"
+echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells$logins and the console's $c run, sftp-server at $SFTP_SERVER, scp)"

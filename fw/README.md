@@ -19,9 +19,10 @@ This:
    `fw/build/` changes;
 2. builds static BusyBox (`fw/busybox/config`, with the patches in
    `fw/busybox/*.patch`: ash's Tab completion of odi's words), dropbear
-   (`fw/dropbear/localoptions.h`) and yash (below) into `fw/out/`; runs
-   odi's host tests (`make -C fw/odi test`, under ASan and UBSan) and
-   builds `fw/out/odi`;
+   (`fw/dropbear/localoptions.h`; server, `dropbearkey` and `scp`),
+   OpenSSH's `sftp-server` ([SFTP and scp](#sftp-and-scp)) and yash (below)
+   into `fw/out/`; runs odi's host tests (`make -C fw/odi test`, under ASan
+   and UBSan) and builds `fw/out/odi`;
 3. audits every binary in `fw/out/` (`fw/build/audit.sh`);
 4. checks the toolchain and audit themselves (`fw/scripts/test-audit.sh`);
 5. runs the binaries under qemu-user (`fw/scripts/smoke.sh`);
@@ -74,7 +75,46 @@ host build, in either flavour.
 `fw/build.sh image` only makes sure the builder image exists; `fw/build.sh tag` prints its tag;
 `fw/build.sh vars` prints the version, commit and timestamp a build embeds.
 Downloads are cached in `fw/dl/`. CI (`.github/workflows/ci.yml`) runs the same
-script, with the image cached between runs.
+script, with the image cached between runs, and then `fw/scripts/test-sftp.sh`
+([SFTP and scp](#sftp-and-scp)).
+
+### SFTP and scp
+
+dropbear serves the `sftp` subsystem with OpenSSH portable's `sftp-server`
+(`fw/scripts/build-sftp-server.sh`), installed at `/usr/libexec/sftp-server`,
+the `SFTPSERVER_PATH` in `fw/dropbear/localoptions.h` (`SFTP_SERVER` in
+`fw/scripts/env.sh`; `build-dropbear.sh` checks the two agree). That covers
+`sftp`, OpenSSH's `scp` (over SFTP since OpenSSH 9.0), WinSCP, FileZilla
+and Termius. Legacy `scp -O` runs `scp -t` or `scp -f` on the stick: that is
+dropbear's `scp`, built into `dropbearmulti` and linked as `/bin/scp`.
+
+`sftp-server` is built alone (`make sftp-server`), static, with yash's
+size flags (`-Os`, a section per function and object, `--gc-sections`, no
+unwind tables) and without OpenSSL, zlib, PAM, PKCS#11, FIDO, hardening
+flags or a sandbox: the cryptography is dropbear's. It is audited like the
+other binaries and has a size ceiling in its build script.
+
+dropbear starts the subsystem as `<login shell> -c /usr/libexec/sftp-server`,
+as it starts any command (`run_shell_command` in its `dbutil.c`), and `scp
+-t` the same way, through `PATH`. Any POSIX shell does: ash (root's shell and
+the safe-mode one) and yash. Nothing the shell prints at login reaches the
+SFTP stream: `-c` reads no profile.
+
+`fw/scripts/smoke.sh` checks that `dropbearmulti scp` runs and that
+`sftp-server` answers an SFTP `INIT` with version 3 under qemu-user.
+`fw/scripts/test-sftp.sh` (CI, as root on the runner) runs the host's
+OpenSSH `sftp`, `scp` and `scp -O` against the built dropbear and
+`sftp-server` in a chroot laid out like the image, through binfmt_misc
+(qemu-user can't follow dropbear's shell into another MIPS program, the
+kernel can): `put`, `ls`, `rename`, `get`, `rm`, `mkdir`, `rmdir`; a text
+file, a file with every byte value and runs of NULs, and 4 MiB of random
+data, each compared by sha256 after the round trip and with the stick's own
+`sha256sum`; under each login shell (ash, and yash when the build has it).
+dropbear runs there with `execveat` answering `ENOSYS` (seccomp), as on the
+stick's 2.6.30 kernel, so its per-connection re-exec takes the stick's path:
+musl's `fexecve` falls back to `/proc/self/fd/<fd>`. A modern kernel
+refuses `execveat` on dropbear's close-on-exec descriptor of a binary run
+through binfmt_misc; the test prints a probe of both paths.
 
 ### Versioning
 
@@ -164,10 +204,11 @@ fw/build-image.sh <stock-rootfs-dump.bin> <authorized_keys> <rootfs.bin>
 builds `fw/out/` and then the rootfs (docs/custom-firmware.md): it takes
 exactly the files listed in `fw/image/keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
-partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear, odi (also
-installed as the `nv` and `flash` shims; the stock `nv` becomes `nv.real`),
-yash with `/usr/share/yash`, and `fw/image/root/` (inittab, `rcS`, `/etc`
-files, root's yash profile and rc), writes the byte-patched
+partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear (with
+`scp`), `sftp-server`, odi (also installed as the `nv` and `flash` shims;
+the stock `nv` becomes `nv.real`), yash with `/usr/share/yash`, and
+`fw/image/root/` (inittab, `rcS`, `/etc` files, root's yash profile and
+rc), writes the byte-patched
 copies of kept vendor files (`fw/image/patches`, applied by
 `fw/scripts/patch-bin.py`, which fails the build if the stock file or the
 patched bytes are not the ones a patch is for), bakes `<authorized_keys>` in
@@ -185,12 +226,15 @@ and `fw/build-image.sh` set to the last commit's time unless it is set already;
 odi's version is `fw/VERSION` plus the commit ([Versioning](#versioning)).
 
 `fw/scripts/check-image.sh` then checks the image: no web UI, telnetd, diag,
-configd, mib tools and the like; our four binaries pass the audit; every
-other ELF is from the keep list and finds its interpreter and NEEDED
-libraries; the manifest; and no lockout: root's login shell, in
-`/etc/passwd` and in safe mode's `/etc/odi/passwd.safe`, is in the image,
-executable, in `/etc/shells` and runs `-c 'echo ok'` under qemu, and so
-does the `ttyS0` console's shell. The tree is written to `<rootfs.bin>.tree`.
+configd, mib tools and the like; our five binaries (BusyBox, dropbear,
+`sftp-server`, yash, odi) pass the audit; every other ELF is from the keep
+list and finds its interpreter and NEEDED libraries; the manifest; no
+lockout: root's login shell, in `/etc/passwd` and in safe mode's
+`/etc/odi/passwd.safe`, is in the image, executable, in `/etc/shells` and
+runs `-c 'echo ok'` under qemu, and so does the `ttyS0` console's shell;
+and SFTP and scp: dropbear's sftp subsystem path is the executable
+`sftp-server`, and `/bin/scp` is dropbear's. The tree is written to
+`<rootfs.bin>.tree`.
 
 Every image carries `/etc/odi/manifest` (device `dfp-34x-2iy3`, version,
 commit, build time, and the sha256 of everything else in it,
@@ -242,14 +286,15 @@ every name in `fw/yash/completion.list` is still in its `share/completion/`
 The repo is MIT ([LICENSE](../LICENSE)). The programs the image is built
 from keep their own licences; the sources are the pinned upstream releases
 in `fw/sources` and `fw/build/toolchain.sources`, unmodified but for the
-patches in `fw/build/`:
+patches in `fw/build/` and `fw/busybox/`:
 
 | Program | Licence |
 | --- | --- |
 | BusyBox | GPL-2.0 |
 | yash | GPL-2.0-or-later |
 | ncurses (`libtinfo`, linked into yash) | MIT (X11 style) |
-| dropbear | MIT, with parts under other permissive licences (its `LICENSE`) |
+| dropbear (with its `scp`, from OpenSSH) | MIT, with parts under other permissive licences (its `LICENSE`) |
+| OpenSSH portable's `sftp-server` | BSD-style (its `LICENCE`: ISC and BSD terms per file) |
 | musl (linked into every program) | MIT |
 | GCC's `libgcc` (linked statically) | GPL-3.0 with the GCC Runtime Library Exception |
 

@@ -66,6 +66,7 @@ in `odi show` have not been proven on a stick yet.
 
 - Management address, VLAN, extra addresses, DNS
 - SSH as root, key-only, ssh-ed25519
+- SFTP and scp (WinSCP, FileZilla, Termius)
 - yash login shell: Tab completes `odi` commands, keys and values
 - Root shell on the `ttyS0` serial console
 

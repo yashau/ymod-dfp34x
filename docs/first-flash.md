@@ -232,23 +232,26 @@ fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flas
 The keys file must hold ssh-ed25519 keys only: dropbear is built without RSA
 and ECDSA, and the build stops at once on any other key type.
 
-Expected (for a stock `V1.1.4` dump at feat/yash `81865ef`; the sizes and counts
-move with the commit, and the MD5 is your own):
+Expected (for a stock `V1.1.4` dump at feat/yash `81865ef`, before
+dropbear's `scp` and `sftp-server` were added, whose sizes are shown as
+`<bytes>`; the sizes and counts move with the commit, and the MD5 is your
+own):
 
 ```
-rootfs: 1806336 bytes, partition 2572288, 765952 free
+rootfs: <bytes> bytes, partition 2572288, <bytes> free
 size of each part packed alone (LZMA, 128 KiB blocks):
   vendor keep set (lib, OMCI, etc)     962560
   busybox                              331776
-  dropbearmulti                        139264
+  dropbearmulti                        <bytes>
+  sftp-server                          <bytes>
   odi                                  163840
   yash (with libtinfo)                 204800
   yash completion (/usr/share/yash)     12288
   fw/image/root + keys                   4096
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
-check-image: 348 entries, tree in /img/rootfs.bin.tree
-check-image: ok (4 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run)
+check-image: <n> entries, tree in /img/rootfs.bin.tree
+check-image: ok (5 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the
@@ -372,8 +375,10 @@ new() { timeout "${T:-30}" ssh -o ConnectTimeout=8 -o BatchMode=yes -o StrictHos
 Root's login shell is yash, so the commands below run in `yash -c`; an
 interactive `ssh root@$STICK` gets yash with Tab completion, and the serial
 console (and SSH in safe mode) BusyBox ash
-([Login shell](custom-firmware.md#login-shell)). Copy files with
-`ssh root@$STICK 'cat > /tmp/f' < f`: the stick has no `scp` or SFTP.
+([Login shell](custom-firmware.md#login-shell)). Files go both ways with
+`scp` and `sftp` (and SFTP clients such as WinSCP, FileZilla, Termius), for
+example `scp probe.txt root@$STICK:/var/tmp/`. The old firmware has
+neither: there, files go through `cat` and stdin, as below.
 
 Start polling about 40 s after the reboot (`ping $STICK` shows when it's
 back), then:

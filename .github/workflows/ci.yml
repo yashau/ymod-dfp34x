@@ -233,6 +233,17 @@ jobs:
 
       - name: Build, audit, smoke test
         run: sh fw/build.sh
+      # SFTP and scp end to end: the runner's OpenSSH client against the
+      # built dropbear and sftp-server, in a chroot run through binfmt_misc
+      # (fw/scripts/test-sftp.sh says why). Also after a failed build step,
+      # when the binaries were built: it shows what works.
+      - name: SFTP and scp (OpenSSH client, dropbear and sftp-server under qemu)
+        if: ${{ !cancelled() && hashFiles('fw/out/sftp-server') != '' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-user-static python3-seccomp > /dev/null
+          ssh -V
+          sudo sh fw/scripts/test-sftp.sh fw/out "$RUNNER_TEMP/sftp"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fw-out
