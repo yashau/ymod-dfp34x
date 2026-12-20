@@ -1,5 +1,5 @@
 #!/bin/sh
-# Assemble the custom firmware's rootfs (docs/custom-firmware.md): the keep
+# Assemble the custom firmware's rootfs (docs/ymod-image.md): the keep
 # set from the owner's stock rootfs dump, our BusyBox, dropbear (with scp),
 # sftp-server, odi and yash (with its completion scripts) from $OUT, and
 # fw/image/root. Runs in the builder container (fw/build-image.sh).
@@ -114,7 +114,7 @@ ln -s odi "$R/bin/nv"               # nv shim; the vendor nv is /bin/nv.real
 ln -s odi "$R/bin/flash"            # flash shim (omci_app runs "flash get ...")
 
 # 3. fw/image/root: inittab, rcS, /etc files, the fwu_starter refusal
-# (docs/custom-firmware.md, "odi init and odi daemon": the paths it needs).
+# (docs/ymod-boot.md, "odi init and odi daemon": the paths it needs).
 cp -R "$FW/image/root/." "$R/"
 (cd "$FW/image/root" && find . -type f) | while read -r f; do chmod 644 "$R/$f"; done
 chmod 755 "$R/etc/init.d/rcS" "$R/etc/scripts/fwu_starter.sh"

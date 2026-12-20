@@ -1,5 +1,5 @@
 # VLAN untag sets as the OLT's rules ask, in every vlan.mode
-# (docs/custom-firmware.md, "The LAN port's VLAN"). Applied by
+# (docs/ymod-vlan.md, "The untag sets"). Applied by
 # fw/scripts/patch-bin.py when the image is assembled; only these values
 # are in the repo, never the module.
 #

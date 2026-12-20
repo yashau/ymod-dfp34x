@@ -1,5 +1,5 @@
 /* The `apply --confirm` state machine (pure: no I/O). The caller does
- * what the returned action bits say. See docs/custom-firmware.md, "CLI".
+ * what the returned action bits say. See docs/odi-cli.md, "config apply --confirm".
  *
  *   idle  --apply --confirm T-->  armed   (rollback point saved, timer)
  *   armed --confirm-->            idle    (rollback point dropped)

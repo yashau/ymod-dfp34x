@@ -38,8 +38,8 @@ This:
 
 ### yash
 
-Root's SSH login shell ([custom-firmware.md, Login
-shell](../docs/custom-firmware.md#login-shell)), built by
+Root's SSH login shell ([Login
+shell](../docs/ymod-ssh.md)), built by
 `fw/scripts/build-yash.sh`:
 
 - ncurses' `libtinfo` alone, static, narrow characters, with no terminfo
@@ -201,7 +201,7 @@ reference and snmp jobs. A change to
 fw/build-image.sh <stock-rootfs-dump.bin> <authorized_keys> <rootfs.bin>
 ```
 
-builds `fw/out/` and then the rootfs (docs/custom-firmware.md): it takes
+builds `fw/out/` and then the rootfs ([docs/ymod-image.md](../docs/ymod-image.md)): it takes
 exactly the files listed in `fw/image/keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear (with
@@ -299,4 +299,4 @@ patches in `fw/build/` and `fw/busybox/`:
 | GCC's `libgcc` (linked statically) | GPL-3.0 with the GCC Runtime Library Exception |
 
 Images are built by their owner from their own stock dump and are never
-published ([custom-firmware.md, Decisions](../docs/custom-firmware.md#decisions)).
+published ([Decisions](../docs/ymod-decisions.md)).

@@ -1041,7 +1041,7 @@ static void test_rtdrv_pin(void)
 /* The calls marked verified, exactly: from both sticks' binaries (the
  * MAC table gets, the host link, the lookup-miss and PON LED writes), and
  * from `odi probe` matching stock diag on a 2IY3 running yMod (trial 7,
- * docs/custom-firmware.md "Testing on a stick"). */
+ * docs/ymod-stick-tests.md "Testing on a stick"). */
 static int rt_is_verified(int k)
 {
 	static const enum rt_call v[] = {

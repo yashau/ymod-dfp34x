@@ -9,6 +9,8 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
 - Generic content goes in `README.md` and `docs/*.md`; anything specific to an
   OLT or ISP setup goes in its own doc (`docs/calix-axos.md`,
   `docs/huawei.md`) and `examples/`.
+- Every relative link and `#anchor` in the Markdown must resolve:
+  `python3 tools/check-links.py` (CI's lint job runs it).
 - Never commit real identities or credentials: GPON serials, PLOAM passwords,
   MACs, `MAC_KEY`s, WAN logins, public IPs, router names, ISP or location
   names. Use placeholders such as `CXNKxxxxxxxx`, `<user>`, `10.0.2.1`.

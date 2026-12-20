@@ -401,7 +401,7 @@ def test_pf_rg_untag(path, elfmod):
     want("rule 66 removed", 66, EXT | 1 << PON, 0)
     want("rule 66 removed", 4009, 0x19 | 1 << PON, LAN | CPU)
     # RG's own VLAN is never deleted: a LAN bit the OR put there stays
-    # until reboot (docs/custom-firmware.md, The untag sets)
+    # until reboot (docs/ymod-vlan.md, The untag sets)
     want("rule 66 removed", 300, 0x19 | 1 << PON, LAN | CPU)
     out.append("removed: 0x%x" % rg[66][1])
 

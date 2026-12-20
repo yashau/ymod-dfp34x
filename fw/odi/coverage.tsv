@@ -1302,7 +1302,7 @@ both	rtdrv	rtk_rate_stormControlPortEnable_set	a	switch.storm_control.broadcast,
 2iy3	rtdrv	rtk_rg_accessWanLimitCategory_set	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
 2iy3	rtdrv	rtk_rg_accessWanLimit_get	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
 2iy3	rtdrv	rtk_rg_accessWanLimit_set	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
-2iy3	rtdrv	rtk_rg_aclFilterAndQos_add	d	-	-	-	-	-	-	-	fixed: odi init adds stock Init_rg_api's control-packet ACLs whose packets exist on this bridge, and the management trap (custom-firmware.md, control-packet ACLs; calix-axos.md)
+2iy3	rtdrv	rtk_rg_aclFilterAndQos_add	d	-	-	-	-	-	-	-	fixed: odi init adds stock Init_rg_api's control-packet ACLs whose packets exist on this bridge, and the management trap (ymod-management.md, control-packet ACLs; calix-axos.md)
 2iy3	rtdrv	rtk_rg_aclFilterAndQos_del	d	-	-	-	-	-	-	-	not used: odi init adds the control-packet ACLs once per boot; router filters otherwise
 2iy3	rtdrv	rtk_rg_aclFilterAndQos_find	d	-	-	-	-	-	-	-	fixed: odi daemon walks the table every 10 s and adds the management trap again if OMCI removed it
 2iy3	rtdrv	rtk_rg_aclLogCounterControl_get	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)

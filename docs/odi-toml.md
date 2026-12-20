@@ -121,7 +121,7 @@ base's.
 
 | Key | Note |
 |---|---|
-| `olt_mode` | `generic`, `huawei`, `zte`, `custom`: picks the software versions and OMCC version reported ([table](custom-firmware.md#the-vendor-mib-store-bypassed)) |
+| `olt_mode` | `generic`, `huawei`, `zte`, `custom`: picks the software versions and OMCC version reported ([table](ymod-omci.md#the-vendor-mib-store-bypassed)) |
 | `sw_version`, `omcc_version` | override what `olt_mode` gives; `["", ""]` and `0` = from `olt_mode` |
 | `tm_option`, `veip_slot`, `mac_filter_mc`, `wan_qos_queues`, `port_remapping`, `fake_ok` | stock `omci_app` settings |
 | `feature_options` | `omci_custom_opt.conf` lines, `<bdp\|rdp\|mc\|me>:<8 hex digits>=<hex option>` |
@@ -253,6 +253,16 @@ the learning limit needs `--confirm`.
 | `learning_limit` | MACs RG learns on the LAN port (0 = no limit); frames from new MACs beyond it are dropped. Setting it clears the MACs learnt on the port |
 | `enforce_mac_table` | `odi daemon` re-asserts `learning_limit` every 10 s when the OLT's MAC learning depth changes it |
 
+Storm control uses one shared meter per distinct rate (at most four), from
+meter 13 down to 10: for each the mode, then the rate (the switch scales the
+rate by the mode it has at that moment, rate >> 3 in bit mode, so kbps limits
+act in steps of 8 kbps), then each port's meter index and enable. Not the
+global `stormControlEnable`: a no-op on the RTL9602C. The meter map: 15 is
+pf_rg's (its own storm and rate-limiter meters; OMCI's other meters count up
+from 0), 14 the DHCPv6 control-packet ACLs' (`rtk_rg_shareMeter_set(14, 80,
+1)`, as stock), 13..10 storm control's. Stock's `Init_rg_api` put its storm
+meter on the last one, 15, which pf_rg also uses.
+
 RG learns the LAN port's MACs in software, and ages and flushes them
 itself: odi leaves the switch's own learning, ageing and flush alone, and
 MAC ageing is the OLT's (OMCI's MAC bridge profile).
@@ -276,8 +286,8 @@ PON-side watchdogs in `odi daemon`. All `live`.
 | `link_drop.enable`, `.grace`, `.hold_down` | take the host link down after `grace` s out of O5, so the router fails over; at most one change per `hold_down` s. Management is gone while it is down. Default off |
 | `recovery.enable`, `.stall`, `.max_backoff` | an ONU stuck in O2..O4 for `stall` s: restart `omci_app`, then reset the PON, backing off up to `max_backoff`. Default off |
 
-Design: [host link drop](custom-firmware.md#host-link-drop), [PON stall
-recovery](custom-firmware.md#pon-stall-recovery).
+Design: [host link drop](ymod-daemon.md#host-link-drop), [PON stall
+recovery](ymod-daemon.md#pon-stall-recovery).
 
 ```toml
 [pon.link_drop]
@@ -373,7 +383,7 @@ The host name, live; the rest is boot-time safety, all `reboot`.
 |---|---|
 | `hostname` | the stick's host name, `ymod` by default: one DNS label (RFC 1123: 1..63 letters, digits and hyphens, not first or last). `odi init` sets it before anything else starts, `config apply` at once. Shell prompts show it; it is syslog's HOSTNAME and SNMP's `sysName` unless `log.hostname` or `snmp.sys_name` says otherwise. Safe mode, which ignores `odi.toml`, runs as `ymod` |
 | `watchdog` | hardware watchdog |
-| `trial_timeout` | a trial boot of a new bank must be healthy within this many seconds (60..3600), else it reboots to the committed bank ([trial guard](custom-firmware.md#the-trial-guard)) |
+| `trial_timeout` | a trial boot of a new bank must be healthy within this many seconds (60..3600), else it reboots to the committed bank ([trial guard](ymod-upgrade.md#the-trial-guard)) |
 | `trial_omci` | `omci_app` running is part of "healthy" |
 | `safe_mode.boots` | unhealthy boots in a row before [safe mode](odi-cli.md#system-safe-mode); 0 = never |
 

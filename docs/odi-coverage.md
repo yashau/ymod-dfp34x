@@ -150,14 +150,14 @@ link. On the 2IY3, stock settles on 1 with a host that auto-negotiates and on
 7 with one that doesn't. The new firmware drops `boa`, so this is
 `host.sds_mode = "auto"`, the default: `odi daemon` runs `boa`'s search as
 `boa` does, with the register reads and writes `diag` makes, through RTDRV
-([custom-firmware.md](custom-firmware.md#odi-daemon)). A fixed `1000base-x`
+([ymod-daemon.md](ymod-daemon.md)). A fixed `1000base-x`
 gets the same two writes from `odi init`.
 
 A 2.5G host can send more than the ~1.24 Gbit/s GPON upstream, so limit
 egress on the host. Neither rootfs changes port bandwidth or flow control
 when it changes mode, and both keep `OMCI_TM_OPT` (already `omci.tm_option`),
 so no mode-specific key is proposed for them. The test procedure is in
-[custom-firmware.md](custom-firmware.md#host-serdes-modes-serdes-trial).
+[ymod-stick-tests.md](ymod-stick-tests.md#host-serdes-modes-serdes-trial).
 
 ## Implementation batches
 
@@ -197,14 +197,14 @@ logic or stick verification first). Each batch is independent.
    (untagged aliases `br0:0`..`3`, under `--confirm`). NTP
    and remote syslog are done: `odi daemon` has its own SNTP client and
    syslog forwarding (`[ntp]`, `[log]`; no BusyBox applets), see
-   custom-firmware.md, "Logging and time".
+   [monitoring.md](monitoring.md#syslog).
 10. **VLAN**: no new values (see Decisions).
 
 ## Unknowns that need a stick
 
 | What | Read on a stick |
 |---|---|
-| `LAN_SDS_MODE` 2, 5, 6 on each stick (4 is shelved: no 2.5G host) | the 2.5G trial in custom-firmware.md, per value: link, speed and AN state on the host, and any kernel message after the write |
+| `LAN_SDS_MODE` 2, 5, 6 on each stick (4 is shelved: no 2.5G host) | the SerDes trial in [ymod-stick-tests.md](ymod-stick-tests.md#host-serdes-modes-serdes-trial), per value: link, speed and AN state on the host, and any kernel message after the write |
 | What register `0x021808 = 0x70e0` does with 1000BASE-X | `diag register get 0x021808` in modes 1 and 3 on the stock bank |
 | What the 2C3 does with `LAN_SDS_MODE` 0 | `cat /proc/lan_sds/lan_sds_cfg` on a 2C3 whose hs XML lacks the key |
 | `OMCI_FAKE_OK` semantics | OMCI log with 0 and 1 |
@@ -233,14 +233,84 @@ part ways:
 | Scheduled reboot (`REBOOT_TIME`) | not offered (class d) | not needed on a bridge |
 | Raw `omci_mib.cfg` lines | `omci.mib_cfg`, a list appended to the image's file | power users edit this file on stock |
 | IPv6 management | off (class d) | the management plane is IPv4 only |
-| SNMP | a read-only SNMPv2c agent with traps in `odi daemon` (`[snmp]`, [custom-firmware.md](custom-firmware.md#snmp-and-events)) | class c state for monitoring systems, as `odi show` reads it |
-| Prometheus | `/metrics` in `odi daemon`, plain HTTP, off by default (`[metrics]`, [custom-firmware.md](custom-firmware.md#prometheus-metrics)) | the same state for Prometheus, without an exporter on another machine |
-| PON stall recovery | in `odi daemon`, off by default until stick-tested (`pon.recovery.*`, [custom-firmware.md](custom-firmware.md#pon-stall-recovery)) | a stuck O2..O4 otherwise needs a power cycle |
+| SNMP | a read-only SNMPv2c agent with traps in `odi daemon` (`[snmp]`, [monitoring.md](monitoring.md)) | class c state for monitoring systems, as `odi show` reads it |
+| Prometheus | `/metrics` in `odi daemon`, plain HTTP, off by default (`[metrics]`, [monitoring.md](monitoring.md#prometheus-metrics)) | the same state for Prometheus, without an exporter on another machine |
+| PON stall recovery | in `odi daemon`, off by default until stick-tested (`pon.recovery.*`, [ymod-daemon.md](ymod-daemon.md#pon-stall-recovery)) | a stuck O2..O4 otherwise needs a power cycle |
 | `/proc/rg` rate limits (2IY3) | not offered (class d) | they overlap storm control |
 | SerDes `auto` | the **default** (owner; replaces "default fixed"); any change to `host.sds_mode` needs `--confirm <time>` | it has linked on every host the owner tried, and it keeps searching instead of locking out |
 | MAC learning limit re-assert | `switch.enforce_mac_table`, **off** by default, re-asserted by `odi daemon` | `pf_rg.ko` sends the OLT's MAC learning depth to RG; the binaries show it, so no stick test first |
 | Evidence | static evidence from each stick's own binaries settles a fact; `[unverified]` stays only where no binary of that stick shows it (real timings, what the live OLT sends, a call no stock binary of that stick issues) | the firmware is all here; stick tests are for what it can't show |
 | SerDes names | forced 2.5G (4) is not offered (shelved: no 2.5G host; lockout risk); unconfirmed values keep neutral names (`mode2`, `mode5`, …) | a forced mode the host doesn't take leaves no link and no management; a name only where the stick's own firmware says what the mode is |
+
+## Knob catalogue
+
+Mined from `config_default.xml`, `configd`'s key table, `runomci.sh` and the
+calls above. v1 = exposed in the first release.
+
+| Knob | Stock key / path | Maps to | Apply | v1 |
+|---|---|---|---|---|
+| `identity.gpon_sn` | `GPON_SN` | `omci_app -s`, `flash get` | reboot | yes |
+| `identity.ploam_password` | `GPON_PLOAM_PASSWD` | `-p`, always 20 hex digits (`omci_app` hex-decodes it) | reboot | yes |
+| `identity.loid`, `loid_password` | `LOID`, `LOID_PASSWD` | `-l`, `-w` | reboot | yes |
+| `identity.vendor_id` | `PON_VENDOR_ID` | `flash get` | reboot | yes |
+| `identity.hw_serial` | `HW_SERIAL_NO` | `flash get` (hsq plugin) | reboot | yes |
+| `identity.onu_model` | `GPON_ONU_MODEL` | `flash get` | reboot | yes |
+| `identity.hw_version` | `HW_HWVER` | `flash get` | reboot | yes |
+| `identity.vendor_product_code` | `OMCI_VENDOR_PRODUCT_CODE` | `flash get` | reboot | yes |
+| `identity.mac`, `mac_key` | `ELAN_MAC_ADDR`, `MAC_KEY` | `flash get`; `br0` MAC | reboot + confirm | yes, guarded |
+| `omci.olt_mode` | `OMCI_OLT_MODE` | sw version + OMCC tables | reboot | yes |
+| `omci.sw_version` | `OMCI_SW_VER1/2` | `flash get` | reboot | yes |
+| `omci.omcc_version` | `OMCC_VER` | `flash get` | reboot | yes |
+| `omci.tm_option` | `OMCI_TM_OPT` | `flash get` | reboot | yes |
+| `omci.custom.*` | `OMCI_CUSTOM_BDP/RDP/MCAST/ME` | `-cb -cr -cmc -cme` | reboot | yes |
+| `omci.veip_slot` | `OMCI_VEIP_SLOT_ID` | `-slot_veip` | reboot | yes |
+| `omci.mac_filter_mc` | `igmp_gpon.conf` `gponMacFilterMc` | `-pon_mac_filter_mc` | reboot | yes |
+| `identity.manufacturer` | `HW_CWMP_MANUFACTURER` | `flash get` (hsq plugin) | reboot | yes |
+| `omci.wan_qos_queues` | `OMCI_WAN_QOS_QUEUE_NUM` | `flash get` | reboot | yes |
+| `omci.port_remapping` | `PORT_REMAPPING` | `flash get` | reboot | yes |
+| `omci.fake_ok` | `OMCI_FAKE_OK` | `flash get` | reboot | yes |
+| `omci.feature_options` | `omci_custom_opt.conf` | rendered to `/var/config` | reboot | yes |
+| `omci.mib_cfg` | `omci_mib.cfg` | appended to the image's file in `/var/config` | reboot | yes |
+| `omci.tr069` | `DUAL_MGMT_MODE` | `-m`, `rtk_tr142.ko` | reboot | no |
+| `omci.log`, `log_mask`, `debug` | `OMCI_LOGFILE(_MASK)`, `OMCI_DBGLVL` | `-f`, `-d` | reboot | yes |
+| `vlan.mode`, `vid`, `priority` | `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID/PRI` | `-iot_*` | reboot | yes |
+| `host.sds_mode` | `LAN_SDS_MODE`; `auto` is stock `boa`'s host search | `/proc/lan_sds/lan_sds_cfg`; `auto`: `odi daemon` with `rtk_port_link_get` | reboot + confirm | yes |
+| `host.speed`, `duplex`, `flow_control` | (`SW_PORT_TBL`) | `rtk_port_macForceAbility_set`, `macForceAbilityState_set` on port 0 | live + confirm | yes |
+| `management.address` | `LAN_IP_ADDR`, `LAN_SUBNET` | `br0`; the RG LAN interface | live + confirm | yes |
+| `management.vlan` | `LAN_VLAN_ID1` | `br0.<vid>`; the RG LAN interface's VLAN | live + confirm | yes |
+| `management.extra_addresses` | `LAN_IP_ADDR2`, `LAN_SUBNET2` (`LAN_ENABLE_IP2`) | untagged aliases `br0:0`..`br0:3`; an RG LAN interface each | live + confirm | yes |
+| `management.gateway` | — | `br0`'s default route; the DNS fallback | live | yes |
+| `management.dns` | — | odi's DNS client, `/etc/resolv.conf` | live | yes |
+| `log.ring_kb`, `targets`, `format`, `level`, `hostname` | (`syslogd -C64`) | `odi daemon` | live | yes |
+| `ntp.servers`, `interval`, `step_ms` | `NTP_*` (stock never ran it on this image) | `odi daemon` | live | yes |
+| `switch.storm_control` | (`Init_rg_api` defaults) | shared meters 13..10, per-port calls | live | yes |
+| `switch.enforce_storm_control` | (`rc.local` loop today) | `odi daemon` | live | yes |
+| `switch.max_frame` | `MTU` | `rtk_switch_maxPktLenByPort_set` on port 0 (the length every non-PON port shares) and port 2 (the PON's) | live | yes |
+| — (fixed) | (`startup`: ip-mcast lookup-miss flood-in-vlan) | `odi init`, `rtk_l2_portLookupMissAction_set` on ports 2 and 0 | boot | fixed |
+| `switch.learning_limit` | — (`pf_rg.ko`'s `SetMacLimit` from OMCI) | `rtk_rg_softwareSourceAddrLearningLimit_set` on port 0, drop beyond it | live + confirm | yes |
+| `switch.enforce_mac_table` | — (`pf_rg.ko` sends the OLT's learning depth to RG) | `odi daemon` | live | yes |
+| — (RG's) | (`BR_AGEING_TIME` is `br0`'s) | MAC ageing and the flush on link down: RG does both in software, with the chip's own off; no key | — | no |
+| — (dropped) | — | port rate limits not offered: shaping belongs at the ISP or the router | — | no |
+| `rg.*` rate limits | — | `/proc/rg/*` | live | no |
+| — (dropped) | `/proc/rg/igmpSnooping`, `mcast_protocol`, 2C3 `igmpd` | not offered: IPTV is not supported, and the stick has one host port | — | no |
+| `pon.cdr_reset` | (`pondetect`) | `odi daemon` | live | yes |
+| `pon.link_drop.*` | — | `odi daemon`, `rtk_port_adminEnable_set` | live | yes |
+| `pon.recovery.*` | — | `odi daemon`, `rtk_gpon_deActivate`, OMCI MIB reset, `rtk_gpon_activate` | live | yes |
+| `snmp.*` | — | `odi daemon` | live | yes |
+| `metrics.*` | — | `odi daemon` | live | yes |
+| — (fixed) | `PON_LED_SPEC` (`startup`: `rtk_pon_led_SpecType_set`) | no key; `odi init` makes stock's write with its default, 0 | boot | fixed |
+| — (dropped) | `LBD_*` | not offered: a loop can only form on the host side of the one host link, where the host's STP handles it | — | no |
+| `system.watchdog` | (`rc34`) | `/proc/watchdog/watchdog_flag` | reboot | yes |
+| `system.trial_timeout`, `trial_omci` | — | the trial guard | reboot | yes |
+| `system.safe_mode.boots` | — | [safe mode](odi-cli.md#system-safe-mode) | reboot | yes |
+| `ssh.port` | — | dropbear | reboot + confirm | yes |
+| `ssh.authorized_keys` | — | dropbear | live + confirm | yes |
+| `PON_MODE`, `PON_DETECT_ENABLE`, `FIBER_MODE` | | always GPON, detection off | — | fixed |
+| `DEVICE_TYPE` | | always bridge | — | fixed |
+
+Not exposed at all: everything WAN, DHCP, a DNS service (odi only resolves
+its own host names), PPP, NAT, firewall, Wi-Fi, VoIP, TR-069 ACS, web users,
+EPON.
 
 ## Coverage
 

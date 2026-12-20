@@ -1,4 +1,4 @@
-/* The key registry (docs/custom-firmware.md, "Config model" and "Knob
+/* The key registry (docs/odi-toml.md, and docs/odi-coverage.md, "Knob
  * catalogue"): the v1 knobs, plus the read-only identity keys. */
 #include "reg.h"
 
