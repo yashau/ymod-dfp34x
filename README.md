@@ -236,8 +236,7 @@ Full runbook, with expected output and the way back:
 Then configure, e.g. an untagged router on a single-VLAN service:
 
 ```sh
-odi set vlan.mode pvid
-odi set vlan.vid 66                    # the PON-side VID from `odi show status`
+odi set vlan.mode pvid                 # vlan.vid 0: the OLT's VID, followed when it changes
 odi config diff
 odi config apply                       # reboot-class: used from the next boot
 ```

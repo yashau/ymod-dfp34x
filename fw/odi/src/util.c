@@ -58,6 +58,8 @@ const char *odi_path(int which)
 		[P_L2RULES] = "omci-l2-rules",
 		[P_SFPAPP] = "sfp-app",
 		[P_GUARDLOCK] = "trial-guard.lock",
+		[P_PVID] = "odi.pvid",
+		[P_PVIDST] = "pvid",
 	};
 	const char *dir;
 	int n;
@@ -69,9 +71,10 @@ const char *odi_path(int which)
 		snprintf(p[which], sizeof(p[which]), "%s", dir ? dir : "/etc/odi/authorized_keys");
 		return p[which];
 	}
-	if (which == P_CFGDIR || which == P_STARTUP || which == P_STARTUP_PREV || which == P_MARKER ||
-	    which == P_XML_HS || which == P_XML_CS || which == P_STARTUP_RST || which == P_HOSTKEY ||
-	    which == P_OMCI_MIB || which == P_OMCI_OPT || which == P_CLOCK || which == P_BOOTS) {
+	if (which == P_CFGDIR || which == P_STARTUP || which == P_STARTUP_PREV ||
+	    which == P_MARKER || which == P_XML_HS || which == P_XML_CS || which == P_STARTUP_RST ||
+	    which == P_HOSTKEY || which == P_OMCI_MIB || which == P_OMCI_OPT || which == P_CLOCK ||
+	    which == P_BOOTS || which == P_PVID) {
 		dir = getenv("ODI_CONFIG_DIR");
 		if (!dir)
 			dir = "/var/config";

@@ -32,6 +32,7 @@ void test_dns(void);
 void test_sntp(void);
 void test_clock(void);
 void test_safe(void);
+void test_pvid(void);
 void test_backup(void);
 
 /* unit_cli.c */

@@ -179,7 +179,10 @@ int l2_load(struct l2rule *r, int *vid)
 		return -1;
 	if (fgets(line, sizeof(line), f) && !strncmp(line, "rules ", 6)) {
 		n = (int)lead_num(line + 6);
-		if (vid && (v = after(line, " vid ")) && vid_ok(lead_num(v)))
+		v = after(line, " vid ");
+		if (vid && v && !strncmp(v, "-1", 2))
+			*vid = -1; /* vlan.mode pvid, manual PVID off */
+		else if (vid && v && vid_ok(lead_num(v)))
 			*vid = (int)lead_num(v);
 	}
 	while (k < n && k < L2_MAX && fgets(line, sizeof(line), f)) {
@@ -250,6 +253,8 @@ void l2_hint(const char *lead, FILE *out)
 		hint_pvid(r, n, vid, out);
 		return;
 	}
+	if (vid < 0)
+		fprintf(out, "manual PVID off, the OLT's own rules: ");
 	if (n == 0) {
 		fprintf(out, "no upstream OLT rule for the LAN port\n");
 		return;
@@ -264,8 +269,9 @@ void l2_hint(const char *lead, FILE *out)
 			fprintf(out, "%d)", r[0].ponvid);
 		else
 			fprintf(out, "as is)");
-		if (r[0].cvid >= 0 && r[0].ponvid > 0)
-			fprintf(out, "; untagged router possible: vlan.mode pvid, vlan.vid %d",
+		if (r[0].cvid >= 0 && r[0].ponvid > 0 && vid == 0)
+			fprintf(out,
+				"; untagged router possible: vlan.mode pvid (vid %d from the OLT)",
 				r[0].ponvid);
 		fprintf(out, "\n");
 		return;

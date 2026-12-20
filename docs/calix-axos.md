@@ -150,8 +150,11 @@ Both modes carry PPPoE on a stick on a Calix AXOS line, at the same speed,
 with `switch.enforce_storm_control` off:
 
 - `vlan.mode = "auto"`: the OLT's rules as given; the router tags VLAN 10.
-- `vlan.mode = "pvid"`, `vlan.vid = 66`: untagged router, as on the 2C3.
-  `vid` is the PON-side VID (66), never 10. On the 2IY3 this needs the ME 171
+- `vlan.mode = "pvid"`: untagged router, as on the 2C3. Leave `vlan.vid` at
+  0 and odi takes the VID from the OLT's rule (66 here) and follows it if
+  the ISP changes it; `vlan.vid = 66` pins it. `vid` is the PON-side VID
+  (66), never 10: with any other VID `omci_app` builds no rule for the LAN
+  port and nothing passes. On the 2IY3 pvid mode needs the ME 171
   attach patch, which turns off the OLT's VLAN translation for the port
   ([odi-toml.md](odi-toml.md#vlan); design in
   [custom-firmware.md](custom-firmware.md#the-lan-ports-vlan)). Downstream

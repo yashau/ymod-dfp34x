@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 odiMIB MODULE-IDENTITY
-    LAST-UPDATED "202612190000Z"
+    LAST-UPDATED "202612200000Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -30,6 +30,10 @@ odiMIB MODULE-IDENTITY
         Values read through the Realtek RTDRV interface are unverified
         until checked on a stick (docs/custom-firmware.md, Testing on a
         stick)."
+    REVISION "202612200000Z"
+    DESCRIPTION
+        "odiGponPvid, odiGponOltVid, odiEventVlan and odiVlanVid
+        (vlan.mode pvid's VID from the OLT's rule)."
     REVISION "202612190000Z"
     DESCRIPTION
         "Project repository renamed ymod-dfp34x (ORGANIZATION,
@@ -227,6 +231,25 @@ odiGponRecoveryActions OBJECT-TYPE
         re-activations) since odi daemon started."
     ::= { odiGpon 18 }
 
+odiGponPvid OBJECT-TYPE
+    SYNTAX      Integer32 (0..4094)
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "vlan.mode pvid: the VID of omci_app's manual PVID, the one
+        untagged LAN frames get towards the PON; 0 when it is off (not
+        pvid mode, safe mode, or no VID known yet)."
+    ::= { odiGpon 19 }
+
+odiGponOltVid OBJECT-TYPE
+    SYNTAX      Integer32 (0..4094)
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "vlan.mode pvid: the VID the OLT's own rule for the LAN port
+        gives, as last seen since odi daemon started; 0 not seen."
+    ::= { odiGpon 20 }
+
 -- Optics (DOM), rtk_ponmac_transceiver_get, the SFF-8472 words as the
 -- transceiver reports them, read every 5 seconds.
 
@@ -414,7 +437,7 @@ odiEventRepeat OBJECT-TYPE
     DESCRIPTION
         "0 for the first report of a condition; n for its n-th repeat
         while it is still active (snmp.trap_repeat). Always 0 in
-        odiPonRecovery."
+        odiPonRecovery and odiVlanVid."
     ::= { odiEvent 2 }
 
 odiEventAction OBJECT-TYPE
@@ -434,6 +457,22 @@ odiEventAttempt OBJECT-TYPE
     DESCRIPTION
         "The number of the action within the current stall, from 1."
     ::= { odiEvent 4 }
+
+odiEventVlan OBJECT-TYPE
+    SYNTAX      INTEGER {
+                    learned(1), mismatch(2), unresolved(3), notApplied(4)
+                }
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "What an odiVlanVid reports (vlan.mode pvid): learned, the
+        OLT's rule gives a new VID and omci_app's manual PVID follows
+        it; mismatch, vlan.vid is pinned and the OLT's rule gives
+        another VID; unresolved, the OLT's rules give no single usable
+        VID (several, none, or one that is management.vlan or RG's),
+        and the last known VID stays; notApplied, a VID was set and
+        its rule did not appear (it is used from the next boot)."
+    ::= { odiEvent 5 }
 
 -- Notifications
 
@@ -538,6 +577,18 @@ odiSafeMode NOTIFICATION-TYPE
         Repeated while it lasts; it ends only with a reboot."
     ::= { odiTraps 13 }
 
+odiVlanVid NOTIFICATION-TYPE
+    OBJECTS     { odiEventVlan, odiGponPvid, odiGponOltVid,
+                  odiEventRepeat }
+    STATUS      current
+    DESCRIPTION
+        "vlan.mode pvid: the VID of the OLT's rule was learned, does not
+        match a pinned vlan.vid, could not be resolved, or was set and
+        did not take effect (odiEventVlan). Sent once per event; a
+        mismatch or an unresolved rule set is not sent again until it
+        changes."
+    ::= { odiTraps 14 }
+
 -- Conformance
 
 odiCompliances OBJECT IDENTIFIER ::= { odiConformance 1 }
@@ -560,7 +611,7 @@ odiStatusGroup OBJECT-GROUP
         odiGponAlarmTxMismatch, odiGponOltMode, odiGponSerial,
         odiGponSignalDetect, odiGponSync, odiGponInOctets,
         odiGponOutOctets, odiGponRecoveryState, odiGponRecoveryActions,
-        odiOpticsTemperature, odiOpticsVoltage, odiOpticsBias,
+        odiGponPvid, odiGponOltVid, odiOpticsTemperature, odiOpticsVoltage, odiOpticsBias,
         odiOpticsTxPower, odiOpticsRxPower,
         odiVersion, odiStockBase, odiRunningBank,
         odiCommittedBank, odiFirmwareTrial, odiDaemonUptime,
@@ -575,7 +626,7 @@ odiStatusGroup OBJECT-GROUP
 
 odiEventGroup OBJECT-GROUP
     OBJECTS     { odiEventAlarm, odiEventRepeat, odiEventAction,
-                  odiEventAttempt }
+                  odiEventAttempt, odiEventVlan }
     STATUS      current
     DESCRIPTION
         "Objects sent in notifications only."
@@ -586,7 +637,7 @@ odiNotificationGroup NOTIFICATION-GROUP
         odiGponDown, odiGponUp, odiAlarmRaised, odiAlarmCleared,
         odiOmciAppDown, odiOmciAppUp, odiConfigRollback,
         odiRxPowerLow, odiRxPowerNormal, odiHostLinkDown,
-        odiHostLinkRestored, odiPonRecovery, odiSafeMode
+        odiHostLinkRestored, odiPonRecovery, odiSafeMode, odiVlanVid
     }
     STATUS      current
     DESCRIPTION

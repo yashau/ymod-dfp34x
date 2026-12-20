@@ -135,6 +135,7 @@ All `show` commands are read-only, except `counters --clear`.
 | `mac table` | RG's learning limit on the LAN port |
 | `br0 port` | whether `eth0.2` is in `br0`, and how often `odi daemon` put it back ([br0's port](custom-firmware.md#br0s-port)) |
 | `vlan` | `vlan.mode`, and the upstream VLAN rule the OLT set for the LAN port |
+| `pvid` | only in `vlan.mode = "pvid"`: the VID in use and where it came from, see below |
 | `ext-vlan` | the OLT's ME 171 attach: `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
 | `rate-limit` | how `omci_app` turns the OLT's rate limits into meters: `max(CIR,PIR) (patched)`, or `CIR (stock ...)` |
 | `libomci` | whether the patched `libomci_mib` is mounted (rate limits on UNI join, pvid downstream untag) |
@@ -156,7 +157,7 @@ host port   not forced  [unverified]
 management  10.0.2.1/24 on br0
 mac table   RG learning limit on lan none  [unverified]
 br0 port    eth0.2 ok
-vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid, vlan.vid 66
+vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)
 ext-vlan    attach: on (stock)
 rate-limit  max(CIR,PIR) (patched)
 libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)
@@ -167,6 +168,21 @@ reboot      needed for: vlan.mode vlan.vid
 ```
 
 The `vlan` line suggests `pvid` only when the OLT set a single translation.
+
+In `pvid` mode the `pvid` line follows `vlan.vid`
+([odi-toml.md](odi-toml.md#vlan)); `odi probe` prints it as `pvid:`:
+
+| `pvid` line | Meaning |
+|---|---|
+| `vid 66 (from the OLT, rule 128)` | `vlan.vid = 0`: the OLT's rule 128 gives 66, and `omci_app`'s manual rule for it is there (`from the OLT` alone: from `odi.pvid`, its rule not read this boot) |
+| `vid 66 (pinned; OLT agrees)` | `vlan.vid = 66`, and the manual rule is there |
+| `vid 66 (pinned; OLT now says 67, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`odiVlanVid` mismatch) |
+| `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or RG's) |
+| `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard |
+| `vid 66: its rule is missing; reading the OLT's (manual PVID off for now)` | a learning cycle, about 10 s |
+| `vid 67 (from the OLT, rule 128): set, not checked yet` | set live; the next scan, 10 s later, checks it |
+| `vid 68 (...): did not take effect; used from the next boot` | no further change this boot |
+| `no vid yet: manual PVID off until the OLT's rule is read` | nothing learned yet (first boot) |
 
 ### odi show system
 
@@ -410,14 +426,14 @@ Refused (exit 1, nothing applied) when:
 | Condition | Message |
 |---|---|
 | a confirm key changes without `--confirm` | `these changes can cut off management; apply them with --confirm <time>:` and the keys |
-| a cross-key rule fails | e.g. `vlan.mode = "pvid" needs vlan.vid (1..4094)` |
+| a cross-key rule fails | e.g. `vlan.vid is only used with vlan.mode = "pvid"` |
 | only one of `identity.mac`, `identity.mac_key` changes | `identity.mac and identity.mac_key change together` |
 | a confirm is already waiting | `an apply is waiting for confirmation: odi config confirm, or odi config rollback` |
 | reboot keys change and the config partition is not mounted | `the config partition is not mounted: ...` |
 | safe mode | `SAFE MODE (...)`: use `set` and `config save` instead |
 
-Cross-key rules: `vlan.mode = "pvid"` needs `vlan.vid` 1..4094, and `vlan.vid`
-must be 0 otherwise; `identity.mac` and `identity.mac_key` are both `auto` or
+Cross-key rules: `vlan.vid` must be 0 unless `vlan.mode = "pvid"` (where 0
+means the OLT's VID); `identity.mac` and `identity.mac_key` are both `auto` or
 both set; `snmp.enable` needs `snmp.community`; `management.gateway` must be on
 `management.address`'s subnet; `log.ring_kb` is 4, 8, 16, 32 or 64.
 
@@ -506,7 +522,7 @@ allowed values. `odi config keys --markdown` prints
 
 ```
 vlan.vid                                 reboot        default 0
-    vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates
+    vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates; 0: the VID of the OLT's own rule, read in O5 and followed when it changes
     0..4094
 management.address                       live          confirm default "192.168.1.1/24"
     management address on br0, a.b.c.d/n
