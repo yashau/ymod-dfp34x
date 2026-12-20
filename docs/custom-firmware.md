@@ -154,7 +154,7 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_switch_deviceInfo_get(&info)` | get | 12119 | 656 | shared meter count @0xb4 (stock uses the last meter, count − 1) |
 | `rtk_rate_shareMeter_get/set(idx, rate, ifg)` | get, set | 12729 | 64 | rate @4, ifg @8, idx @0x1c |
 | `rtk_rate_shareMeterMode_get/set(idx, mode)` | get, set | 12732 | 64 | idx @0x1c, mode @0x34 (0 = bit, 1 = packet) |
-| `rtk_rate_shareMeterBucket_get(idx, &bucket)` | get | 12730 | 64 | idx @0x1c, bucket @0x2c; `odi probe`'s `rg-meter` lines |
+| `rtk_rate_shareMeterBucket_get(idx, &bucket)` | get | 12730 | 64 | idx @0x1c, bucket @0x2c; `odi probe`'s meter blocks and `rg-meter` lines; unverified |
 | `rtk_rate_stormControlEnable_get/set(&en)` | get, set | 12727 | 64 | one byte per storm type @0x20..0x26, the global enable; stock read-modify-writes bytes 0, 1 and 3. A no-op on the RTL9602C (the SDK's dal sets nothing, RG never calls it): `odi` doesn't call it |
 | `rtk_rate_stormControlPortEnable_get/set(port, type, en)` | get, set | 12726 | 64 | port @0, enable @0xc, type @0x18 |
 | `rtk_rate_stormControlMeterIdx_get/set(port, type, idx)` | get, set | 12725 | 64 | port @0, type @0x18, idx @0x1c |
@@ -167,7 +167,7 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_l2_portLimitLearningCnt_get(port, &count)` | get | 10828 | 516 | port @0x34, count @0x2c; the chip maximum means no limit; `odi probe` only |
 | `rtk_l2_portLimitLearningCntAction_get(port, &action)` | get | 10829 | 516 | port @0x34, action @0x30 (0 forward, 1 drop, 2 trap, 3 copy); `odi probe` only |
 | `rtk_l2_flushLinkDownPortAddrEnable_get(&en)` | get | 10819 | 516 | enable @0; `odi probe` only |
-| `rtk_rg_softwareSourceAddrLearningLimit_get/set(info, port)` | get 13275, set 13239 | — | 12 | limit (int, -1 none) @0, action @4 (2 drop, the only one RG takes), port @8 (2IY3 `librtk` cf494, c9f9c; the stock `diag` imports both); unverified on a stick |
+| `rtk_rg_softwareSourceAddrLearningLimit_get/set(info, port)` | get 13275, set 13239 | — | 12 | limit (int, -1 none) @0, action @4 (2 drop, the only one RG takes), port @8 (2IY3 `librtk` cf494, c9f9c; the stock `diag` imports both); the get matched `diag` on a 2IY3 (port 0), the set is unverified |
 | `rtk_acl_igrRuleEntry_get(&entry)` | get | 10221 | 500 | the entry @0x30: index (u16) @0, template (u16) @0x48, port mask @0x84, forward enable @0x98, action @0xd0 (0 copy, 3 trap), its port mask @0xd4, valid @0xfc; unverified |
 | `rtk_acl_igrRuleEntry_add(&entry)` | set 10222 per field, then 10223 | — | 500 | the entry as the get; the field @0x130: type @0 (1 DMAC: the MAC @4, mask @10; 9 ethertype: value @4, mask @8). `odi` makes no raw ACL adds: on the 2IY3 the add answers RT_ERR_FAILED, which shows as EPERM, while RG runs (a stick, 2026-12-18). No stock 2IY3 program but `diag` adds one; `pf_rg.ko`, `libmib` and `omci_app` use RG ACLs, and the one module that adds raw rules (`bdp_00000010.ko`) first puts its field in template 1 (`rtk_acl_template_set`). The kernel, which holds the check, is not in the dumps |
 | `rtk_acl_igrRuleEntry_del(idx)` | set | 10224 | 500 | index @0x158; no caller, unverified |
@@ -205,11 +205,13 @@ Enumerations read from `diag`'s parser:
   3 voltage, 4 bias current, 5 TX power, 6 RX power. Vendor and part are
   the optics' own (`DFP-34X-2C2` on a 2IY3), not what the host reads:
   `odi show optics` has them as `optics-vendor` and `optics-part`. The 24 bytes are raw
-  SFF-8472 words (`_get_data_by_type` turns the first two bytes into °C, V, mA,
-  dBm). The vendor code returns a **made-up temperature** built with `rand()`
-  rather than the module's reading; `odi` decodes the SFF-8472 word as it is,
-  so its temperature can differ from `diag`'s. Compare voltage, bias and power
-  instead.
+  SFF-8472 words (`_get_data_by_type`, 2IY3 `librtk` 3c780, turns the first
+  two bytes into °C, V, mA, dBm). It prints a **made-up temperature**: it
+  decodes the module's word, then (3ca54..3cafc) replaces anything below
+  20 °C or from 50 °C up by a band's base plus `rand()`/`RAND_MAX`
+  (64–65 °C shows as 52.x, 3d394 and the constant at d53c0); 20–49 °C
+  print as read. `odi` prints the module's reading, so above 50 °C it reads
+  higher than `diag`. Bias is the word × 2 µA in both.
 - Port counter index 0–68: `ifInOctets`, `ifInUcastPkts`, `ifInMulticastPkts`,
   `ifInBroadcastPkts`, `ifInDiscards`, `ifOutOctets`, `ifOutDiscards`,
   `ifOutUcastPkts`, `ifOutMulticastPkts`, `ifOutBroadcastPkts`,
@@ -227,9 +229,17 @@ call and reads after it. They're the same for every caller, but a call is
 only proven when it returns the value `diag` shows for the same thing
 ([Testing on a stick](#testing-on-a-stick)), or when both sticks'
 `librtk.so` agree and both sticks' stock binaries make it. `rtdrv.c`'s call
-table marks the proven ones (the four `rtk_l2_*` gets, `rtk_port_link_get`,
-`rtk_l2_portLookupMissAction_set`, `rtk_pon_led_SpecType_set`); `odi show`
-prints `[unverified]` after each value it read through any other call.
+table marks the proven ones; `odi show` prints `[unverified]` after each value
+it read through any other call. From the binaries: the four `rtk_l2_*` gets,
+`rtk_port_link_get`, `rtk_l2_portLookupMissAction_set`,
+`rtk_pon_led_SpecType_set`. Matched against `diag` on a 2IY3 running yMod:
+`rtk_gpon_ponStatus_get`, `alarmStatus_get`, `serialNumber_get`,
+`rtk_ponmac_transceiver_get`, `rtk_stat_port_get`, `rtk_vlan_portPvid_get`,
+`rtk_switch_maxPktLenByPort_get`, `rtk_rg_softwareSourceAddrLearningLimit_get`,
+`rtk_rate_stormControlPortEnable_get`, `stormControlMeterIdx_get`,
+`shareMeter_get` and `shareMeterMode_get` (the gets only; the l2 gets matched
+too). Port 0 only for storm control and the RG limit, whose port word is then
+0: their port offsets rest on the wrapper disassembly.
 
 Cheap `/proc` interfaces already exposing state (one `open`/`read` each):
 
@@ -2272,7 +2282,12 @@ files. Don't run any other `odi` command, and don't use `show counters
 **Before you start.** Read [AGENTS.md](../AGENTS.md) "Talking to the stick":
 one SSH session at a time, wrap every call in `timeout`, give `diag` a full
 command line. The stick runs the SSH firmware (stock plus dropbear), which
-still has `diag` and `nv`. Build `odi` for the stick:
+still has `diag` and `nv`. On yMod no stock boot is needed: copy the stock
+`bin/diag` (1,933,684 bytes, from the stock rootfs dump) to `/var/tmp`; it
+runs from there with the libraries yMod already ships, next to the `odi` in
+the image. `diag gpon get serial-number` prints the serial as the vendor ID,
+a space, then `0x` and 8 hex digits: mask that form too before sharing
+output. Build `odi` for the stick:
 
 ```sh
 make -C fw/odi CC=mips-linux-muslsf-gcc \
@@ -2318,8 +2333,8 @@ what `odi` decodes.
 | `alarmStatus_get` (7 blocks) | `diag gpon get alarm-status` | each `status` is 1 exactly where `diag` shows that alarm raised |
 | `serialNumber_get` | `diag gpon get serial-number` | the 12 characters are the stick's GPON serial (don't paste it anywhere public) |
 | `ponmac_mode_get`, `linkState_get` | — | on a working fibre, `sd=1 sync=1`; with the fibre out, `sd=0` |
-| `transceiver_get` types 3–6 | `diag pon get transceiver voltage` (and `bias-current`, `tx-power`, `rx-power`) | the decoded number agrees with `diag` to the last digit shown |
-| `transceiver_get` type 2 | `diag pon get transceiver temperature` | **may differ**: the vendor's temperature is made up with `rand()`; check only that `odi`'s value is a plausible 20–70 °C |
+| `transceiver_get` types 3–6 | `diag pon get transceiver voltage` (and `bias-current`, `tx-power`, `rx-power`) | the decoded number agrees with `diag` to the last digit shown, give or take the few LSB the module's word moves between the two reads |
+| `transceiver_get` type 2 | `diag pon get transceiver temperature` | **may differ**: below 20 °C and from 50 °C up `diag` prints a made-up value (a band's base plus `rand()`, see above); check only that `odi`'s value is a plausible 20–70 °C |
 | `transceiver_get` types 0, 1 | `diag pon get transceiver vendor-name`, `part-number` | the raw words are the ASCII of the names `diag` prints (`56454e44` = `VEND`) |
 | `stat_port_get` (port 0, 2) | `diag mib dump counter port 0` (and `2`) | `ifInOctets` and `ifInUcastPkts` equal `diag`'s, or are a little higher (traffic between the two calls) |
 | `portPvid_get` | `diag vlan get pvid port 0` (and `2`) | same PVID |
@@ -2330,7 +2345,7 @@ what `odi` decodes.
 | `l2_portLimitLearningCnt_get`, `Action_get` | `diag l2-table get limit-learning port 0 count` (and `action`) | same count and action; with no limit the count equals `learning max` |
 | `l2_flushLinkDownPortAddrEnable_get` | `diag l2-table get link-down-flush state` | same state |
 | `macForceAbilityState_get`, `macForceAbility_get` (port 0) | 2C3: `diag port get mac-force port 0`; the 2IY3's `diag` has no such command | `state` and the words match `diag`'s Force, Speed (0 = 10, 1 = 100, 2 = 1000), Duplex, Link, TX_FC, RX_FC, NWAY columns; on a stock stick `state=0` |
-| `shareMeter_get`, `shareMeterMode_get` | `diag meter get entry <N>` | same rate and unit for the meter shown |
+| `shareMeter_get`, `shareMeterMode_get`, `shareMeterBucket_get` | `diag meter get entry <N>` | same rate, unit and burst size (`bucket`) for the meter shown |
 | `stormControlPortEnable_get`, `MeterIdx_get` | `diag storm-control get <type> port 0` | same enable state and meter index |
 | `rg_initParam_get` | — (run `odi probe` on both banks) | on stock and on `odi`: `igmp_snooping=1 mac_based_tag=1 wan_gpon_mode=1 ivl_multicast=0`, `fwd_vlan cpu=4001 cpu_svlan=4002 proto_block=4000 bind_internet=4005 bind_other=4012`, and no other nonzero word in `raw` |
 | `rg_intfInfo_find` | — (run `odi probe` on both banks) | on stock, index 0 is `ip_version=2`, the `ELAN_MAC_ADDR`, `LAN_IP_ADDR`/`LAN_SUBNET`, `ports=0x19 untagged=0x9 vlan=4009 pri=-1 mtu=1500`; on `odi` with the same address the same, except the IPv6 words at @0x38..@0x48 of `raw` (0 on `odi`). With `management.vlan` or `extra_addresses`, one block per address as in [RG init](#rg-init-and-the-lan-interface). A WAN interface (`is_wan` @0x20 set; stock with a WAN connection) shows as `is a WAN interface` with its type and MAC, not as a LAN one |

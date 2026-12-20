@@ -24,8 +24,9 @@ its pass while one holds it. Read-only commands (`show`, `probe`, `log`,
 `version`, `config show|diff|keys`) take no lock.
 
 Values `[unverified]` in `show` output come from an RTDRV call whose layout is
-not yet proven on a stick ([custom-firmware.md, Verify on a
-stick](custom-firmware.md#verify-on-a-stick)).
+not yet proven on a stick ([custom-firmware.md, Testing on a
+stick](custom-firmware.md#testing-on-a-stick)); `rtdrv.c`'s call table lists
+the proven ones.
 
 ## Summary
 
@@ -161,13 +162,13 @@ All `show` commands are read-only, except `counters --clear`.
 Abridged example:
 
 ```
-pon         O5 operation  [unverified]
-alarms      none  [unverified]
-rx power    -21.90 dBm  (raw ....)  [unverified]
+pon         O5 operation
+alarms      none
+rx power    -21.90 dBm  (raw ....)
 host serdes ... (configured auto)
 host port   not forced  [unverified]
 management  10.0.2.1/24 on br0
-mac table   RG learning limit on lan none  [unverified]
+mac table   RG learning limit on lan none
 br0 port    eth0.2 ok
 vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)
 ext-vlan    attach: on (stock)
@@ -236,7 +237,9 @@ the [PON stall recovery](custom-firmware.md#pon-stall-recovery) state, or
 `vendor` and `part` as the host reads them (`/proc/lan_sds/dump_eeprom`, the A0h
 page), `optics-vendor` and `optics-part` from the optics' own EEPROM, then
 temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
-bytes in brackets).
+bytes in brackets). The temperature is the module's reading; stock `diag`
+prints a made-up one below 20 °C and from 50 °C up
+([custom-firmware.md](custom-firmware.md#how-the-userland-reaches-the-hardware)).
 
 ### odi show omci
 
@@ -281,7 +284,7 @@ discards, drop events, FCS, oversize and undersize. `--all`: every counter the c
 Switch port counters are not clear-on-read.
 
 ```
-counter                                            lan                 pon  [unverified]
+counter                                            lan                 pon
 ifInOctets                                     1234567             7654321
 ...
 ```
