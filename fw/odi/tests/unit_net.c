@@ -1533,6 +1533,26 @@ static void test_pvid_blocked(void)
 	CHECK(pv_step(&p, &one, 0, 45) == PVA_SET && p.cur == 66);
 }
 
+/* What pv_line prints for status (c) and, with probe, for odi probe.
+ * open_memstream, not fmemopen into a stack buffer: MSan sees the
+ * bytes the stream hands back, not the ones libc writes behind it. */
+static void pvlines(const struct cfg *c, int probe, char *out, size_t cap)
+{
+	char *t = NULL;
+	size_t len = 0;
+	FILE *f = open_memstream(&t, &len);
+
+	out[0] = 0;
+	if (!f)
+		return;
+	pv_line(c, "pvid ", f);
+	if (probe)
+		pv_line(NULL, "probe ", f);
+	if (fclose(f) == 0 && t)
+		snprintf(out, cap, "%s", t);
+	free(t);
+}
+
 void test_pvid(void)
 {
 	static struct cfg c;
@@ -1541,7 +1561,6 @@ void test_pvid(void)
 	const unsigned char *b = (const unsigned char *)m.data;
 	char dir[256], cfgdir[300], e[128], out[256];
 	uint16_t v;
-	FILE *f;
 
 	test_pvid_classify();
 	test_pvid_auto();
@@ -1601,28 +1620,16 @@ void test_pvid(void)
 	unlink(odi_path(P_PVIDST));
 	/* the line: the run file, else what the boot started with */
 	CHECK(load(&c, "[vlan]\nmode = \"pvid\"\n") == 0);
-	if ((f = fmemopen(out, sizeof(out), "w"))) {
-		pv_line(&c, "pvid ", f);
-		pv_line(NULL, "probe ", f);
-		fclose(f);
-		CHECK_STR(out, "pvid vid 66 (from the OLT earlier; not read yet)\n");
-	}
+	pvlines(&c, 1, out, sizeof(out));
+	CHECK_STR(out, "pvid vid 66 (from the OLT earlier; not read yet)\n");
 	p.cur = 67; /* a change: published again */
 	CHECK(pv_publish(&p) == 1);
-	if ((f = fmemopen(out, sizeof(out), "w"))) {
-		pv_line(&c, "pvid ", f);
-		pv_line(NULL, "probe ", f);
-		fclose(f);
-		CHECK_STR(out, "pvid vid 67 (from the OLT, rule 255)\n"
-			       "probe vid 67 (from the OLT, rule 255)\n");
-	}
+	pvlines(&c, 1, out, sizeof(out));
+	CHECK_STR(out, "pvid vid 67 (from the OLT, rule 255)\n"
+		       "probe vid 67 (from the OLT, rule 255)\n");
 	cfg_init(&c);
-	out[0] = 0; /* fmemopen leaves it as it was when nothing is written */
-	if ((f = fmemopen(out, sizeof(out), "w"))) {
-		pv_line(&c, "pvid ", f); /* auto: no line */
-		fclose(f);
-		CHECK_STR(out, "");
-	}
+	pvlines(&c, 0, out, sizeof(out)); /* auto: no line */
+	CHECK_STR(out, "");
 
 	unsetenv("ODI_CONFIG_DIR");
 	unsetenv("ODI_RUN_DIR");

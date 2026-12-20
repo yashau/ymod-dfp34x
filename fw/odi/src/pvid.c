@@ -257,7 +257,7 @@ int pv_publish(const struct pvid *p)
 		return 0;
 	if (ensure_dir(odi_path(P_RUNDIR)) || atomic_write(odi_path(P_PVIDST), b, strlen(b)) < 0)
 		return -1;
-	memcpy(last, b, sizeof(b));
+	memcpy(last, b, strlen(b) + 1);
 	return 1;
 }
 
