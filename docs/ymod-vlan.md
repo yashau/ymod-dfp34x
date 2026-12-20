@@ -77,7 +77,8 @@ rule, is permitted as unmatched, and leaves by the VLAN table, where the
 `pf-rg-untag` untag set strips it (inferred; no stick has sent one). With
 the patch the stick's downstream rule deletes both tags (`Ctag action:
 Delete`), and PPPoE runs over an untagged router (Calix line, `vlan.vid`
-66, 2026-12-19). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and Tagging); in
+66). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and
+Tagging); in
 `auto` the rule is left as it was.
 
 **What the OLT expects.** In O5 `odi daemon` reads `/proc/omci/l2` (pf_rg

@@ -232,13 +232,13 @@ fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flas
 The keys file must hold ssh-ed25519 keys only: dropbear is built without RSA
 and ECDSA, and the build stops at once on any other key type.
 
-Expected (for a stock `V1.1.4` dump at main `fecb3b6`; the sizes and
+Expected (for a stock `V1.1.4` dump at main `24d049b`; the sizes and
 counts move with the commit, and the MD5 is your own):
 
 ```
-rootfs: 1892352 bytes, partition 2572288, 679936 free
+rootfs: 1929216 bytes, partition 2572288, 643072 free
 size of each part packed alone (LZMA, 128 KiB blocks):
-  vendor keep set (lib, OMCI, etc)     962560
+  vendor keep set (lib, OMCI, etc)     999424
   busybox                              331776
   dropbearmulti                        155648
   sftp-server                           65536
@@ -248,8 +248,8 @@ size of each part packed alone (LZMA, 128 KiB blocks):
   fw/image/root + keys                   4096
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
-check-image: 351 entries, tree in /img/rootfs.bin.tree
-check-image: ok (5 audited binaries, 129 vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
+check-image: 352 entries, tree in /img/rootfs.bin.tree
+check-image: ok (5 audited binaries, 130 vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the

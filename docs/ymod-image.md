@@ -19,7 +19,7 @@
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](ymod-patches.md)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](ymod-patches.md)) |
 | new: `lib/odi/omci_app` | 134,808 | the stock `omci_app` with 8 bytes patched: the OLT's Synchronize time never sets the clock ([Patched stock binaries](ymod-patches.md)) |
-| new: `bin/odi` | 431,140 | CLI, init helper, daemon, `flash` and `nv` shims |
+| new: `bin/odi` | 431,164 | CLI, init helper, daemon, `flash` and `nv` shims |
 | new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)); `scp` for legacy `scp -O` |
 | new: `usr/libexec/sftp-server` | 163,308 | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem ([SSH file transfer](ymod-ssh.md#ssh-file-transfer)) |
 | new: `bin/busybox` + applet links | 826,972 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
@@ -27,19 +27,19 @@
 
 ## What is dropped
 
-Everything else, about 7.5 MB uncompressed. The largest items:
+Everything else, about 8 MB uncompressed. The largest items:
 
 | Dropped | Size | Note |
 |---|---|---|
 | `bin/diag` | 1,933,684 | replaced by direct calls; not shipped, not even for debugging ([Decisions](ymod-decisions.md)) |
 | `bin/boa`, `home/httpd` | 1,050,834 | web UI |
-| `bin/eponoamd`, `oamcli`, `lib/modules/epon*` | ~430 KB | EPON |
+| `bin/eponoamd`, `oamcli`, `lib/modules/epon*` | ~420 KB | EPON |
 | `bin/dhcpd`, `dhclient`, `udhcpd`, `udhcpc`, `dnsmasq`, `radvd`, `routed`, `spppd`, `ip`, `iptables`, `ip6tables`, `ebtables`, `igmpproxy` … | ~1.9 MB | router functions |
 | `lib/libmib.so`, `bin/configd`, `xmlconfig`, `mib`, `startup`, `systemd`, `checkomci`, `initRGapi`, `loadconfig`, `saveconfig` … | ~1 MB | the vendor settings stack |
 | `bin/europacli`, `rtkbosa`, `lib/modules/europa_drv.ko` | 561,051 | BOSA tools for a laser driver this stick doesn't load |
 | `lib/libcommon`, `libomapi`, `libres`, `libdst`, `libmultilang_*`, `libcrypt`, `libmd5` … | ~950 KB | only used by dropped binaries |
 | `bin/pondetect`, `sfpapp`, `led`, `ledtest`, `inetd`, `telnetd`, `login`, `ShowStatus`, `show` … | ~140 KB | replaced or not needed |
-| `lib/modules/rtk_tr142.ko`, `lib/features/libtr142.so` | ~50 KB | TR-069 over OMCI (`DUAL_MGMT_MODE`) |
+| `lib/modules/rtk_tr142.ko`, `lib/features/libtr142.so` | ~60 KB | TR-069 over OMCI (`DUAL_MGMT_MODE`) |
 
 ## Image size
 
@@ -58,18 +58,18 @@ Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
 The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
-blocks, one ed25519 key) measures **1,892,352 bytes, 679,936 free** (26 %
-of the partition; main fecb3b6), and the debug image 1,912,832 bytes,
-659,456 free. Each part packed on its own (LZMA, 128 KiB blocks; the
-build log prints these):
+blocks, one ed25519 key) measures **1,929,216 bytes, 643,072 free** (25 %
+of the partition; main 24d049b), and the debug image 1,949,696 bytes,
+622,592 free. Each
+part packed on its own (LZMA, 128 KiB blocks; the build log prints these):
 
 | Part | Bytes |
 |---|---|
-| Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 962,560 |
+| Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 999,424 |
 | `busybox` (826,972 uncompressed) | 331,776 |
 | `dropbearmulti` (386,624) | 155,648 |
 | `sftp-server` (163,308) | 65,536 |
-| `odi` (431,140) | 167,936 |
+| `odi` (431,164) | 167,936 |
 | `yash` with `libtinfo` (583,088; [Login shell](ymod-ssh.md)) | 204,800 |
 | yash's completion scripts, `/usr/share/yash` (9 files, 57,608) | 12,288 |
 | `fw/image/root` + keys | 4,096 |
@@ -78,13 +78,13 @@ The free space is smaller than the trial tree's because the static BusyBox
 is larger than the stock one it replaces. The build is reproducible: the same
 dump, keys and commit give the same image and padded MD5.
 
-**128 KiB blocks (decided).** Squashfs 4.0 as in mainline 2.6.30 allocates one data
+**128 KiB blocks ([decision 2](ymod-decisions.md)).** Squashfs 4.0 as in mainline 2.6.30 allocates one data
 block and three fragment blocks of cache at mount time and keeps them for the
 life of the mount, so its fixed cost is four blocks: 1 MiB at the stock
 256 KiB, 512 KiB at 128 KiB, and 4 MiB with the 1 MiB blocks that
 [tools/build-rootfs.sh](../tools/build-rootfs.sh) and the SSH firmware
 currently use. Smaller blocks also mean less to decompress per page fault. The
-128 KiB image leaves 680 KB free. Realtek's LZMA squashfs may differ
+128 KiB image leaves 643 KB free. Realtek's LZMA squashfs may differ
 from mainline here; the live SSH-image stick shows 8 MB of unreclaimable slab,
 and comparing it with the stock bank settles it
 ([Verify](ymod-stick-tests.md#verify-on-a-stick)).
@@ -104,7 +104,7 @@ before heap and stack:
 | `systemd` | 173 KB | — |
 | `sfpapp`, `pondetect` | 164 KB each | — |
 | `inetd` | 21 KB | — |
-| `odi daemon` (static musl, measured on the host build: see [odi daemon](ymod-daemon.md)) | | about 130 KB anonymous with the SNMP agent, plus the 16 KB log ring; the 410 KB binary shared with page cache |
+| `odi daemon` (static musl, measured on the host build: see [odi daemon](ymod-daemon.md)) | | about 130 KB anonymous with the SNMP agent, plus the 16 KB log ring; the 431 KB binary shared with page cache |
 | `dropbear` (static musl) | | tens of KB |
 
 Every process linked to `librtk.so` carries its 115 KB writable segment,
@@ -126,7 +126,9 @@ built them: they are never published or committed ([Decisions](ymod-decisions.md
 The version is `fw/VERSION` (semver, bumped by hand) plus the commit, as in
 `0.1.0+g411080a1b2c3` ([fw/README.md, Versioning](../fw/README.md#versioning)).
 `make -C fw/odi test` builds `odi` against a fake backend and runs the unit
-and CLI tests under ASan and UBSan on the host; `tests/boot.sh` runs `odi
+and shell suites under ASan and UBSan on the host, then again on the debug
+build; `tests/cli.sh` checks the CLI against its goldens, `tests/guard.sh`
+the trial guard, `tests/boot.sh` runs `odi
 init`, `odi daemon`, the `flash` shim, `odi import` and `odi system firmware`
 on a fake root with fake MTD files; `tests/lognet.sh` runs the daemon against
 fake NTP, DNS and syslog servers (`tests/fakenet.py`) and checks the lines

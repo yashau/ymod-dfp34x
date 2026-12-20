@@ -24,8 +24,9 @@ In order:
    fails, **don't format it** (it holds the stick's identity and `MAC_KEY`):
    boot on the built-in defaults with SSH up, say so on the console, and
    leave `/var/run/odi/config-unmounted`, which makes `config save` refuse
-   (decided). Mounted, the boot is counted in `/var/config/odi.boots`; the
-   fourth boot in a row that follows three unhealthy ones runs in
+   ([decision 5](ymod-decisions.md)). Mounted, the boot is counted in
+   `/var/config/odi.boots`; a boot that follows `system.safe_mode.boots`
+   (default 3) unhealthy ones in a row runs in
    [safe mode](odi-cli.md#system-safe-mode).
 4. **Clock.** There is no RTC: the clock starts at 1970. If
    `/var/config/odi.clock` holds a plausible time ahead of the clock, step
@@ -35,8 +36,8 @@ In order:
    as a failure.
 5. **Config.** If the kernel command line has `rst2dfl=1`, move `odi.toml` to
    `odi.toml.rst2dfl` (stock `reset_default.sh` deletes `lastgood.xml`; `odi`
-   loses nothing for good). With no `odi.toml` and stock XML present, import
-   it into `odi.toml` (once). `odi config boot` settles a reboot-class
+   loses nothing for good). With no `odi.toml` (nor `odi.toml.rst2dfl`) and
+   stock XML present, import it into `odi.toml` (once). `odi config boot` settles a reboot-class
    `apply --confirm` from the previous boot: the first boot after it becomes
    the trial, and a boot that finds the trial still unconfirmed restores the
    saved previous config first ([CLI](odi-cli.md)). Load and validate `odi.toml`,
@@ -44,11 +45,12 @@ In order:
    named once on the console and ignored; a `management.vlan` it refuses
    (one RG keeps) runs untagged that boot instead of dropping the whole
    file; `odi.toml` keeps it until the next `odi config save`. Clear the
-   last boot's pending config and `flash set` values; write the applied config, and its reboot
-   keys to `booted.toml`. The `flash` shim needs nothing rendered: it reads
-   the running config (applied, with the reboot keys from `booted.toml`) when
-   called. The
-   passwd file is the image's own (`root` with no password, for the console).
+   last boot's pending config and `flash set` values; write the applied
+   config, and its reboot keys to `booted.toml`. The `flash` shim needs
+   nothing rendered: it reads the running config (applied, with the reboot
+   keys from `booted.toml`) when called. The passwd file is the image's own
+   (`root` with no password, for the console). Then set the host name
+   (`system.hostname`), before the shells, the syslog and SNMP use it.
 6. **Host SerDes.** Write `host.sds_mode` to `/proc/lan_sds/lan_sds_cfg`:
    for `auto` that is 0, what stock `runlansds.sh` writes on the 2IY3 (its
    `LAN_SDS_MODE`), before `boa`'s search takes over (`odi daemon`). A
@@ -137,8 +139,8 @@ In order:
     `omci_app` if it dies ([odi daemon](ymod-daemon.md)); dropbear in the
     foreground, key-only.
 15. **Console.** `inittab` respawns a root shell (BusyBox ash) on `ttyS0`
-    with no password (decided: physical access to the serial pins is
-    already full control). SSH logins get yash instead
+    with no password (physical access to the serial pins is already full
+    control: [decision 4](ymod-decisions.md)). SSH logins get yash instead
     ([Login shell](ymod-ssh.md)).
 
 ## odi init and odi daemon
@@ -198,8 +200,10 @@ cat /var/log/odi-init.log
   ([Logging and time](monitoring.md#syslog); `odi daemon --foreground` also
   prints them on stderr, `--passes N` runs N passes without sleeping, for
   tests). It refuses to start if another one runs
-  (`/var/run/odi/daemon.pid`). Everything runs under the same lock as the
-  CLI, so a pass is skipped while a command holds it.
+  (`/var/run/odi/daemon.pid`). The hardware passes run under the same lock
+  as the CLI, so they are skipped while a command holds it; the `sfpapp`
+  handler, the SNMP agent, the health check, DNS and NTP run every pass
+  regardless.
 - **`odi sshd`** execs `dropbear -F -E -s -p <ssh.port> -r
   /var/config/dropbear_ed25519_host_key` (`-s`: no passwords). At most 2
   interactive SSH sessions (with a PTY: a shell, `ssh -t`) at once: the

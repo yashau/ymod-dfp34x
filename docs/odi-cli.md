@@ -788,7 +788,7 @@ Run by the image's `rcS` and `inittab`, not by hand.
 
 | Command | Does |
 |---|---|
-| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host SerDes, RG and OMCI driver, management, switch, OMCI (files, `omci_app`), SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
+| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host name, host SerDes, RG and OMCI driver, management, switch, OMCI (files, `omci_app`), PON LED, laser pins, SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
 | `odi daemon [--foreground] [--passes <n>]` | the resident daemon: log ring and remote syslog, NTP, DNS, SNMP, `/metrics`, `br0`'s port, the PON CDR reset, the host SerDes search, `omci_app` supervision (a restart runs it with this boot's reboot keys), PON stall recovery, host link drop, confirm deadlines, re-asserting the management trap and enforced switch settings. Refuses to start while another runs. `--foreground` also prints its lines on stderr; `--passes <n>` runs n passes and exits (tests) |
 | `odi sshd` | execs dropbear: key-only, port `ssh.port`, the host key in `/var/config` |
 | `odi clock save` | saves the time to `/var/config/odi.clock` (the stick has no RTC); `inittab`'s shutdown action |

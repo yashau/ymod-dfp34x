@@ -300,6 +300,7 @@ calls above. v1 = exposed in the first release.
 | `metrics.*` | — | `odi daemon` | live | yes |
 | — (fixed) | `PON_LED_SPEC` (`startup`: `rtk_pon_led_SpecType_set`) | no key; `odi init` makes stock's write with its default, 0 | boot | fixed |
 | — (dropped) | `LBD_*` | not offered: a loop can only form on the host side of the one host link, where the host's STP handles it | — | no |
+| `system.hostname` | — | `/proc/sys/kernel/hostname`; syslog's HOSTNAME and `sysName` by default | live | yes |
 | `system.watchdog` | (`rc34`) | `/proc/watchdog/watchdog_flag` | reboot | yes |
 | `system.trial_timeout`, `trial_omci` | — | the trial guard | reboot | yes |
 | `system.safe_mode.boots` | — | [safe mode](odi-cli.md#system-safe-mode) | reboot | yes |

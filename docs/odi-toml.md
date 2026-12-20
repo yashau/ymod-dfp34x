@@ -334,7 +334,7 @@ data odi sends: [monitoring.md, Syslog](monitoring.md#syslog).
 | `targets` | up to 4 `host[:port]` (514); at boot a target gets the ring from the start |
 | `format` | `rfc5424` (default) or `rfc3164` |
 | `level` | least severe level sent to `targets`; the ring keeps all |
-| `hostname` | HOSTNAME field; empty = `odi` (never the GPON serial) |
+| `hostname` | HOSTNAME field; empty = `system.hostname` (never the GPON serial) |
 
 ```toml
 [log]
@@ -381,7 +381,7 @@ The host name, live; the rest is boot-time safety, all `reboot`.
 
 | Key | Note |
 |---|---|
-| `hostname` | the stick's host name, `ymod` by default: one DNS label (RFC 1123: 1..63 letters, digits and hyphens, not first or last). `odi init` sets it before anything else starts, `config apply` at once. Shell prompts show it; it is syslog's HOSTNAME and SNMP's `sysName` unless `log.hostname` or `snmp.sys_name` says otherwise. Safe mode, which ignores `odi.toml`, runs as `ymod` |
+| `hostname` | the stick's host name, `ymod` by default: one DNS label (RFC 1123: 1..63 letters, digits and hyphens, not first or last). `odi init` sets it before the shells, syslog and SNMP start, `config apply` at once. Shell prompts show it; it is syslog's HOSTNAME and SNMP's `sysName` unless `log.hostname` or `snmp.sys_name` says otherwise. Safe mode, which ignores `odi.toml`, runs as `ymod` |
 | `watchdog` | hardware watchdog |
 | `trial_timeout` | a trial boot of a new bank must be healthy within this many seconds (60..3600), else it reboots to the committed bank ([trial guard](ymod-upgrade.md#the-trial-guard)) |
 | `trial_omci` | `omci_app` running is part of "healthy" |

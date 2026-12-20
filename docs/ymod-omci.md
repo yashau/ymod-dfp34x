@@ -32,7 +32,7 @@ resident for it.
 | `flash get` key | Answer | Source |
 |---|---|---|
 | `GPON_SN` | `identity.gpon_sn` | fails while unset |
-| `PON_VENDOR_ID` | `identity.vendor_id`, else the serial's first 4 characters | configd: `RTKG` |
+| `PON_VENDOR_ID` | `identity.vendor_id`, else the serial's first 4 characters; fails unless 4 characters | configd: `RTKG` |
 | `HW_SERIAL_NO` | `identity.hw_serial` | |
 | `GPON_ONU_MODEL` | `identity.onu_model` (default `IGD`) | configd default |
 | `HW_HWVER` | `identity.hw_version` (default `RTL960x`) | configd default |
@@ -41,9 +41,9 @@ resident for it.
 | `MAC_KEY` | `identity.mac_key`; `auto`: the stock XML's key when the XML has the MAC too, else empty | a MAC without its key makes `omci_app` exit |
 | `OMCI_TM_OPT` | `omci.tm_option` (2) | `OMCI_TM_OPT_DEF` is 2 for every OLT mode |
 | `OMCC_VER`, `OMCI_SW_VER1/2` | `omci.olt_mode` table below | libmib `checkOMCImib` |
-| `PORT_REMAPPING` | `00,01,00,00` | configd's 4-byte default; `omci_app` splits on `,` and `strtoul`s each |
-| `OMCI_WAN_QOS_QUEUE_NUM`, `OMCI_FAKE_OK` | `1` | configd defaults |
-| `HW_CWMP_MANUFACTURER` | `Realtek` | configd default (hsq plugin only) |
+| `PORT_REMAPPING` | `omci.port_remapping` (default `00,01,00,00`) | configd's 4-byte default; `omci_app` splits on `,` and `strtoul`s each |
+| `OMCI_WAN_QOS_QUEUE_NUM`, `OMCI_FAKE_OK` | `omci.wan_qos_queues`, `omci.fake_ok` (default 1 each) | configd defaults |
+| `HW_CWMP_MANUFACTURER` | `identity.manufacturer` (default `Realtek`) | configd default (hsq plugin only) |
 
 `omci.olt_mode`, from libmib `checkOMCImib()` (`OMCI_SW_VER_DEF`,
 `OMCC_VER_DEF`; the mode names are the web UI's: Default, Huawei OLT,
@@ -159,7 +159,7 @@ checks) is not in the dumps.
 - **Software download**: it writes the image to `/tmp/img.tar` and runs
   `/etc/scripts/fwu_starter.sh`, which runs the `fwu.sh` inside it. The new
   image ships a `fwu_starter.sh` that logs and fails, so the OLT always sees a
-  failed download. There is no setting to allow it (decided).
+  failed download. There is no setting to allow it ([decision 1](ymod-decisions.md)).
 - **Activate / commit image**: it runs `/bin/nv setenv` on `sw_active`,
   `sw_commit`, `sw_tryactive` and reboots. An OLT commit would make the stock
   bank permanent. The real `nv` moves to `/bin/nv.real`; `/bin/nv` is `odi`,

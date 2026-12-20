@@ -295,9 +295,9 @@ Forwarding:
   `[<uptime s>.<ms>]`. Structured data, if any, is appended to the message.
 
 ```
-<26>1 2026-12-16T10:00:00.004211Z odi odi 412 gponDown [gponDown@1187710599 state="1" since="0"] GPON down: the ONU is in O1, not O5
-<3>1 - odi kernel - - [timeQuality tzKnown="1" isSynced="0"][meta sysUpTime="150"] eth0: link down
-<29>Dec 16 10:00:00 odi odi[412]: PON state O5 operation -> O2 standby [gpon@1187710599 state="O2" prev="O5"]
+<26>1 2026-12-16T10:00:00.004211Z ymod odi 412 gponDown [gponDown@1187710599 state="1" since="0"] GPON down: the ONU is in O1, not O5
+<3>1 - ymod kernel - - [timeQuality tzKnown="1" isSynced="0"][meta sysUpTime="150"] eth0: link down
+<29>Dec 16 10:00:00 ymod odi[412]: PON state O5 operation -> O2 standby [gpon@1187710599 state="O2" prev="O5"]
 ```
 
 odi's structured data uses SD-IDs `<name>@1187710599` (the same private

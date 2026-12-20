@@ -7,11 +7,13 @@ One process, one thread, a `poll()` loop with a 1-second pass:
 | always | log lines in from `/dev/log`, `/proc/kmsg` and `omci_app`'s FIFO, out to `log.targets`; DNS and NTP replies |
 | 1 s | an NTP query that is due, DNS timeouts |
 | 1 s | eth0.2 not a port of br0 (OMCI's `brctl delif`) → added back, with br0's MAC ([br0's port](ymod-management.md#br0s-port)) |
+| 1 s | the host's commands to user app 5 (stock `sfpapp`'s, [boot step 6](ymod-boot.md#new-boot-sequence)) read and dropped, counted for `show status`; if app 5 cannot be taken, retried every 60 s |
 | 2 s | PON link: signal without sync → reset the SerDes CDR (`pon.cdr_reset`; stock `pondetect`), logged once per episode; a PON state change is logged with `[gpon@1187710599 state=... prev=...]` |
 | 2 s | `host.sds_mode = "auto"`: stock `boa`'s host search, below |
 | 5 s | a pending `config apply --confirm`: the deadline and the MAC trial check (the timer child of `config apply` is not forked while the daemon runs) |
 | 5 s | `omci_app` gone at two checks in a row → started again, at most once a minute; not during a MAC trial (there its exit means `mac_check` failed and the confirm rolls back), not while `identity.gpon_sn` is empty |
 | 5 s | the ONU stuck in O2..O4 with `omci_app` running → [PON stall recovery](#pon-stall-recovery) |
+| 5 s | once, from 120 s after start: SSH listening → the boot is healthy and `odi.boots` is cleared, except in safe mode ([safe mode](odi-cli.md#system-safe-mode)) |
 | 10 s | the [management trap](ymod-management.md#rg-init-and-the-lan-interface) missing from RG's ACL table → added again; after 3 checks in a row without it, no longer checked |
 | O5 +15, +45, +120 s, then 600 s | the OLT's upstream VLAN rules for the LAN port read and kept for `show status` and `probe`; a change is logged ([The LAN port's VLAN](ymod-vlan.md)) |
 | 10 s | storm control differs from the config → re-asserted (`switch.enforce_storm_control`). It compares each port/type enable, the meter index of each enabled one, and each meter's rate (in kbps to the 8 kbps the switch holds) and mode. The OLT's `Dot1RateLimiter` can change any of these (a Calix line binds the LAN port to its own 16 kbps meters); off by default |
@@ -56,11 +58,11 @@ The applied config is re-read only when `applied.toml` changes; its reboot
 keys come from `booted.toml`, so restarts of `omci_app` use what the boot
 started with. All state is
 static; nothing is allocated after start. Resident size: the MIPS binary is
-410 KB; of its `.bss` the daemon touches only the config, log, DNS, SNMP
+431 KB; of its `.bss` the daemon touches only the config, log, DNS, SNMP
 and file buffers (the 64 KB firmware buffers and the 32 KB U-Boot
 environment copies stay untouched). A host build (`-Os`, glibc), run as
-`odi daemon --foreground`, had 196 KB anonymous memory when logging, NTP
-and DNS went in, next to its text; the log ring adds its
+`odi daemon --foreground`, measured 196 KB anonymous memory with logging,
+NTP and DNS, next to its text; the log ring adds its
 `log.ring_kb` (16 KB) of RAM-file pages, counted once for the daemon and any
 `odi log`. Expect about 130 KB of private memory on the stick plus the ring
 and the text pages in use, which are shared with the page cache. `VmRSS` on

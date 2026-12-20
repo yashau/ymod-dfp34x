@@ -12,15 +12,14 @@ keeps BusyBox ash as `/bin/sh`: `rcS`, `odi`'s own commands, and the
 | yash, static | `/bin/yash` | `/etc/passwd` names it for root; listed in `/etc/shells`, or dropbear refuses the login |
 | completion scripts | `/usr/share/yash/completion/` (yash's load path) | yash's `INIT` and its scripts for `cd`, `set` and the job-control built-ins (`fw/yash/completion.list`); ours for `odi` (`fw/yash/completion/odi`). yash's scripts for external commands describe GNU and BSD tools, not BusyBox's applets, so they stay out |
 | login profile | `/.yash_profile` (root's home is `/`) | yash reads it instead of `/etc/profile`; it sources `/etc/profile`, so `PATH`, `HOME` and `TERM` match the console's |
-| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#` (the host name is [`system.hostname`](odi-toml.md#system), `ymod` by default), emacs keys, history |
+| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#` (the host name is [`system.hostname`](odi-toml.md#system), `ymod` by default), emacs keys, history (a command typed after a space stays out of it) |
 | safe mode's passwd | `/etc/odi/passwd.safe` | root with `/bin/sh` ([Safe mode](odi-cli.md#system-safe-mode)) |
 
-`ssh stick 'cmd'` runs `yash -c 'cmd'` (no profile, no rc), as it ran ash
-before. yash is a POSIX shell, but its `echo` follows `ECHO_STYLE`, which is
-unset: backslashes are interpreted and `-n` is printed, not taken. Commands
-sent over SSH use `printf`, or `sh -c '...'` for ash. The stick has no `scp`
-or SFTP server (dropbear is built with neither); files go over SSH's stdin:
-`ssh stick 'cat > /tmp/f' < f`.
+`ssh stick 'cmd'` runs `yash -c 'cmd'` (no profile, no rc). yash is a
+POSIX shell, but its `echo` follows `ECHO_STYLE`, which is unset:
+backslashes are interpreted and `-n` is printed, not taken. Commands sent
+over SSH use `printf`, or `sh -c '...'` for ash. Files go with `scp` and
+`sftp` ([SSH file transfer](#ssh-file-transfer)).
 
 **Terminal handling.** yash's line editing needs terminfo: `setupterm`,
 `tigetflag`, `tigetnum`, `tigetstr`, `tparm`, `tputs` and `del_curterm`, no
@@ -76,10 +75,9 @@ of those ways.
 has a size ceiling in `build-yash.sh`. Each interactive session is one
 yash process; with at most 2 interactive sessions (2 PTYs), that is at
 most 2 at once, plus one short-lived `odi __complete` per Tab on `odi`'s
-arguments. On the owner's stick (2026-12-20, the trial binary, stock
-firmware) a session is 508 kB resident idle (`VmRSS`) and about 950 kB at
-its peak (`VmHWM`, after completion), with about 9 MB of `MemFree` left;
-all four `TERM`s edit without a single NUL byte.
+arguments. Measured on a stick (stock firmware): a session is 508 kB
+resident idle (`VmRSS`) and about 950 kB at its peak (`VmHWM`, after
+completion); all four `TERM`s edit without a single NUL byte.
 
 ## SSH file transfer
 
