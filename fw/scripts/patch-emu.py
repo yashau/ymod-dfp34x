@@ -10,10 +10,12 @@ test must pass on out and fail on in (the stock code has the fault the
 patch fixes); either one going the other way fails the build. Needs
 python3-unicorn (the builder image has it).
 """
+import calendar
 import importlib.util
 import os
 import struct
 import sys
+import time
 
 try:
     import unicorn as uc
@@ -136,20 +138,23 @@ def cstr(d, o):
 
 
 def load_so(path, elfmod, imports):
-    """A Machine with the shared object at SO_BASE; imports maps an
-    undefined symbol's name to a python stub (a function) or a size (data,
-    zeroed). Other undefined functions return 0. Returns (machine,
-    {name: address} of its dynamic symbols)."""
+    """A Machine with the shared object at SO_BASE (an executable at the
+    addresses it is linked for); imports maps an undefined symbol's name
+    to a python stub (a function) or a size (data, zeroed). Other
+    undefined functions return 0. Returns (machine, {name: address} of
+    its dynamic symbols)."""
     with open(path, "rb") as f:
         d = f.read()
     elf = elfmod.Elf(os.path.basename(path), d)
     m = Machine(elf)
+    base = 0 if elf.type == 2 else SO_BASE      # ET_EXEC: linked where it runs
+    low = min(p[2] for p in elf.ph if p[0] == 1) & ~0xffff
     top = max(p[2] + p[5] for p in elf.ph if p[0] == 1)
-    m.u.mem_map(SO_BASE, (top + 0xffff) & ~0xffff)
+    m.u.mem_map(base + low, (top - low + 0xffff) & ~0xffff)
     dyn = {}
     for p in elf.ph:
         if p[0] == 1:
-            m.u.mem_write(SO_BASE + p[2], d[p[1]:p[1] + p[4]])
+            m.u.mem_write(base + p[2], d[p[1]:p[1] + p[4]])
         if p[0] == 2:
             for k in range(p[4] // 8):
                 t, v = struct.unpack_from(">ii", d, p[1] + 8 * k)
@@ -168,7 +173,7 @@ def load_so(path, elfmod, imports):
         st_name, st_value, st_size, st_info, _, st_shndx = struct.unpack_from(">IIIBBH", d, symtab + 16 * k)
         name = cstr(d, strtab + st_name)
         if st_shndx:
-            a = SO_BASE + st_value
+            a = base + st_value
         elif name in imports:
             v = imports[name]
             a = m.alloc(v) if isinstance(v, int) else m.stub(name, v)
@@ -181,10 +186,10 @@ def load_so(path, elfmod, imports):
         syms.append(a)
         if name:
             addr[name] = a
-    got = SO_BASE + dyn[DT_PLTGOT]
+    got = base + dyn[DT_PLTGOT]
     for k in range(local):
         if k >= 2:
-            m.wr32(got + 4 * k, m.rd32(got + 4 * k) + SO_BASE)
+            m.wr32(got + 4 * k, m.rd32(got + 4 * k) + base)
     for k in range(gotsym, nsym):
         m.wr32(got + 4 * (local + k - gotsym), syms[k])
     if DT_REL in dyn:                       # .rel.dyn, as the loader finds it
@@ -192,8 +197,8 @@ def load_so(path, elfmod, imports):
         for k in range(dyn.get(DT_RELSZ, 0) // 8):
             r_off, info = struct.unpack_from(">II", d, rel + 8 * k)
             if info & 0xff == 3:            # R_MIPS_REL32
-                a = SO_BASE + r_off
-                m.wr32(a, m.rd32(a) + (syms[info >> 8] if info >> 8 else SO_BASE))
+                a = base + r_off
+                m.wr32(a, m.rd32(a) + (syms[info >> 8] if info >> 8 else base))
     return m, addr
 
 
@@ -697,8 +702,66 @@ def _lm_auto(path, elfmod):
     return "auto: rule unchanged (" + ", ".join(out) + ")"
 
 
+def test_omci_no_settime(path, elfmod):
+    """omci_app's OMCI_OnSync (0x410ca0), the handler of G.988's
+    Synchronize time (message type 24), with a message whose contents
+    (msg+16) are 2026-12-20 19:00:08: the clock is never set, and the
+    OLT gets the response stock gives when it set the clock (the PM
+    interval sync requested, contents cleared, flag 1 at msg+17). Before
+    it, all-zero contents: no clock, the same PM sync, flag 0 (stock and
+    patched alike)."""
+    calls = {"settime": [], "pm": [], "resp": []}
+
+    def memset(m):
+        m.u.mem_write(m.r("a0"), bytes([m.r("a1") & 0xff]) * m.r("a2"))
+        return m.r("a0")
+
+    def all_zero(m):
+        # libomci_gos.so's (0x1850): 1 when a byte is not zero, despite its name
+        return int(any(m.u.mem_read(m.r("a0"), m.r("a1"))))
+
+    def mktime(m):
+        # uClibc's mktime with no TZ and no /etc/TZ (the image's): UTC
+        sec, mn, hour, mday, mon, year = struct.unpack(">6i", m.u.mem_read(m.r("a0"), 24))
+        return calendar.timegm((year + 1900, mon + 1, mday, hour, mn, sec))
+
+    def settime(m):
+        calls["settime"].append((m.r("a0"), m.rd32(m.r("a1"))))
+        return 0
+
+    def pm(m):
+        calls["pm"].append((m.r("a0"), m.rd32(m.r("a1"))))
+        return 0
+
+    def resp(m):
+        calls["resp"].append(bytes(m.u.mem_read(m.r("a0") + 16, 32)))
+        return 0
+
+    imports = {"memset": memset, "omci_util_is_allZero": all_zero, "GOS_Htons": lambda m: m.r("a0") & 0xffff,
+               "mktime": mktime, "clock_settime": settime}
+    m, addr = load_so(path, elfmod, imports)
+    m.replace(addr["omci_pm_sync_request_updater"], pm)     # omci_app's own
+    m.replace(addr["OMCI_ResponseMsg"], resp)
+    for what, body, flag in (("all-zero contents", b"", 0),
+                             ("2026-12-20 19:00:08", struct.pack(">HBBBBB", 2026, 12, 20, 19, 0, 8), 1)):
+        for v in calls.values():
+            del v[:]
+        msg = m.alloc(64, bytes(16) + body)
+        m.call(addr["OMCI_OnSync"], [msg])
+        if calls["settime"]:
+            clk, sec = calls["settime"][0]
+            raise Fail("%s: clock_settime(%d, %s UTC): the OLT's fields taken as UTC" % (
+                what, clk, time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(sec))))
+        check(calls["pm"] == [(1, 1)], "%s: PM sync requests %s, want [(1, 1)]" % (what, calls["pm"]))
+        want = bytes([0, flag]) + bytes(30)
+        check(calls["resp"] == [want], "%s: responses %s, want contents %s" % (
+            what, [r.hex() for r in calls["resp"]], want.hex()))
+    return "clock never set; PM sync requested, response flag 1 (stock's after a set)"
+
+
 TESTS = {"pf-rg-untag": test_pf_rg_untag, "rate-limiter-pir": test_rate_limiter_pir,
-         "ext-vlan-off": test_ext_vlan_off, "libomci-mib": test_libomci_mib}
+         "ext-vlan-off": test_ext_vlan_off, "libomci-mib": test_libomci_mib,
+         "omci-no-settime": test_omci_no_settime}
 ROOT = None             # the root the files are in (main)
 
 
