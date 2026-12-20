@@ -87,7 +87,8 @@ code supports:
 olt_mode = "huawei"               # Huawei's software and OMCC versions
 
 [vlan]
-mode = "pvid"                     # router untagged; vid 0 = the OLT's VID (100 here)
+mode = "pvid"                     # router untagged
+vid = 100                         # pinned: this OLT also carries 400, 700, ...
 ```
 
 The identity goes in `[identity]` as in [odi-toml.md](odi-toml.md#identity).
@@ -95,17 +96,19 @@ yMod is always a bridge (no `DEVICE_TYPE`). A stick set up on stock as above
 imports all of it on yMod's first boot, PVID mode included.
 
 - `vlan.mode = "pvid"`, first: it is what works on stock for this
-  setup (the 2IY3's transparent mode strips the tag downstream, above). With
-  `vlan.vid = 0` odi takes the OLT's single service VID; or pin it with
-  `vlan.vid = 100`. `vid` is the PON-side VID; `odi show status`'s `pvid` and
-  `vlan` lines show which VID is used and what the OLT expects
-  ([odi-toml.md](odi-toml.md#vlan)).
-- `vlan.mode = "auto"`, second: the OLT's rules as given, the router tags
-  the service VLAN. Untested; it may hit the same downstream stripping as
-  stock's transparent mode.
+  setup (the 2IY3's transparent mode strips the tag downstream, above). Pin
+  `vlan.vid = 100`: this OLT carries several VLANs (400, 700, ...), and
+  `vid = 0` takes the OLT's VID only when it gives a single one, so it would
+  leave the manual PVID off. Only VLAN 100 reaches the router. `vid` is the
+  PON-side VID; `odi show status`'s `pvid` and `vlan` lines show which VID
+  is used and what the OLT expects ([odi-toml.md](odi-toml.md#vlan)).
+- `vlan.mode = "auto"`, second, and the only way to reach the other VLANs:
+  the OLT's rules as given, the router tags each VLAN it uses. Untested; it
+  may hit the same downstream stripping as stock's transparent mode.
 
 ```sh
 odi set vlan.mode pvid
+odi set vlan.vid 100
 odi config apply                  # [vlan] is used from the next boot
 ```
 
