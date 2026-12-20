@@ -73,6 +73,37 @@ mknod -m 666 "$R/dev/null" c 1 3
 mknod -m 666 "$R/dev/zero" c 1 5
 mknod -m 666 "$R/dev/random" c 1 8
 mknod -m 666 "$R/dev/urandom" c 1 9
+# dropbear re-execs itself for every connection (DROPBEAR_REEXEC):
+# fexecve() on an O_CLOEXEC descriptor of its own binary. musl's fexecve is
+# execveat(fd, "", AT_EMPTY_PATH), and only on ENOSYS execve of
+# /proc/self/fd/<fd>. The stick's kernel (2.6.30) has no execveat, so there
+# it takes the /proc path (rcS mounts /proc); this kernel has execveat, and
+# for a close-on-exec descriptor binfmt_misc refuses it with ENOENT unless
+# the handler opens the binary itself (flag O, implied by C): the
+# interpreter could not reach /dev/fd/<fd> once it is closed (dropbear
+# then logs "fexecve failed, disabling re-exec: No such file or
+# directory" and serves the connection in the forked child). A handler
+# without it is registered again with O added. /proc is mounted in the
+# chroot as on the stick.
+echo "test-sftp: binfmt qemu-mips: $(sed -n 's/^flags: //p' "$BF") ($(sed -n 's/^interpreter //p' "$BF"))"
+case $(sed -n 's/^flags: //p' "$BF") in
+*O* | *C*) ;;
+*)
+	bf_flags=$(sed -n 's/^flags: //p' "$BF")
+	bf_interp=$(sed -n 's/^interpreter //p' "$BF")
+	bf_off=$(sed -n 's/^offset //p' "$BF")
+	bf_magic=$(sed -n 's/^magic //p' "$BF" | sed 's/../\\x&/g')
+	bf_mask=$(sed -n 's/^mask //p' "$BF" | sed 's/../\\x&/g')
+	echo -1 > "$BF"
+	printf ':qemu-mips:M:%s:%s:%s:%s:%sO\n' "$bf_off" "$bf_magic" "$bf_mask" "$bf_interp" "$bf_flags" \
+		> /proc/sys/fs/binfmt_misc/register
+	grep -q '^flags:.*O' "$BF" || die "could not register qemu-mips with the O flag"
+	echo "test-sftp: binfmt qemu-mips registered again: $(sed -n 's/^flags: //p' "$BF")"
+	;;
+esac
+mkdir -p "$R/proc"
+mount -t proc proc "$R/proc"
+trap 'umount "$R/proc" 2> /dev/null || true' EXIT
 # Without binfmt's F flag the kernel opens the interpreter in the chroot.
 if ! grep -q '^flags:.*F' "$BF"; then
 	interp=$(sed -n 's/^interpreter //p' "$BF")
@@ -90,6 +121,7 @@ SPID=$!
 stop() {
 	kill "$SPID" 2> /dev/null || true
 	wait "$SPID" 2> /dev/null || true
+	umount "$R/proc" 2> /dev/null || true
 	[ "$fails" -eq 0 ] || { echo "test-sftp: dropbear's log:" >&2; sed 's/^/  /' "$D/dropbear.log" >&2; }
 }
 trap stop EXIT
@@ -191,6 +223,14 @@ for sh in $shells; do
 	done
 	ssh_ 'rm -rf /srv/t' || fail "$t: clean up"
 done
+
+# Every connection went through dropbear's re-exec, as on the stick.
+if grep -q 'fexecve failed' "$D/dropbear.log"; then
+	grep 'fexecve' "$D/dropbear.log" | head -3 >&2
+	fail "dropbear re-execs itself for each connection"
+else
+	pass "dropbear re-execs itself for each connection"
+fi
 
 [ $fails -eq 0 ] || { echo "test-sftp: $fails failure(s)" >&2; exit 1; }
 echo "test-sftp: all passed"
