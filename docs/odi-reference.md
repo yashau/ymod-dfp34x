@@ -106,7 +106,7 @@ Defaults are TOML values, as in `odi.toml`.
 | Key | Type | Values | Default | Applies | Description |
 |---|---|---|---|---|---|
 | `vlan.mode` | enum | `auto`, `pvid` | `"auto"` | reboot | auto: the OLT's VLAN rules as given, the router tags what they expect; pvid: untagged router, single-VLAN service only (2IY3: the OLT's VLAN translation off) |
-| `vlan.vid` | integer | 0 to 4094 | `0` | reboot | vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates |
+| `vlan.vid` | integer | 0 to 4094 | `0` | reboot | vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates; 0: the VID of the OLT's own rule, read in O5 and followed when it changes |
 | `vlan.priority` | integer | 0 to 7 | `0` | reboot | 802.1p priority for vlan.mode = pvid; that mode needs the OLT's ME 84 VLAN filter for vlan.vid; downstream, pf_rg's rule removes the tag from frames with this p-bit (TagPri), the VLAN's untag set from the others |
 
 ### [host]
