@@ -119,6 +119,11 @@ absent "$T/run/config-unmounted"
 # auto boots in 0, what stock 2IY3's runlansds.sh writes (its
 # LAN_SDS_MODE); boa's search then takes over (odi daemon)
 has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
+# the host name (system.hostname's default) before anything else runs
+has '^write /proc/sys/kernel/hostname ymod$' "$T/log"
+has '^  host name ymod$' "$T/out"
+first=$(grep '^write /proc/' "$T/log" | head -1)
+if [ "$first" = "write /proc/sys/kernel/hostname ymod" ]; then ok; else bad "first /proc write: $first"; fi
 # boa writes 0x021808 only with 1 (fiber mode)
 lacks 'reg set 0xbb021808' "$T/log"
 # stock runlansds.sh: sfp_app 1 right after the SerDes mode
@@ -1427,11 +1432,13 @@ if [ $? = 1 ]; then ok; else bad "nv setenv sw_tryactive not refused"; fi
 echo "root=31:5" >"$R/proc/cmdline"
 reboot
 rm -f "$T/cfg/odi.boots" "$T/run/safe-mode"
-printf '[identity]\ngpon_sn = "ABCD12345678"\n[management]\naddress = "10.9.9.9/24"\n[log]\ntargets = ["192.0.2.7"]\n' >"$T/cfg/odi.toml"
+printf '[identity]\ngpon_sn = "ABCD12345678"\n[management]\naddress = "10.9.9.9/24"\n[log]\ntargets = ["192.0.2.7"]\n[system]\nhostname = "edge-1"\n' >"$T/cfg/odi.toml"
 for _ in 1 2 3; do
 	reboot
+	: >"$T/log"
 	KEEP_BOOTS=1 run 0 init
 	lacks 'SAFE MODE' "$T/out"
+	has '^write /proc/sys/kernel/hostname edge-1$' "$T/log"
 done
 has '^3$' "$T/cfg/odi.boots"
 reboot
@@ -1442,6 +1449,8 @@ has 'SAFE MODE: omci_app not started' "$T/out"
 # SSH logins get ash: safe mode's passwd over the image's (yash)
 has '^bind /etc/odi/passwd.safe on /etc/passwd$' "$T/log"
 has 'SAFE MODE: /etc/odi/passwd.safe mounted over /etc/passwd: SSH logins get BusyBox ash' "$T/out"
+# odi.toml is not used: the default host name
+has '^write /proc/sys/kernel/hostname ymod$' "$T/log"
 # safe mode loads the stock pf_rg.ko, and mounts no patched library
 lacks '^bind /lib/odi/pf_rg.ko ' "$T/log"
 lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so ' "$T/log"

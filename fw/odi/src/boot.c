@@ -937,6 +937,9 @@ static int init_steps(const struct hw *h, FILE *o)
 	STEP(o, "clock");
 	fails += clock_restore(h, o);
 	fails += step_config(h, o, cfg_ok, safe, c);
+	/* before the shells, the daemon's syslog and SNMP */
+	STEP(o, "host name");
+	fails += apply_hostname(c, h, o) != 0;
 	guard_configure((unsigned)cfg_int(c, K("system.trial_timeout")),
 			(int)cfg_int(c, K("system.trial_omci")), (int)cfg_int(c, K("ssh.port")));
 

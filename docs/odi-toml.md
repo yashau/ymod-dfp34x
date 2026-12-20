@@ -367,10 +367,11 @@ allowed_sources = ["10.0.2.10"]
 
 ## [system]
 
-Boot-time safety. All `reboot`.
+The host name, live; the rest is boot-time safety, all `reboot`.
 
 | Key | Note |
 |---|---|
+| `hostname` | the stick's host name, `ymod` by default: one DNS label (RFC 1123: 1..63 letters, digits and hyphens, not first or last). `odi init` sets it before anything else starts, `config apply` at once. Shell prompts show it; it is syslog's HOSTNAME and SNMP's `sysName` unless `log.hostname` or `snmp.sys_name` says otherwise. Safe mode, which ignores `odi.toml`, runs as `ymod` |
 | `watchdog` | hardware watchdog |
 | `trial_timeout` | a trial boot of a new bank must be healthy within this many seconds (60..3600), else it reboots to the committed bank ([trial guard](custom-firmware.md#the-trial-guard)) |
 | `trial_omci` | `omci_app` running is part of "healthy" |
@@ -378,6 +379,7 @@ Boot-time safety. All `reboot`.
 
 ```toml
 [system]
+hostname = "ont-flat-3"
 trial_timeout = 300               # slow host link
 
 [system.safe_mode]
@@ -470,7 +472,7 @@ community = ""                    # secret
 listen = ""
 port = 161
 allowed_sources = []
-sys_name = ""
+sys_name = ""                     # "" = system.hostname
 sys_location = ""
 sys_contact = ""
 trap_receivers = []               # host[:port], 162
@@ -482,7 +484,7 @@ ring_kb = 16                      # 4 | 8 | 16 | 32 | 64
 targets = []                      # host[:port], 514
 format = "rfc5424"                # rfc5424 | rfc3164
 level = "info"
-hostname = ""                     # "" = odi
+hostname = ""                     # "" = system.hostname
 
 [ntp]                             # live
 servers = []                      # host[:port], 123
@@ -495,7 +497,8 @@ listen = ""
 port = 9100
 allowed_sources = []
 
-[system]                          # reboot
+[system]                          # reboot (hostname: live)
+hostname = "ymod"
 watchdog = true
 trial_timeout = 180
 trial_omci = true

@@ -8,9 +8,9 @@ do not edit. Method, SerDes tables, batches and decisions:
 
 | Device | a: key exists | b: needs a key | c: read-only state | d: out of scope | functions |
 |---|---|---|---|---|---|
-| 2iy3 | 177 | 3 | 219 | 1299 | 1698 |
-| 2c3 | 165 | 2 | 212 | 1009 | 1388 |
-| either (rows) | 187 | 4 | 219 | 1336 | 1746 |
+| 2iy3 | 178 | 3 | 219 | 1299 | 1699 |
+| 2c3 | 166 | 2 | 212 | 1009 | 1389 |
+| either (rows) | 188 | 4 | 219 | 1336 | 1747 |
 
 | Source | a | b | c | d |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | file | 0 | 0 | 0 | 2 |
 | boot | 4 | 0 | 0 | 8 |
 | daemon | 1 | 0 | 0 | 8 |
-| odi | 20 | 0 | 0 | 0 |
+| odi | 21 | 0 | 0 | 0 |
 | serdes | 13 | 1 | 0 | 2 |
 | rtdrv | 29 | 0 | 194 | 963 |
 
@@ -116,6 +116,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | `log.ring_kb` | odi log ring in RAM (stock syslogd -C64) |
 | `log.format` | odi remote syslog format |
 | `log.hostname` | odi syslog HOSTNAME field |
+| `system.hostname` | odi host name (stock leaves it unset) |
 | `ntp.interval` | odi SNTP sync interval |
 | `ntp.step_ms` | odi SNTP step threshold |
 | `snmp.enable,snmp.community,snmp.listen,snmp.port,snmp.allowed_sources` | odi SNMP agent (v2c, read-only) |

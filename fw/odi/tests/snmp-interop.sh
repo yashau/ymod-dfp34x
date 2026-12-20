@@ -127,6 +127,19 @@ has 'Timeout' "$T/wrong"
 tools snmpset -v2c -c c0mm -r0 -t2 "127.0.0.1:$PORT" 1.3.6.1.2.1.1.5.0 s x >"$T/set" 2>&1
 has 'noAccess' "$T/set"
 
+# snmp.sys_name empty: sysName is system.hostname
+for a in "unset snmp.sys_name" "set system.hostname edge-1" "config apply"; do
+	# shellcheck disable=SC2086 # $a is the words of one odi command
+	ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" \
+		"$ODI" $a >"$T/cmd" 2>&1 || { bad "odi $a failed"; cat "$T/cmd" >&2; }
+done
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	tools snmpget -v2c -c c0mm -r0 -t2 "127.0.0.1:$PORT" 1.3.6.1.2.1.1.5.0 >"$T/name" 2>&1
+	grep -q 'edge-1' "$T/name" && break
+	sleep 1
+done
+has 'STRING: "\{0,1\}edge-1"\{0,1\}$' "$T/name"
+
 # traps: coldStart, then the fake's raised SD alarm
 for _ in 1 2 3 4 5 6 7 8 9 10; do
 	grep -q 'odiAlarmRaised' "$T/traps" && break

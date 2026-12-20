@@ -283,6 +283,23 @@ int chk_hostname_or_empty(const char *s, char *m, size_t cap)
 	return *s ? chk_hostname(s, m, cap) : 0;
 }
 
+/* One DNS label (RFC 1123): 1..63 letters, digits and hyphens, neither
+ * first nor last a hyphen. */
+int chk_label(const char *s, char *m, size_t cap)
+{
+	size_t n = strlen(s), i;
+
+	if (!n || n > 63)
+		return msg(m, cap, "must be 1 to 63 characters");
+	for (i = 0; i < n; i++)
+		if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') ||
+		      (s[i] >= '0' && s[i] <= '9') || s[i] == '-'))
+			return msg(m, cap, "only letters, digits and hyphens");
+	if (s[0] == '-' || s[n - 1] == '-')
+		return msg(m, cap, "must not begin or end with a hyphen");
+	return 0;
+}
+
 int parse_host_port(const char *s, char *host, size_t hcap, unsigned *port)
 {
 	const char *c = strchr(s, ':');
@@ -598,7 +615,8 @@ const struct key reg_keys[] = {
 	I("snmp.port", AC_LIVE, BK_DAEMON, 0, 1, 65535, "161", "UDP port the agent listens on"),
 	L("snmp.allowed_sources", AC_LIVE, BK_DAEMON, 0, 0, 8, 18, chk_source, "[]",
 	  "addresses or a.b.c.d/n networks allowed to query; empty = any"),
-	S("snmp.sys_name", AC_LIVE, BK_DAEMON, 0, 63, chk_printable, "\"\"", "sysName"),
+	S("snmp.sys_name", AC_LIVE, BK_DAEMON, 0, 63, chk_printable, "\"\"",
+	  "sysName; empty = system.hostname"),
 	S("snmp.sys_location", AC_LIVE, BK_DAEMON, 0, 63, chk_printable, "\"\"", "sysLocation"),
 	S("snmp.sys_contact", AC_LIVE, BK_DAEMON, 0, 63, chk_printable, "\"\"", "sysContact"),
 	L("snmp.trap_receivers", AC_LIVE, BK_DAEMON, 0, 0, 4, 80, chk_receiver, "[]",
@@ -616,7 +634,7 @@ const struct key reg_keys[] = {
 	E("log.level", AC_LIVE, BK_DAEMON, 0, en_log_level, "\"info\"",
 	  "the least severe level sent to log.targets (the ring keeps all)"),
 	S("log.hostname", AC_LIVE, BK_DAEMON, 0, 63, chk_hostname_or_empty, "\"\"",
-	  "HOSTNAME in remote syslog; empty = \"odi\""),
+	  "HOSTNAME in remote syslog; empty = system.hostname"),
 
 	L("ntp.servers", AC_LIVE, BK_DAEMON, 0, 0, 4, 80, chk_host_port, "[]",
 	  "SNTP servers, host[:port], tried in turn; empty = no NTP"),
@@ -633,6 +651,8 @@ const struct key reg_keys[] = {
 	L("metrics.allowed_sources", AC_LIVE, BK_DAEMON, 0, 0, 8, 18, chk_source, "[]",
 	  "addresses or a.b.c.d/n allowed to scrape; empty = any"),
 
+	S("system.hostname", AC_LIVE, BK_HOSTNAME, 0, 63, chk_label, "\"ymod\"",
+	  "the stick's host name, one DNS label: shell prompts, syslog, SNMP sysName"),
 	B("system.watchdog", AC_REBOOT, BK_BOOT, 0, "true", "hardware watchdog"),
 	I("system.trial_timeout", AC_REBOOT, BK_BOOT, 0, 60, 3600, "180",
 	  "trial boot of a new bank: seconds to prove healthy, else reboot to the committed bank"),

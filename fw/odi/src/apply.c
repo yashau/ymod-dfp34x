@@ -415,6 +415,19 @@ int apply_sshkeys(const struct cfg *c, FILE *out)
 	return 0;
 }
 
+int apply_hostname(const struct cfg *c, const struct hw *hw, FILE *out)
+{
+	const char *n = cfg_str(c, K("system.hostname"));
+	int rc = hw->write_proc(hw->ctx, ODI_HOSTNAME_PROC, n);
+
+	if (rc) {
+		fprintf(out, "  host name %s: %s\n", n, strerror(-rc));
+		return -1;
+	}
+	fprintf(out, "  host name %s\n", n);
+	return 0;
+}
+
 /* A copy someone marked "# DEBUG_MODE=<non-zero>" is kept, as stock
  * runomci.sh does. */
 static int debug_copy(int which)
@@ -535,6 +548,8 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 		bad += apply_port(to, &hw->rt, out) != 0;
 	if (HAS(BK_SSHKEYS))
 		bad += apply_sshkeys(to, out) != 0;
+	if (HAS(BK_HOSTNAME))
+		bad += apply_hostname(to, hw, out) != 0;
 	if (HAS(BK_MGMT)) {
 		/* the RG LAN interfaces, then br0, as odi init orders them;
 		 * not for management.gateway alone. br0's MAC (identity.mac)
