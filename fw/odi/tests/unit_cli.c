@@ -488,7 +488,6 @@ static void gen(struct pos *p, int n, const struct cli_node *node, unsigned used
 	}
 }
 
-/* NOLINTNEXTLINE(misc-no-recursion): the grammar's depth, a few levels */
 /* A description is a plain phrase on one line: yash puts it in
  * parentheses itself, ash lists it after the word */
 static void plain_help(const char *name, const char *help)
@@ -500,6 +499,7 @@ static void plain_help(const char *name, const char *help)
 	}
 }
 
+/* NOLINTNEXTLINE(misc-no-recursion): the grammar's depth, a few levels */
 static void test_grammar_shape(const struct cli_node *n, int top)
 {
 	const char *names[CLI_WORDS_MAX];
@@ -1035,13 +1035,14 @@ static void check_hidden(const struct cli_node *node, char **path, int n)
 
 	if (n + 1 >= W_MAX)
 		return;
+	for (j = 0; j < n; j++)
+		words[j] = path[j];
 	for (i = 0; node->subs && node->subs[i].name; i++) {
 		const struct cli_node *c = &node->subs[i];
 
 		if (c->flags & CF_HIDDEN) {
 			for (l = 0; l <= (int)strlen(c->name); l++) {
 				snprintf(pre, sizeof(pre), "%.*s", l, c->name);
-				memcpy(words, path, sizeof(words[0]) * (size_t)n);
 				words[n] = pre;
 				m = complete(words, n + 1, got);
 				for (j = 0; j < m; j++)
@@ -1055,7 +1056,6 @@ static void check_hidden(const struct cli_node *node, char **path, int n)
 				}
 				hidden_checks++;
 			}
-			memcpy(words, path, sizeof(words[0]) * (size_t)n);
 			words[n] = exec_arg(c->name);
 			CHECK(resolve(words, n + 1, out, err, sizeof(err)) == 0 &&
 			      !strcmp(out[n], c->name));
