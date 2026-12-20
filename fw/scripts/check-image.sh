@@ -16,6 +16,11 @@
 #  - SFTP or scp would not work: dropbearmulti's sftp subsystem path
 #    (SFTPSERVER_PATH) must be $SFTP_SERVER, which must be our audited,
 #    executable sftp-server; /bin/scp must be dropbearmulti, with scp in it;
+#  - a way in would be locked: root's login shell in /etc/passwd (SSH)
+#    and in /etc/odi/passwd.safe (SSH in safe mode) must be in the image,
+#    executable, listed in /etc/shells (dropbear refuses a login whose
+#    shell is not), and run `-c 'echo ok'` under qemu; the ttyS0
+#    console's shell (inittab) the same, but for /etc/shells;
 #  - /etc/odi/manifest is missing, malformed, for another device, or its
 #    payload_sha256 isn't the image's (fw/scripts/payload-sha256.py); or the
 #    sidecar <rootfs.bin>.manifest, if there is one, doesn't match the image.
@@ -29,7 +34,7 @@ IMG=$1
 KEEP=${KEEP:-$FW/image/keep}
 PATCHES=${PATCHES:-$FW/image/patches}
 X=$WORK/check
-OURS="bin/busybox bin/dropbearmulti ${SFTP_SERVER#/} bin/odi"
+OURS="bin/busybox bin/dropbearmulti ${SFTP_SERVER#/} bin/odi bin/yash"
 bad=0
 problem() { echo "check-image: $*" >&2; bad=1; }
 
@@ -121,6 +126,46 @@ for f in $(cd "$X" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); do
 	done
 done
 
+# The ways in. A path in the image, links followed inside it (at most 8).
+in_image() { # <absolute path>: prints the file it names in $X, or fails
+	ii_p=$X$1
+	ii_n=0
+	while [ -L "$ii_p" ] && [ $ii_n -lt 8 ]; do
+		ii_t=$(readlink "$ii_p")
+		case $ii_t in /*) ii_p=$X$ii_t ;; *) ii_p=$(dirname "$ii_p")/$ii_t ;; esac
+		ii_n=$((ii_n + 1))
+	done
+	[ -f "$ii_p" ] && echo "$ii_p"
+}
+shell_ok() { # <what> <shell> <in /etc/shells: 1 or 0>
+	so_f=$(in_image "$2") || { problem "$1: $2 is not in the image"; return; }
+	[ -x "$so_f" ] || { problem "$1: $2 is not executable"; return; }
+	if [ "$3" = 1 ] && ! grep -qxF "$2" "$X/etc/shells" 2>/dev/null; then
+		problem "$1: $2 is not in /etc/shells: dropbear would refuse the login"
+	fi
+	# argv[0] is the shell's own name (BusyBox picks the applet by it)
+	so_out=$(qemu-mips -0 "$2" "$so_f" -c 'echo ok' 2>&1) || true
+	[ "$so_out" = ok ] || problem "$1: $2 -c 'echo ok' printed '$so_out'"
+}
+root_shell() { # <passwd file>: root's shell, or nothing
+	sed -n 's/^root:[^:]*:0:0:[^:]*:[^:]*:\(.*\)$/\1/p' "$1" 2>/dev/null | head -n 1
+}
+logins=
+for pw in etc/passwd etc/odi/passwd.safe; do
+	s=$(root_shell "$X/$pw")
+	logins="$logins $s"
+	if [ -z "$s" ]; then
+		problem "/$pw: no root entry (uid 0) with a shell"
+	else
+		shell_ok "/$pw (root's login shell)" "$s" 1
+	fi
+done
+c=$(sed -n 's/^ttyS0::respawn:-\{0,1\}\([^ ]*\).*$/\1/p' "$X/etc/inittab" 2>/dev/null | head -n 1)
+if [ -z "$c" ]; then
+	problem "/etc/inittab: no shell respawned on ttyS0"
+else
+	shell_ok "ttyS0 console" "$c" 0
+fi
 # SFTP and scp. dropbear runs the sftp subsystem as "<login shell> -c
 # <SFTPSERVER_PATH>", and legacy "scp -O" as "<login shell> -c 'scp -t
 # ...'", which finds /bin/scp on dropbear's PATH.
@@ -136,6 +181,6 @@ qemu-mips -0 scp "$X/bin/dropbearmulti" 2>&1 | head -n 1 | grep -q '^usage: scp 
 	problem "dropbearmulti: no scp in it"
 rm -rf "$X"
 
-[ $ours -eq 4 ] || problem "expected our 4 binaries, found $ours"
+[ $ours -eq 5 ] || problem "expected our 5 binaries, found $ours"
 [ $bad -eq 0 ] || { echo "check-image: FAIL" >&2; exit 1; }
-echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, all NEEDED present, manifest verified, sftp-server at $SFTP_SERVER, scp)"
+echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells$logins and the console's $c run, sftp-server at $SFTP_SERVER, scp)"

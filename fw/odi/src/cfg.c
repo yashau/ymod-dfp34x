@@ -93,6 +93,13 @@ const char *cfg_str(const struct cfg *c, int k)
 	return o->pool + v->off;
 }
 
+const char *cfg_str_or_host(const struct cfg *c, int k)
+{
+	const char *s = cfg_str(c, k);
+
+	return *s ? s : cfg_str(c, K("system.hostname"));
+}
+
 unsigned cfg_list_n(const struct cfg *c, int k)
 {
 	const struct cfg *o;

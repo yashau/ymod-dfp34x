@@ -2,10 +2,11 @@
 # Build the firmware's programs for the DFP-34X-2IY3 in the builder container.
 #
 #   fw/build.sh           builder image if missing, then BusyBox, dropbear,
-#                         OpenSSH's sftp-server and odi (after its host
-#                         tests) into fw/out/, audit every
-#                         MIPS binary, qemu smoke test, ash's Tab completion of
-#                         odi through a pty (host builds), image assembler test
+#                         OpenSSH's sftp-server, yash and odi (after its
+#                         host tests) into fw/out/, audit every MIPS binary,
+#                         qemu smoke test, ash's Tab completion of odi
+#                         through a pty (host builds), yash on a
+#                         pseudo-terminal (test-yash.sh), image assembler test
 #                         on a synthetic rootfs (fw/build-image.sh builds the
 #                         real image). ODI_DEBUG=1: the debug flavour (below).
 #   fw/build.sh image     only make sure the builder image exists
@@ -95,11 +96,13 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/var/tmp \
 		sh $S/build-busybox.sh
 		sh $S/build-dropbear.sh
 		sh $S/build-sftp-server.sh
+		sh $S/build-yash.sh
 		sh $S/build-odi.sh
-		sh /repo/fw/build/audit.sh /out/*
+		sh /repo/fw/build/audit.sh /out/busybox /out/dropbearmulti /out/sftp-server /out/yash /out/odi
 		sh $S/test-audit.sh
 		sh $S/smoke.sh
 		sh $S/test-busybox-complete.sh
+		sh $S/test-yash.sh
 		sh $S/test-image.sh
 	'
 ls -l "$FW/out"

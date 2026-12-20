@@ -434,6 +434,20 @@ run 0 config confirm
 has 'baked$' "$T/run/authorized_keys"
 has 'cfg$' "$T/run/authorized_keys"
 
+# -- system.hostname: one DNS label, live
+for h in -edge edge- 'ed ge' edge.lan ''; do
+	run 1 set system.hostname "$h"
+done
+run 1 set system.hostname 1234567890123456789012345678901234567890123456789012345678901234
+: >"$T/log"
+run 0 set system.hostname Edge-1
+run 0 config apply
+has '^  host name Edge-1$' "$T/out"
+has '^write /proc/sys/kernel/hostname Edge-1$' "$T/log"
+run 0 unset system.hostname
+run 0 config apply
+has '^  host name ymod$' "$T/out"
+
 # -- show and probe are read-only
 : >"$T/log"
 run 0 show

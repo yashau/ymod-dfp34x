@@ -19,18 +19,49 @@ This:
    `fw/build/` changes;
 2. builds static BusyBox (`fw/busybox/config`, with the patches in
    `fw/busybox/*.patch`: ash's Tab completion of odi's words), dropbear
-   (`fw/dropbear/localoptions.h`; server, `dropbearkey` and `scp`) and
-   OpenSSH's `sftp-server` ([SFTP and scp](#sftp-and-scp)) into `fw/out/`;
-   runs odi's host tests
-   (`make -C fw/odi test`, under ASan and UBSan) and builds `fw/out/odi`;
+   (`fw/dropbear/localoptions.h`; server, `dropbearkey` and `scp`),
+   OpenSSH's `sftp-server` ([SFTP and scp](#sftp-and-scp)) and yash (below)
+   into `fw/out/`; runs odi's host tests (`make -C fw/odi test`, under ASan
+   and UBSan) and builds `fw/out/odi`;
 3. audits every binary in `fw/out/` (`fw/build/audit.sh`);
 4. checks the toolchain and audit themselves (`fw/scripts/test-audit.sh`);
 5. runs the binaries under qemu-user (`fw/scripts/smoke.sh`);
 6. drives an interactive ash through a pty to test Tab completion of odi's
    words, with BusyBox and odi built for the host
    (`fw/scripts/test-busybox-complete.sh`);
-7. tests the image assembler on a synthetic stock rootfs
+7. runs yash on a pseudo-terminal under qemu-user
+   (`fw/scripts/test-yash.sh`, `test-yash.py`): line editing with each
+   compiled-in terminal type, history across sessions, and Tab completion
+   of yash's built-ins and of `odi` (the built `fw/out/odi`, under qemu);
+8. tests the image assembler on a synthetic stock rootfs
    (`fw/scripts/test-image.sh`).
+
+### yash
+
+Root's SSH login shell ([custom-firmware.md, Login
+shell](../docs/custom-firmware.md#login-shell)), built by
+`fw/scripts/build-yash.sh`:
+
+- ncurses' `libtinfo` alone, static, narrow characters, with no terminfo
+  database: the entries for `linux`, `vt100`, `xterm` and `xterm-256color`
+  are compiled in (`--with-fallbacks`). Their C is made by `tic` and
+  `infocmp`, which the cross build can't run, so a host build of the same
+  ncurses, configured the same way, comes first. The entries come from
+  `terminfo.src` without its optional `$<N>` padding, which `tputs`
+  outside curses would send as NULs. The build fails if configure drops
+  the fallbacks (it only warns), an entry is missing, or padding is left.
+- yash with `--disable-nls --disable-help --disable-doc --disable-socket
+  --disable-dirstack --disable-double-bracket`, no unwind tables, linked
+  `-static -Wl,--gc-sections` against that `libtinfo`. yash's configure
+  decides "cross compiling" by running a test program, which a host with
+  qemu in binfmt_misc would run; the build makes it a cross build always,
+  and takes `signum.h` from yash's `cross-signum.h`, so the binary is the
+  same on every host. It fails if configure leaves line editing out.
+- `fw/out/yash-lib/completion/`: yash's `INIT` and its scripts for `cd`,
+  `set` and the job-control built-ins (`fw/yash/completion.list`), and `fw/yash/completion/odi`;
+  the image installs it as `/usr/share/yash`, yash's default load path.
+- The stripped binary has a size ceiling (`MAX` in the script), as
+  dropbear's has.
 
 `ODI_DEBUG=1 fw/build.sh` (and `ODI_DEBUG=1 fw/build-image.sh ...`) builds
 the debug flavour instead: odi built with `make DEBUG=1`, versioned
@@ -169,9 +200,10 @@ builds `fw/out/` and then the rootfs (docs/custom-firmware.md): it takes
 exactly the files listed in `fw/image/keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear (with
-`scp`), `sftp-server`, odi (also
-installed as the `nv` and `flash` shims; the stock `nv` becomes `nv.real`) and
-`fw/image/root/` (inittab, `rcS`, `/etc` files), writes the byte-patched
+`scp`), `sftp-server`, odi (also installed as the `nv` and `flash` shims;
+the stock `nv` becomes `nv.real`), yash with `/usr/share/yash`, and
+`fw/image/root/` (inittab, `rcS`, `/etc` files, root's yash profile and
+rc), writes the byte-patched
 copies of kept vendor files (`fw/image/patches`, applied by
 `fw/scripts/patch-bin.py`, which fails the build if the stock file or the
 patched bytes are not the ones a patch is for), bakes `<authorized_keys>` in
@@ -189,11 +221,15 @@ and `fw/build-image.sh` set to the last commit's time unless it is set already;
 odi's version is `fw/VERSION` plus the commit ([Versioning](#versioning)).
 
 `fw/scripts/check-image.sh` then checks the image: no web UI, telnetd, diag,
-configd, mib tools and the like; our four binaries (BusyBox, dropbear,
-`sftp-server`, odi) pass the audit; every other ELF is from the keep list
-and finds its interpreter and NEEDED libraries; dropbear's sftp subsystem
-path is the executable `sftp-server`, and `/bin/scp` is dropbear's; and the
-manifest. The tree is written to `<rootfs.bin>.tree`.
+configd, mib tools and the like; our five binaries (BusyBox, dropbear,
+`sftp-server`, yash, odi) pass the audit; every other ELF is from the keep
+list and finds its interpreter and NEEDED libraries; the manifest; no
+lockout: root's login shell, in `/etc/passwd` and in safe mode's
+`/etc/odi/passwd.safe`, is in the image, executable, in `/etc/shells` and
+runs `-c 'echo ok'` under qemu, and so does the `ttyS0` console's shell;
+and SFTP and scp: dropbear's sftp subsystem path is the executable
+`sftp-server`, and `/bin/scp` is dropbear's. The tree is written to
+`<rootfs.bin>.tree`.
 
 Every image carries `/etc/odi/manifest` (device `dfp-34x-2iy3`, version,
 commit, build time, and the sha256 of everything else in it,
@@ -236,7 +272,9 @@ To update a program, change its line in `fw/sources` (file name, sha256 from a
 download you've verified, URLs). For BusyBox, the build fails if
 `fw/busybox/config` isn't complete for the new version and shows the
 difference: regenerate the config with `make oldconfig` in the new BusyBox
-tree, review the new options, and copy `.config` back.
+tree, review the new options, and copy `.config` back. For yash, check that
+every name in `fw/yash/completion.list` is still in its `share/completion/`
+(the build fails otherwise).
 
 ## Licences
 
@@ -248,7 +286,12 @@ patches in `fw/build/` and `fw/busybox/`:
 | Program | Licence |
 | --- | --- |
 | BusyBox | GPL-2.0 |
+| yash | GPL-2.0-or-later |
+| ncurses (`libtinfo`, linked into yash) | MIT (X11 style) |
 | dropbear (with its `scp`, from OpenSSH) | MIT, with parts under other permissive licences (its `LICENSE`) |
 | OpenSSH portable's `sftp-server` | BSD-style (its `LICENCE`: ISC and BSD terms per file) |
 | musl (linked into every program) | MIT |
 | GCC's `libgcc` (linked statically) | GPL-3.0 with the GCC Runtime Library Exception |
+
+Images are built by their owner from their own stock dump and are never
+published ([custom-firmware.md, Decisions](../docs/custom-firmware.md#decisions)).

@@ -232,22 +232,26 @@ fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flas
 The keys file must hold ssh-ed25519 keys only: dropbear is built without RSA
 and ECDSA, and the build stops at once on any other key type.
 
-Expected (for a stock `V1.1.4` dump at main `8d0ab23`; the sizes and counts
-move with the commit, and the MD5 is your own):
+Expected (for a stock `V1.1.4` dump at feat/yash `81865ef`, before
+dropbear's `scp` and `sftp-server` were added, whose sizes are shown as
+`<bytes>`; the sizes and counts move with the commit, and the MD5 is your
+own):
 
 ```
-rootfs: 1589248 bytes, partition 2572288, 983040 free
+rootfs: <bytes> bytes, partition 2572288, <bytes> free
 size of each part packed alone (LZMA, 128 KiB blocks):
-  vendor keep set (lib, OMCI, etc)   <bytes>
-  busybox                            <bytes>
-  dropbearmulti                      <bytes>
-  sftp-server                        <bytes>
-  odi                                <bytes>
-  fw/image/root + keys               <bytes>
+  vendor keep set (lib, OMCI, etc)     962560
+  busybox                              331776
+  dropbearmulti                        <bytes>
+  sftp-server                          <bytes>
+  odi                                  163840
+  yash (with libtinfo)                 204800
+  yash completion (/usr/share/yash)     12288
+  fw/image/root + keys                   4096
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
-check-image: 332 entries, tree in /img/rootfs.bin.tree
-check-image: ok (4 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified, sftp-server at /usr/libexec/sftp-server, scp)
+check-image: <n> entries, tree in /img/rootfs.bin.tree
+check-image: ok (5 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the
@@ -368,10 +372,13 @@ The new firmware's login is **root with your key**:
 new() { timeout "${T:-30}" ssh -o ConnectTimeout=8 -o BatchMode=yes -o StrictHostKeyChecking=accept-new "root@$STICK" "$@"; }
 ```
 
-Files go both ways with `scp` and `sftp` (and SFTP clients such as WinSCP,
-FileZilla, Termius), for example `scp probe.txt root@$STICK:/var/tmp/`.
-The old firmware has neither: there, files go through `cat` and stdin, as
-below.
+Root's login shell is yash, so the commands below run in `yash -c`; an
+interactive `ssh root@$STICK` gets yash with Tab completion, and the serial
+console (and SSH in safe mode) BusyBox ash
+([Login shell](custom-firmware.md#login-shell)). Files go both ways with
+`scp` and `sftp` (and SFTP clients such as WinSCP, FileZilla, Termius), for
+example `scp probe.txt root@$STICK:/var/tmp/`. The old firmware has
+neither: there, files go through `cat` and stdin, as below.
 
 Start polling about 40 s after the reboot (`ping $STICK` shows when it's
 back), then:
@@ -501,6 +508,12 @@ output to a file (names in brackets). Mask identities before sending.
 7. A second SSH key check: a login with a key that is *not* in the image must
    be refused (`ssh -i <other key> root@$STICK true` fails with `Permission
    denied (publickey)`), and a password login must not be offered.
+
+8. The login shell [`shell.txt`]: `ssh root@$STICK` (interactive), then
+   `echo $YASH_VERSION`, `odi <Tab><Tab>`, Up for the last command, and
+   `grep -E 'VmRSS|VmHWM' /proc/$$/status; grep MemFree /proc/meminfo`.
+   Expected: the version, `odi`'s commands with descriptions, the
+   history, and the memory lines as they are.
 
 Leave it running for a while (an hour if the owner agrees) and repeat checks
 2 and 3, then decide with the owner.

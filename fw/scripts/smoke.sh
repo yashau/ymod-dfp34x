@@ -58,6 +58,14 @@ check "dropbear -V" "Dropbear v$(src_version dropbear)" t_dbver
 check "dropbearmulti scp" "usage: scp [-1246BCpqrv]" t_scp
 check "sftp-server: INIT -> VERSION 3" 0200000003 t_sftp
 
+# yash (fw/scripts/test-yash.sh drives it on a terminal)
+ys() { qemu-mips "$OUT/yash" "$@"; }
+check "yash -c" ok ys -c 'echo ok'
+# shellcheck disable=SC2016 # expanded by yash, not this shell
+check "yash version" "$(src_version yash)" ys -c 'echo "$YASH_VERSION"'
+# shellcheck disable=SC2016
+check "yash arrays and arithmetic" "b 42" ys -c 'a=(a b c); echo "${a[2]}" $((6 * 7))'
+
 # odi against a temp config dir (ODI_CONFIG_DIR, ODI_RUN_DIR instead of
 # /var/config, /var/run/odi).
 export ODI_CONFIG_DIR="$TMP/cfg" ODI_RUN_DIR="$TMP/run" ODI_NO_TIMER=1
