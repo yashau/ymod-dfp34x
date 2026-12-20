@@ -987,6 +987,16 @@ static void test_complete_edges(void)
 			free(text);
 		}
 		text = NULL;
+		words[1] = exec_arg("system.h");
+		o = open_memstream(&text, &len);
+		if (o) {
+			cli_complete(2, words, o);
+			fclose(o);
+			CHECK_STR(text, "system.hostname\tthe stick's host name, one DNS label: "
+					"shell prompts, syslog, SNMP sysName\n");
+			free(text);
+		}
+		text = NULL;
 		words[0] = exec_arg("config");
 		words[1] = exec_arg("apply");
 		o = open_memstream(&text, &len);

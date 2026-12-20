@@ -204,13 +204,15 @@ def held(s):
         time.sleep(0.02)
 
 
-def case(s, name, keys, want, listing=()):
+def case(s, name, keys, want, listing=(), unlisted=()):
     m = len(s.out)
     for k in keys:
         s.type(k, 1 if "\t" in k else 0.3)
     shown = plain(s.out[m:])
     for w in listing:
         check("%s: lists %r" % (name, w), w in shown, s)
+    for w in unlisted:
+        check("%s: does not list %r" % (name, w), w not in shown, s)
     got = held(s)
     check("%s: %r" % (name, want), got == want, s)
     if got != want:
@@ -220,19 +222,24 @@ def case(s, name, keys, want, listing=()):
 open(TMP + "/complete.log", "w").close()
 case(s, "odi Tab", ["odi \t"], "odi ",
      ["show", "the stick's state", "config", "diff, apply, confirm, save", "set",
-      "change the pending config"])
+      "change the pending config"],
+     # the image's own commands are hidden; yash adds the only parentheses
+     ["init", "daemon", "sshd", "clock", "flash", "((", "))"])
 case(s, "partial command", ["odi sh\t"], "odi show ")
 case(s, "nested", ["odi sh co\t"], "odi sh counters ")
 case(s, "nested twice", ["odi system firmware st\t"], "odi system firmware status ")
 case(s, "option", ["odi config apply --c\t"], "odi config apply --confirm ")
-case(s, "ambiguous: lists, keeps the prefix", ["odi s\t"], "odi s", ["set", "show", "system", "sshd"])
+case(s, "ambiguous: lists, keeps the prefix", ["odi s\t"], "odi s", ["set", "show", "system"],
+     ["sshd"])
 case(s, "ambiguous, then one more letter", ["odi s\t", "e\t"], "odi set ")
 # dotted keys: a table takes no space, the next Tab goes on into it
 case(s, "key table: no space after .", ["odi set vl\t"], "odi set vlan.")
 case(s, "key path, enum value", ["odi set vl\t", "m\t", "p\t"], "odi set vlan.mode pvid ")
 case(s, "enum values with the default", ["odi set vlan.mode \t"], "odi set vlan.mode ",
-     ["auto", "the default", "pvid"])
+     ["auto", "(the default)", "pvid"], ["((the default))"])
 case(s, "bool", ["odi set snmp.enable f\t"], "odi set snmp.enable false ")
+case(s, "key description, plain", ["odi set system.\t"], "odi set system.",
+     ["system.hostname", "(the stick's host name"], ["(("])
 case(s, "abbreviated words before", ["odi se vl.mo a\t"], "odi se vl.mo auto ")
 # nothing from odi: file names, as in ash
 case(s, "free-form word: file names", ["odi system backup zzf\t"], "odi system backup zzfile1 ")
