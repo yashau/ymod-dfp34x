@@ -30,7 +30,9 @@
  *   O5 +15, +45, +120 s, then every 600 s  the OLT's upstream VLAN
  *               rules for the LAN port read (/proc/omci/l2, into the
  *               kernel log) for odi show status and probe; a change is
- *               said (l2hint.h). Changes nothing.
+ *               said (l2hint.h). vlan.mode pvid: the VID from the OLT's
+ *               rule (pvid.h), a scan PV_SETTLE s after each change of
+ *               omci_app's manual PVID; auto: its PON VID kept for pvid
  *   every 10 s  storm control re-asserted if OMCI changed a port
  *               enable, meter index or meter rate
  *               (switch.enforce_storm_control); RG's learning limit
@@ -79,6 +81,7 @@
 #include "omci.h"
 #include "pin.h"
 #include "l2hint.h"
+#include "pvid.h"
 #include "safe.h"
 #include "snmp_agent.h"
 #include "sntp.h"
@@ -115,6 +118,7 @@ struct dstate {
 	int o5_at;   /* the pass the PON entered O5, 0 not in O5 */
 	int scan_k;  /* the scans done since */
 	int scan_at; /* the pass a scan started, 0 none running */
+	int scan_soon; /* the pass an extra scan is due (pvid.h), 0 none */
 	struct prec rec; /* PON stall recovery */
 	char rec_file[128];
 #ifdef ODI_DEBUG
@@ -124,6 +128,9 @@ struct dstate {
 
 static long long started_ms, healthy_ms;
 static int health_done;
+/* vlan.mode pvid (pvid.h): on in pvid mode, not in safe mode */
+static struct pvid pv;
+static int pv_on, pv_safe;
 static struct logd logs;
 static struct dnsc dns;
 static struct sntpc ntp;
@@ -453,6 +460,8 @@ static void pass_omci(const struct hw *h, struct dstate *d, const struct cstate 
 		return;
 	fprintf(o, "odi daemon: omci_app is not running; starting it\n");
 	apply_omci(&ca, h, o);
+	if (pv_on)
+		pv_restarted(&pv, pv_boot_vid(&ca));
 	ev_stat.omci_restarts++;
 	d->last_restart = now;
 	d->omci_gone = 0;
@@ -518,6 +527,8 @@ static void pass_recovery(const struct hw *h, struct dstate *d, const struct cst
 		fprintf(o, "odi daemon: PON stuck in O%u: restarting omci_app (attempt %u)\n",
 			(unsigned)ev_stat.pon, d->rec.attempt);
 		apply_omci(&ca, h, o);
+		if (pv_on)
+			pv_restarted(&pv, pv_boot_vid(&ca));
 		ev_stat.omci_planned++;
 	} else if (act == PR_PON) {
 		fprintf(o, "odi daemon: PON stuck in O%u: re-activating the PON (attempt %u)\n",
@@ -635,36 +646,121 @@ static const int l2_scan_at[] = { 15, 45, 120 };
 #define L2_SCAN_EVERY 600
 #define L2_SCAN_WAIT 3
 
+/* vlan.mode pvid, after each scan (pvid.h): the step, the change of
+ * omci_app's manual PVID it asks for (and a scan PV_SETTLE s later), the
+ * VID kept, the event, and the state for show status. */
+static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cstate *cs,
+			  const struct l2rule *r, int nr, int n, FILE *o)
+{
+	struct pvid was = pv;
+	struct pv_scan s;
+	struct gstate g;
+	struct omci_msg m;
+	char t[200];
+	int act, rc,
+	    blocked = rec_blocked(cfg_str(&ca, K("identity.gpon_sn")), cs,
+				  guard_load(&g) == 0 ? &g : NULL);
+
+	pv_classify(r, nr, pv.cur, (int)cfg_int(&ca, K("management.vlan")), &s);
+	act = pv_step(&pv, &s, blocked, mono_now());
+	if (act != PVA_NONE) {
+		omci_iotvlan_msg(&m, act == PVA_SET ? pv.cur : 0,
+				 (int)cfg_int(&ca, K("vlan.priority")));
+		if ((rc = h->omci_send(h->ctx, &m))) {
+			fprintf(o, "odi daemon: pvid: omci_app's manual PVID not changed: %s\n",
+				strerror(-rc));
+			/* omci_app has what it had: so has the state, but the
+			 * cycle counts (the rate limit holds) */
+			was.cycle_at = pv.cycle_at;
+			pv = was;
+			pv.event = PVE_NONE;
+		} else {
+			if (act == PVA_OFF)
+				fprintf(o, "odi daemon: pvid: omci_app's manual PVID off, to read "
+					   "the OLT's rule\n");
+			else
+				fprintf(o, "odi daemon: pvid: omci_app's manual PVID set to VID %d\n",
+					pv.cur);
+			d->scan_soon = n + PV_SETTLE;
+		}
+	}
+	if (pv.known != was.known && !pv.pinned && pv_save(pv.known))
+		fprintf(o, "odi daemon: pvid: keeping VID %d in %s: %s\n", pv.known,
+			odi_path(P_PVID), strerror(errno));
+	ev_stat.vlan_vid = pv.cur;
+	ev_stat.vlan_olt = pv.olt;
+	ev_stat.vlan_rule = pv.rule;
+	if (pv.event != PVE_NONE) {
+		ev_stat.vlan_from = pv.ev_from;
+		ev_stat.vlan_event = pv.event;
+		ev_stat.vlan_events++;
+	}
+	if (pv_publish(&pv) > 0) {
+		pv_text(&pv, t, sizeof(t));
+		fprintf(o, "odi daemon: pvid: %s\n", t);
+	}
+}
+
+/* vlan.mode auto: a single translation's PON VID, kept (odi.pvid) for a
+ * later switch to pvid with vlan.vid 0. */
+static void pv_seed(const struct l2rule *r, int nr, FILE *o)
+{
+	int v = nr == 1 && r[0].cvid >= 0 ? r[0].ponvid : 0;
+
+	if (pv_safe || strcmp(cfg_str(&ca, K("vlan.mode")), "auto") ||
+	    !pv_usable(v, (int)cfg_int(&ca, K("management.vlan"))) || pv_load() == v)
+		return;
+	if (pv_save(v))
+		fprintf(o, "odi daemon: vlan auto: keeping PON VID %d in %s: %s\n", v,
+			odi_path(P_PVID), strerror(errno));
+	else
+		fprintf(o, "odi daemon: vlan auto: PON VID %d kept for vlan.mode pvid\n", v);
+}
+
 /* A finished scan: kept for show status and probe, and said when the
- * rules are not the last scan's. */
-static void l2_scan_done(FILE *o)
+ * rules are not the last scan's; then pvid's step, or auto's seed. */
+static void l2_scan_done(const struct hw *h, struct dstate *d, const struct cstate *cs, int pass,
+			 FILE *o)
 {
 	struct l2rule r[L2_MAX], was[L2_MAX];
 	char lead[64];
-	int vid = !strcmp(cfg_str(&ca, K("vlan.mode")), "pvid") ? (int)cfg_int(&ca, K("vlan.vid"))
-								: 0;
+	int vid = pv_on ? pv.cur : 0;
 	int was_vid, n = l2_scan_end(r), k = n < L2_MAX ? n : L2_MAX, m = l2_load(was, &was_vid);
 
 	if (n < 0)
 		return;
-	if (n == m && vid == was_vid && !memcmp(r, was, (size_t)k * sizeof(r[0])))
-		return;
-	if (l2_save(r, n, vid))
-		fprintf(o, "odi daemon: keeping the OLT's VLAN rules: %s\n", strerror(errno));
-	snprintf(lead, sizeof(lead), "odi daemon: vlan %s: ", cfg_str(&ca, K("vlan.mode")));
-	l2_hint(lead, o);
+	if (n != m || vid != was_vid || memcmp(r, was, (size_t)k * sizeof(r[0]))) {
+		if (l2_save(r, n, vid))
+			fprintf(o, "odi daemon: keeping the OLT's VLAN rules: %s\n", strerror(errno));
+		snprintf(lead, sizeof(lead), "odi daemon: vlan %s: ", cfg_str(&ca, K("vlan.mode")));
+		l2_hint(lead, o);
+	}
+	if (pv_on)
+		pv_after_scan(h, d, cs, r, n, pass, o);
+	else
+		pv_seed(r, n, o);
 }
 
-static void pass_l2scan(const struct hw *h, struct dstate *d, int n, FILE *o)
+static void l2_scan_go(const struct hw *h, struct dstate *d, int n)
+{
+	char buf[64];
+
+	d->scan_at = n;
+	l2_scan_start();
+	/* the read makes pf_rg print the rules (printk); what it returns is
+	 * not the text */
+	(void)h->read_file(h->ctx, "/proc/omci/l2", buf, sizeof(buf));
+}
+
+static void pass_l2scan(const struct hw *h, struct dstate *d, const struct cstate *cs, int n, FILE *o)
 {
 	struct l2rule none[L2_MAX];
-	char buf[64];
 	int age;
 
 	if (d->pon_state != 5) {
 		if (d->scan_at)
 			(void)l2_scan_end(none);
-		d->o5_at = d->scan_at = d->scan_k = 0;
+		d->o5_at = d->scan_at = d->scan_k = d->scan_soon = 0;
 		return;
 	}
 	if (!d->o5_at)
@@ -673,8 +769,13 @@ static void pass_l2scan(const struct hw *h, struct dstate *d, int n, FILE *o)
 	if (d->scan_at) {
 		if (n - d->scan_at >= L2_SCAN_WAIT) {
 			d->scan_at = 0;
-			l2_scan_done(o);
+			l2_scan_done(h, d, cs, n, o);
 		}
+		return;
+	}
+	if (d->scan_soon && n >= d->scan_soon) {
+		d->scan_soon = 0;
+		l2_scan_go(h, d, n);
 		return;
 	}
 	if (age < (d->scan_k < L2_SCAN_N
@@ -682,11 +783,7 @@ static void pass_l2scan(const struct hw *h, struct dstate *d, int n, FILE *o)
 		       : l2_scan_at[L2_SCAN_N - 1] + (d->scan_k - L2_SCAN_N + 1) * L2_SCAN_EVERY))
 		return;
 	d->scan_k++;
-	d->scan_at = n;
-	l2_scan_start();
-	/* the read makes pf_rg print the rules (printk); what it returns is
-	 * not the text */
-	(void)h->read_file(h->ctx, "/proc/omci/l2", buf, sizeof(buf));
+	l2_scan_go(h, d, n);
 }
 
 /* The kernel's packet redirect to user app 5, stock sfpapp (hw.h
@@ -749,7 +846,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 			pass_pon_state(h, d);
 			pass_sds(h, d, o);
 		}
-		pass_l2scan(h, d, n, o);
+		pass_l2scan(h, d, &s, n, o);
 		if (n % 5 == 0) {
 			if (s.st != CS_IDLE) {
 				do_tick(o);
@@ -849,6 +946,14 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo)
 		return err1("logd_stream: %s", strerror(errno));
 	if (load_running(&ca) < 0)
 		cfg_init(&ca);
+	/* the running config: vlan.* change only with a reboot */
+	pv_safe = safe_active(NULL, 0);
+	pv_on = !pv_safe && !strcmp(cfg_str(&ca, K("vlan.mode")), "pvid");
+	if (pv_on) {
+		pv_init(&pv, (int)cfg_int(&ca, K("vlan.vid")), pv_boot_vid(&ca));
+		ev_stat.vlan_vid = pv.cur;
+		(void)pv_publish(&pv);
+	}
 	dns_init(&dns);
 	agent_dns(&dns);
 	sntp_init(&ntp);

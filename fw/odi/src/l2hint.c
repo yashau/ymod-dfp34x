@@ -265,7 +265,8 @@ void l2_hint(const char *lead, FILE *out)
 		else
 			fprintf(out, "as is)");
 		if (r[0].cvid >= 0 && r[0].ponvid > 0)
-			fprintf(out, "; untagged router possible: vlan.mode pvid, vlan.vid %d",
+			fprintf(out,
+				"; untagged router possible: vlan.mode pvid (vid %d from the OLT)",
 				r[0].ponvid);
 		fprintf(out, "\n");
 		return;

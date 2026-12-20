@@ -42,6 +42,8 @@ enum {
 	P_L2RULES,     /* run dir: the OLT's upstream rules for the LAN port (l2hint.h) */
 	P_SFPAPP,      /* run dir: odi daemon's count of messages for user app 5 */
 	P_GUARDLOCK,   /* run dir: taken by every writer of P_GUARD (guard.c) */
+	P_PVID,        /* config dir: the OLT's VID last seen, for vlan.mode pvid (pvid.h) */
+	P_PVIDST,      /* run dir: the pvid state for odi show status (pvid.h) */
 	P_NPATHS
 };
 

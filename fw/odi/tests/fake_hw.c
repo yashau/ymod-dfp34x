@@ -932,6 +932,26 @@ static int brport_gone(void)
 	return root_file("/fake/brport-gone", b, sizeof(b)) >= 0;
 }
 
+/* omci_app's manual PVID (pvid.h): "off" or the VID, in
+ * ODI_FAKE_ROOT/fake/iotvlan; set by omci_app's start (-iot_vt, -iot_vid)
+ * and by odi's iotvlancfg message. */
+static void iot_set(const char *v)
+{
+	const char *root = getenv("ODI_FAKE_ROOT");
+	char p[512];
+	FILE *f;
+
+	if (!root)
+		return;
+	snprintf(p, sizeof(p), "%s/fake", root);
+	mkdir(p, 0700);
+	snprintf(p, sizeof(p), "%s/fake/iotvlan", root);
+	if ((f = fopen(p, "w"))) {
+		fputs(v, f);
+		fclose(f);
+	}
+}
+
 static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long cap)
 {
 	const char *s = NULL;
@@ -941,14 +961,20 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 	(void)ctx;
 	/* pf_rg prints the OMCI L2 rules to the kernel log when the file is
 	 * read: ODI_FAKE_ROOT/fake/omci-l2's lines go where logd hands the
-	 * kernel's (l2_kmsg); the read itself returns nothing */
+	 * kernel's (l2_kmsg); the read itself returns nothing. The rules
+	 * omci_app builds with its manual PVID at "off" or a VID
+	 * (fake/iotvlan) are in fake/omci-l2.<that>, when there is one. */
 	if (!strcmp(path, "/proc/omci/l2")) {
 		static char l2[4096];
 		const char *line;
-		char *save = NULL;
+		char *save = NULL, iot[16], alt[48];
 
 		logf_("read /proc/omci/l2");
-		if ((r = root_file("/fake/omci-l2", l2, sizeof(l2) - 1)) < 0)
+		r = root_file("/fake/iotvlan", iot, sizeof(iot) - 1);
+		iot[r > 0 ? r : 0] = 0;
+		snprintf(alt, sizeof(alt), "/fake/omci-l2.%s", iot);
+		if ((!iot[0] || (r = root_file(alt, l2, sizeof(l2) - 1)) < 0) &&
+		    (r = root_file("/fake/omci-l2", l2, sizeof(l2) - 1)) < 0)
 			return 0;
 		l2[r] = 0;
 		for (line = strtok_r(l2, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
@@ -1079,6 +1105,11 @@ static int fk_omci_restart(void *ctx, char *const argv[],
 		o += (size_t)snprintf(line + o, sizeof(line) - o, "%s%s", i ? " " : "", argv[i]);
 	logf_("omci_restart %s", line);
 	fake_state_set("omci_app", line, o);
+	for (i = 0; argv[i] && argv[i + 1]; i++)
+		if (!strcmp(argv[i], "-iot_vt") && !strcmp(argv[i + 1], "0"))
+			iot_set("off");
+		else if (!strcmp(argv[i], "-iot_vid") && strcmp(argv[i + 1], "65535"))
+			iot_set(argv[i + 1]);
 	fake.restarts++;
 	return 0;
 }
@@ -1086,7 +1117,20 @@ static int fk_omci_restart(void *ctx, char *const argv[],
 static int fk_omci_send(void *ctx, const struct omci_msg *m)
 {
 	(void)ctx;
+	if (getenv("FAKE_OMCI_SEND_FAIL"))
+		return -EAGAIN;
 	logf_("omci_send mtype %ld type %u len %u cmd %u", m->mtype, m->type, m->len, m->data[0]);
+	if (m->data[0] == OMCI_CMD_IOTVLAN) {
+		const unsigned char *b = (const unsigned char *)m->data;
+		uint16_t vid;
+		char v[16];
+
+		memcpy(&vid, b + OMCI_IOTVLAN_VID, sizeof(vid));
+		logf_("iotvlancfg type %u mode %u pri %u vid %u", b[OMCI_IOTVLAN_TYPE],
+		      b[OMCI_IOTVLAN_MODE], b[OMCI_IOTVLAN_PRI], vid);
+		snprintf(v, sizeof(v), "%u", vid);
+		iot_set(b[OMCI_IOTVLAN_TYPE] ? v : "off");
+	}
 	return 0;
 }
 

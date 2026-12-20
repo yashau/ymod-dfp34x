@@ -18,6 +18,8 @@
 #include "../src/dns.h"
 #include "../src/log.h"
 #include "../src/md5.h"
+#include "../src/omci.h"
+#include "../src/pvid.h"
 #include "../src/safe.h"
 #include "../src/sntp.h"
 #include "../src/util.h"
@@ -1283,6 +1285,343 @@ void test_backup(void)
 		/* a damaged archive must not be accepted */
 		CHECK(!(changed && bk_from(b, n, stage, &info, e, sizeof(e)) == 0 && memcmp(a, b, n)));
 	}
+	unsetenv("ODI_CONFIG_DIR");
+	unsetenv("ODI_RUN_DIR");
+	odi_path_reset();
+	rmtree(dir);
+}
+
+/* ---- vlan.mode pvid: the VID from the OLT's rule (pvid.h) ---- */
+
+static int classify(const struct l2rule *r, int n, int cur, struct pv_scan *s)
+{
+	pv_classify(r, n, cur, 0, s);
+	return s->kind;
+}
+
+/* One scan through the step. */
+static int step(struct pvid *p, int kind, int vid, int rule, int n, long long now)
+{
+	struct pv_scan s;
+
+	memset(&s, 0, sizeof(s));
+	s.kind = kind;
+	s.vid = vid;
+	s.rule = rule;
+	s.n = n;
+	return pv_step(p, &s, 0, now);
+}
+
+/* Two scans without the rule wanted: the second may start a cycle. */
+static int cycle(struct pvid *p, long long now)
+{
+	if (step(p, PVS_MISSING, 0, -1, 0, now - 5) != PVA_NONE)
+		return -1;
+	return step(p, PVS_MISSING, 0, -1, 0, now);
+}
+
+static int load(struct cfg *c, const char *text)
+{
+	char e[128];
+
+	return cfg_load_text(c, text, strlen(text), "t", NULL, e, sizeof(e));
+}
+
+static const char *pvtext(const struct pvid *p)
+{
+	static char t[200];
+
+	pv_text(p, t, sizeof(t));
+	return t;
+}
+
+static void rule(struct l2rule *r, int index, int cvid, int ponvid)
+{
+	r->index = index;
+	r->cvid = cvid;
+	r->ponvid = ponvid;
+}
+
+static void test_pvid_classify(void)
+{
+	struct l2rule r[L2_MAX];
+	struct pv_scan s;
+	int k;
+
+	/* the PON VID: the C-VID action's, else the filter's (as is) */
+	rule(&r[0], 128, 10, 66);
+	CHECK(pv_rule_vid(&r[0]) == 66);
+	r[0].ponvid = -1;
+	CHECK(pv_rule_vid(&r[0]) == 10);
+	/* manual PVID on: its own rule (untagged -> the VID), or missing */
+	rule(&r[0], 255, -1, 66);
+	CHECK(classify(r, 1, 66, &s) == PVS_MANUAL && s.vid == 66 && s.rule == 255);
+	CHECK(classify(r, 1, 67, &s) == PVS_MISSING && s.rule == -1);
+	CHECK(classify(r, 0, 66, &s) == PVS_MISSING);
+	r[0].cvid = 10; /* a translation is not the manual rule */
+	CHECK(classify(r, 1, 66, &s) == PVS_MISSING);
+	/* manual PVID off: the OLT's rules as its MEs give them */
+	rule(&r[0], 128, 66, -1);
+	CHECK(classify(r, 1, 0, &s) == PVS_ONE && s.vid == 66 && s.rule == 128);
+	rule(&r[1], 130, 66, -1); /* the same VID twice */
+	CHECK(classify(r, 2, 0, &s) == PVS_ONE && s.vid == 66 && s.rule == 128);
+	r[1].cvid = 67;
+	CHECK(classify(r, 2, 0, &s) == PVS_MANY && s.n == 2 && s.rule == -1);
+	CHECK(classify(r, 0, 0, &s) == PVS_NONE);
+	r[0].cvid = -1; /* untagged as is: no VID */
+	CHECK(classify(r, 1, 0, &s) == PVS_BAD && s.vid == -1);
+	r[0].cvid = 4009; /* RG's LAN VLAN: never */
+	CHECK(classify(r, 1, 0, &s) == PVS_BAD && s.vid == 4009);
+	r[0].cvid = 0; /* priority-tagged */
+	CHECK(classify(r, 1, 0, &s) == PVS_BAD);
+	r[0].cvid = 77;
+	pv_classify(r, 1, 0, 77, &s); /* management.vlan: never */
+	CHECK(s.kind == PVS_BAD && s.vid == 77);
+	/* more rules than kept: what the others give is not known */
+	for (k = 0; k < L2_MAX; k++)
+		rule(&r[k], 128 + k, 66, -1);
+	CHECK(classify(r, L2_MAX + 1, 0, &s) == PVS_MANY && s.n == L2_MAX + 1);
+	CHECK(pv_usable(1, 0) && pv_usable(4094, 0) && !pv_usable(4095, 0) && !pv_usable(0, 0));
+	CHECK(!pv_usable(4000, 0) && !pv_usable(4005, 0) && !pv_usable(4012, 0));
+}
+
+static void test_pvid_auto(void)
+{
+	struct pvid p;
+	int k;
+
+	/* from the OLT, 66 known: its manual rule is there */
+	pv_init(&p, 0, 66);
+	CHECK(p.cur == 66 && p.status == PVST_WAIT);
+	CHECK_STR(pvtext(&p), "vid 66 (from the OLT earlier; not read yet)");
+	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 100) == PVA_NONE && p.event == PVE_NONE);
+	CHECK_STR(pvtext(&p), "vid 66 (from the OLT, rule 255)");
+	/* the OLT moves to 67: two scans without the rule, then one cycle */
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 200) == PVA_NONE);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230) == PVA_OFF && p.cur == 0 && p.phase == PH_LEARN);
+	CHECK_STR(pvtext(&p),
+		  "vid 66: its rule is missing; reading the OLT's (manual PVID off for now)");
+	CHECK(step(&p, PVS_ONE, 67, 128, 0, 240) == PVA_SET && p.cur == 67 && p.known == 67);
+	CHECK(p.event == PVE_LEARNED && p.ev_from == 66 && p.olt == 67 && p.rule == 128);
+	CHECK_STR(pvtext(&p), "vid 67 (from the OLT, rule 128): set, not checked yet");
+	CHECK(step(&p, PVS_MANUAL, 67, 255, 0, 250) == PVA_NONE && p.event == PVE_NONE);
+	CHECK(p.status == PVST_OK && p.phase == PH_RUN);
+	/* the rate limit: no second cycle within PV_CYCLE of the first */
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 300) == PVA_NONE);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230 + PV_CYCLE - 1) == PVA_NONE);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230 + PV_CYCLE) == PVA_OFF);
+	/* a VID that does not take effect: an event, then no change at all */
+	CHECK(step(&p, PVS_ONE, 68, 128, 0, 840) == PVA_SET && p.cur == 68);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 850) == PVA_NONE && p.event == PVE_NOTAPPLIED);
+	CHECK(p.phase == PH_STOP);
+	CHECK_STR(pvtext(&p),
+		  "vid 68 (from the OLT, rule 128): did not take effect; used from the next boot");
+	for (k = 0; k < 10; k++)
+		CHECK(step(&p, PVS_MISSING, 0, -1, 0, 1000 + k * PV_CYCLE) == PVA_NONE &&
+		      p.event == PVE_NONE);
+	/* an omci_app restart (with 68) does not start it again */
+	pv_restarted(&p, 68);
+	CHECK(p.phase == PH_STOP && step(&p, PVS_MISSING, 0, -1, 0, 9000) == PVA_NONE);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 9900) == PVA_NONE);
+	/* ... a rule that comes after all is taken */
+	CHECK(step(&p, PVS_MANUAL, 68, 255, 0, 9910) == PVA_NONE && p.status == PVST_OK);
+}
+
+static void test_pvid_pinned(void)
+{
+	struct pvid p;
+
+	pv_init(&p, 66, 0);
+	CHECK(p.cur == 66 && p.known == 66);
+	CHECK_STR(pvtext(&p), "vid 66 (pinned; OLT rule not read yet)");
+	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 100) == PVA_NONE);
+	CHECK_STR(pvtext(&p), "vid 66 (pinned; OLT agrees)");
+	/* the OLT now says 67: an event (once per VID), vlan.vid set again */
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 200) == PVA_NONE);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 210) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 67, 128, 0, 220) == PVA_SET && p.cur == 66 && p.known == 66);
+	CHECK(p.event == PVE_MISMATCH && p.olt == 67);
+	CHECK_STR(pvtext(&p), "vid 66 (pinned; OLT now says 67, rule 128)");
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230) == PVA_NONE && p.status == PVST_MISMATCH);
+	CHECK(cycle(&p, 210 + PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 67, 128, 0, 220 + PV_CYCLE) == PVA_SET && p.event == PVE_NONE);
+	CHECK(cycle(&p, 210 + 2 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 68, 128, 0, 220 + 2 * PV_CYCLE) == PVA_SET);
+	CHECK(p.event == PVE_MISMATCH && p.olt == 68);
+	/* back to 66: the OLT agrees again */
+	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 230 + 2 * PV_CYCLE) == PVA_NONE);
+	CHECK_STR(pvtext(&p), "vid 66 (pinned; OLT agrees)");
+	/* ... and 68 once more: said again */
+	CHECK(cycle(&p, 210 + 3 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 68, 128, 0, 220 + 3 * PV_CYCLE) == PVA_SET);
+	CHECK(p.event == PVE_MISMATCH && p.olt == 68);
+	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 230 + 3 * PV_CYCLE) == PVA_NONE);
+	/* the OLT gives 66 yet the rule was missing: once more, then given up */
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 210 + 4 * PV_CYCLE) == PVA_NONE);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 220 + 4 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 66, 128, 0, 230 + 4 * PV_CYCLE) == PVA_SET && p.phase == PH_APPLY);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 240 + 4 * PV_CYCLE) == PVA_NONE);
+	CHECK(p.event == PVE_NOTAPPLIED && p.phase == PH_STOP);
+}
+
+static void test_pvid_unresolved(void)
+{
+	struct pvid p;
+
+	/* the OLT gives no single usable VID: the known one stays */
+	pv_init(&p, 0, 66);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 100) == PVA_NONE);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 110) == PVA_OFF);
+	CHECK(step(&p, PVS_MANY, 0, -1, 2, 120) == PVA_SET && p.cur == 66 && p.known == 66);
+	CHECK(p.event == PVE_UNRESOLVED);
+	CHECK_STR(pvtext(&p), "vid 66 (kept: the OLT's rules give 2 VIDs)");
+	CHECK(cycle(&p, 110 + PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_MANY, 0, -1, 2, 120 + PV_CYCLE) == PVA_SET && p.event == PVE_NONE);
+	CHECK(cycle(&p, 110 + 2 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_NONE, 0, -1, 0, 120 + 2 * PV_CYCLE) == PVA_SET);
+	CHECK(p.event == PVE_UNRESOLVED);
+	CHECK_STR(pvtext(&p), "vid 66 (kept: no OLT rule for the LAN port)");
+	CHECK(cycle(&p, 110 + 3 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_BAD, 4009, 128, 0, 120 + 3 * PV_CYCLE) == PVA_SET && p.cur == 66);
+	CHECK_STR(pvtext(&p), "vid 66 (kept: the OLT's VID 4009 is management.vlan or RG's)");
+	CHECK(cycle(&p, 110 + 4 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_BAD, -1, 128, 0, 120 + 4 * PV_CYCLE) == PVA_SET);
+	CHECK_STR(pvtext(&p), "vid 66 (kept: the OLT's rule passes untagged frames as is)");
+	/* a usable VID clears it: the same reason later is said again */
+	CHECK(cycle(&p, 110 + 5 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 66, 128, 0, 120 + 5 * PV_CYCLE) == PVA_SET && p.event == PVE_NONE);
+	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 130 + 5 * PV_CYCLE) == PVA_NONE);
+	CHECK(cycle(&p, 110 + 6 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_BAD, -1, 128, 0, 120 + 6 * PV_CYCLE) == PVA_SET);
+	CHECK(p.event == PVE_UNRESOLVED);
+
+	/* nothing known (first boot, manual PVID off): waits for a rule */
+	pv_init(&p, 0, 0);
+	CHECK(p.cur == 0);
+	CHECK_STR(pvtext(&p), "no vid yet: manual PVID off until the OLT's rule is read");
+	CHECK(step(&p, PVS_NONE, 0, -1, 0, 15) == PVA_NONE && p.event == PVE_NONE);
+	CHECK(step(&p, PVS_NONE, 0, -1, 0, 45) == PVA_NONE && p.event == PVE_UNRESOLVED);
+	CHECK_STR(pvtext(&p), "no vid (no OLT rule for the LAN port; manual PVID off)");
+	CHECK(step(&p, PVS_NONE, 0, -1, 0, 120) == PVA_NONE && p.event == PVE_NONE);
+	CHECK(step(&p, PVS_ONE, 66, 128, 0, 720) == PVA_SET && p.cur == 66 && p.known == 66);
+	CHECK(p.event == PVE_LEARNED && p.ev_from == 0);
+	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 730) == PVA_NONE && p.status == PVST_OK);
+	/* nothing known and nothing found while learning: it stays off */
+	pv_init(&p, 0, 0);
+	p.phase = PH_LEARN;
+	CHECK(step(&p, PVS_NONE, 0, -1, 0, 10) == PVA_NONE && p.cur == 0);
+}
+
+static void test_pvid_blocked(void)
+{
+	struct pvid p;
+	struct pv_scan miss = { PVS_MISSING, 0, -1, 0 }, one = { PVS_ONE, 66, 128, 0 };
+
+	/* a trial-guard window or a MAC trial: no change, and status says so */
+	pv_init(&p, 0, 66);
+	CHECK(pv_step(&p, &miss, 1, 100) == PVA_NONE && !p.blocked);
+	CHECK(pv_step(&p, &miss, 1, 110) == PVA_NONE && p.blocked && p.cur == 66);
+	CHECK(strstr(pvtext(&p), "; a change waits for the trial guard") != NULL);
+	CHECK(pv_step(&p, &miss, 0, 120) == PVA_OFF && !p.blocked);
+	/* omci_app restarted in the middle: back to what it started with */
+	pv_restarted(&p, 66);
+	CHECK(p.phase == PH_RUN && p.cur == 66 && p.missing == 0);
+	pv_init(&p, 0, 0);
+	CHECK(pv_step(&p, &one, 1, 15) == PVA_NONE && p.blocked && p.cur == 0);
+	CHECK(pv_step(&p, &one, 0, 45) == PVA_SET && p.cur == 66);
+}
+
+void test_pvid(void)
+{
+	static struct cfg c;
+	struct pvid p, q;
+	struct omci_msg m;
+	const unsigned char *b = (const unsigned char *)m.data;
+	char dir[256], cfgdir[300], e[128], out[256];
+	uint16_t v;
+	FILE *f;
+
+	test_pvid_classify();
+	test_pvid_auto();
+	test_pvid_pinned();
+	test_pvid_unresolved();
+	test_pvid_blocked();
+
+	/* omcicli's iotvlancfg message (omcicli 0x403480..0x403540) */
+	omci_iotvlan_msg(&m, 66, 5);
+	memcpy(&v, b + 230, sizeof(v));
+	CHECK(m.mtype == 2 && m.type == 4 && m.len == 260 && m.data[0] == 20);
+	CHECK(b[227] == 1 && b[228] == 1 && b[229] == 5 && v == 66);
+	omci_iotvlan_msg(&m, 0, 5);
+	memcpy(&v, b + 230, sizeof(v));
+	CHECK(b[227] == 0 && b[228] == 0xff && b[229] == 0xff && v == 0xffff);
+
+	tmpdir(dir, sizeof(dir), "odi-pvid");
+	snprintf(cfgdir, sizeof(cfgdir), "%s/cfg", dir);
+	mkdir(cfgdir, 0700);
+	setenv("ODI_RUN_DIR", dir, 1);
+	setenv("ODI_CONFIG_DIR", cfgdir, 1);
+	odi_path_reset();
+	/* odi.pvid: written only when it changes */
+	CHECK(pv_load() == 0);
+	CHECK(pv_save(66) == 0 && pv_load() == 66);
+	CHECK(atomic_write(odi_path(P_PVID), "66\n", 3) == 1);
+	CHECK(atomic_write(odi_path(P_PVID), "junk\n", 5) == 0 && pv_load() == 0);
+	CHECK(atomic_write(odi_path(P_PVID), "5000\n", 5) == 0 && pv_load() == 0);
+	CHECK(pv_save(66) == 0);
+	/* what omci_app boots with */
+	cfg_init(&c);
+	CHECK(pv_boot_vid(&c) == 0); /* auto */
+	CHECK(load(&c, "[vlan]\nmode = \"pvid\"\n") == 0);
+	CHECK(cfg_validate(&c, e, sizeof(e)) == 0); /* vlan.vid 0: from the OLT */
+	CHECK(pv_boot_vid(&c) == 66);
+	CHECK(load(&c, "[vlan]\nmode = \"pvid\"\nvid = 70\n") == 0);
+	CHECK(pv_boot_vid(&c) == 70); /* pinned */
+	CHECK(load(&c, "[vlan]\nmode = \"pvid\"\n[management]\nvlan = 66\n") == 0);
+	CHECK(pv_boot_vid(&c) == 0); /* never management's VLAN */
+	CHECK(load(&c, "[vlan]\nvid = 66\n") == 0);
+	CHECK(cfg_validate(&c, e, sizeof(e)) != 0); /* a VID without pvid */
+
+	/* the state for show status: published when it changes */
+	pv_init(&p, 0, 66);
+	CHECK(pv_read(&q) == -1);
+	CHECK(pv_publish(&p) == 1);
+	CHECK(pv_publish(&p) == 0); /* unchanged: not written again */
+	CHECK(pv_read(&q) == 0 && q.cur == 66 && q.known == 66 && q.status == PVST_WAIT);
+	p.status = PVST_OK;
+	p.rule = 255;
+	CHECK(pv_publish(&p) == 1 && pv_read(&q) == 0);
+	CHECK_STR(pvtext(&q), "vid 66 (from the OLT, rule 255)");
+	CHECK(atomic_write(odi_path(P_PVIDST), "9 0 0\n", 6) == 0 && pv_read(&q) == -1);
+	CHECK(atomic_write(odi_path(P_PVIDST), "x\n", 2) == 0 && pv_read(&q) == -1);
+	CHECK(atomic_write(odi_path(P_PVIDST), "9 0 0 0 0 0 0 0 0 0 0\n", 22) == 0 &&
+	      pv_read(&q) == -1);
+	unlink(odi_path(P_PVIDST));
+	/* the line: the run file, else what the boot started with */
+	CHECK(load(&c, "[vlan]\nmode = \"pvid\"\n") == 0);
+	if ((f = fmemopen(out, sizeof(out), "w"))) {
+		pv_line(&c, "pvid ", f);
+		pv_line(NULL, "probe ", f);
+		fclose(f);
+		CHECK_STR(out, "pvid vid 66 (from the OLT earlier; not read yet)\n");
+	}
+	p.cur = 67; /* a change: published again */
+	CHECK(pv_publish(&p) == 1);
+	if ((f = fmemopen(out, sizeof(out), "w"))) {
+		pv_line(&c, "pvid ", f);
+		pv_line(NULL, "probe ", f);
+		fclose(f);
+		CHECK_STR(out, "pvid vid 67 (from the OLT, rule 255)\n"
+			       "probe vid 67 (from the OLT, rule 255)\n");
+	}
+	cfg_init(&c);
+	out[0] = 0; /* fmemopen leaves it as it was when nothing is written */
+	if ((f = fmemopen(out, sizeof(out), "w"))) {
+		pv_line(&c, "pvid ", f); /* auto: no line */
+		fclose(f);
+		CHECK_STR(out, "");
+	}
+
 	unsetenv("ODI_CONFIG_DIR");
 	unsetenv("ODI_RUN_DIR");
 	odi_path_reset();

@@ -15,6 +15,7 @@
 #include "apply.h"
 #include "omci.h"
 #include "pin.h"
+#include "pvid.h"
 #include "util.h"
 
 #define UNV(c) (rt_calls[c].verified ? "" : "  [unverified]")
@@ -439,6 +440,8 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	pin_summary(h, out);
 	snprintf(buf, sizeof(buf), "%-12s%s: ", "vlan", cfg_str(applied, K("vlan.mode")));
 	l2_hint(buf, out);
+	snprintf(buf, sizeof(buf), "%-12s", "pvid");
+	pv_line(applied, buf, out);
 	fprintf(out, "%-12sattach: ", "ext-vlan");
 	ev_state(h, applied, out);
 	fprintf(out, "%-12s", "rate-limit");
@@ -1285,6 +1288,7 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 			fprintf(out, "rg-intf none (%s)\n", rc ? rterr(rc) : "-");
 	}
 	l2_hint("vlan: ", out);
+	pv_line(NULL, "pvid: ", out);
 	fprintf(out, "omci ext-vlan attach: ");
 	ev_state(h, NULL, out);
 	fprintf(out, "omci rate-limiter: ");

@@ -745,12 +745,12 @@ FAKE_PON=1 run 0 daemon --passes 20
 lacks 'read /proc/omci/l2' "$T/log"
 run 0 daemon --passes 20
 if [ "$(grep -c '^read /proc/omci/l2$' "$T/log")" = 1 ]; then ok; else bad "want 1 read of /proc/omci/l2"; fi
-has '^odi daemon: vlan auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid, vlan.vid 66$' "$T/out"
+has '^odi daemon: vlan auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)$' "$T/out"
 lacks '^omci_restart\|^bind \|^umount ' "$T/log"
 run 0 show status
-has '^vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid, vlan.vid 66$' "$T/out"
+has '^vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)$' "$T/out"
 run 0 probe
-has '^vlan: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid, vlan.vid 66$' "$T/out"
+has '^vlan: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)$' "$T/out"
 # several rules for the LAN port: listed, no suggestion
 l2rules '10 66' '20 77'
 run 0 daemon --passes 20

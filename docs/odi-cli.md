@@ -156,7 +156,7 @@ host port   not forced  [unverified]
 management  10.0.2.1/24 on br0
 mac table   RG learning limit on lan none  [unverified]
 br0 port    eth0.2 ok
-vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid, vlan.vid 66
+vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)
 ext-vlan    attach: on (stock)
 rate-limit  max(CIR,PIR) (patched)
 libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)
