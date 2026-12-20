@@ -59,8 +59,9 @@ void dns_init(struct dnsc *d);
 /* Resolvers from the config. */
 void dns_config(struct dnsc *d, const struct cfg *c);
 /* The address of name (a host name or an IPv4 address): 0 and *addr
- * (perhaps the last good one while a refresh runs), 1 while the first
- * query is out, -1 if it failed (why in err, if not NULL). Starts a
+ * (perhaps the last good one while a refresh runs), 1 while a query is
+ * out and there is no address yet (a retry too: its answer decides, not
+ * the last failure), -1 if it failed (why in err, if not NULL). Starts a
  * query when one is due. */
 int dns_get(struct dnsc *d, const char *name, unsigned long *addr, long long now, const char **err);
 /* Query name again at the next dns_get (the last good address stays

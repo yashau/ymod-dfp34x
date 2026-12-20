@@ -344,6 +344,11 @@ int dns_get(struct dnsc *d, const char *name, unsigned long *addr, long long now
 		*addr = e->addr;
 		return 0;
 	}
+	if (e->deadline_ms) { /* a query is out: its answer decides */
+		if (err)
+			*err = "resolving";
+		return 1;
+	}
 	return e->fails ? -1 : 1;
 }
 
