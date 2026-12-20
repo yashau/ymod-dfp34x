@@ -35,11 +35,11 @@ reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 
 # The 2IY3 flash layout (sizes scaled down: 16 KiB kernels, 64 KiB rootfs).
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$T/cfg"
-# the image's patched ME 171, rate-limiter and libomci_mib libraries and
-# pf_rg (extvlan.h)
+# the image's patched ME 171, rate-limiter and libomci_mib libraries,
+# pf_rg and omci_app (extvlan.h)
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_ExtVlanTagOperCfgData.so" &&
 	echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" && echo patched >"$R/lib/odi/pf_rg.ko" &&
-	echo patched >"$R/lib/odi/libomci_mib.so"
+	echo patched >"$R/lib/odi/libomci_mib.so" && echo patched >"$R/lib/odi/omci_app"
 cat >"$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd0: 00040000 00001000 "boot"
@@ -565,6 +565,32 @@ mv "$T/lmp" "$R$LMP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   libomci_mib: mounting $LMP over $LM: " "$T/out"
+# the patched omci_app (extvlan.h), in every mode: before it starts
+OA=/bin/omci_app OAP=/lib/odi/omci_app
+oaorder() { grep "^bind $OAP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
+reboot
+run 0 show status
+has '^omci-time   stock (the OLT.s Synchronize time sets the clock, taken as UTC)$' "$T/out"
+run 0 init
+if [ "$(oaorder)" = "bind,omci_restart," ]; then ok; else bad "auto boot, omci_app: $(oaorder)"; fi
+has "^bind $OAP on $OA\$" "$T/log"
+has "^odi init:   omci_app: $OAP mounted over $OA: the OLT.s Synchronize time never sets the clock$" "$T/out"
+has 'done, 0 failures' "$T/out"
+run 0 show status
+has '^omci-time   ignored (patched: the OLT.s Synchronize time never sets the clock)$' "$T/out"
+run 0 probe
+has '^omci time: ignored (patched: the OLT.s Synchronize time never sets the clock)$' "$T/out"
+# not in the image: said, and a failure; omci_app still starts
+mv "$R$OAP" "$T/oap"
+reboot
+run 1 init
+has "^odi init:   omci_app: $OAP is not in the image: the OLT.s Synchronize time sets the clock, taken as UTC$" "$T/out"
+has '^omci_restart ' "$T/log"
+mv "$T/oap" "$R$OAP"
+# a mount that fails: said, and a failure
+reboot
+FAKE_BIND_FAIL=1 run 1 init
+has "^odi init:   omci_app: mounting $OAP over $OA: " "$T/out"
 # the patched pf_rg.ko (extvlan.h), in every mode: mounted over the stock
 # module before its insmod, which then loads the patched copy
 RG=/lib/modules/pf_rg.ko RGP=/lib/odi/pf_rg.ko
@@ -1455,7 +1481,7 @@ has 'SAFE MODE: /etc/odi/passwd.safe mounted over /etc/passwd: SSH logins get Bu
 has '^write /proc/sys/kernel/hostname ymod$' "$T/log"
 # safe mode loads the stock pf_rg.ko, and mounts no patched library
 lacks '^bind /lib/odi/pf_rg.ko ' "$T/log"
-lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so ' "$T/log"
+lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so \|^bind /lib/odi/omci_app ' "$T/log"
 has '^insmod /lib/modules/pf_rg.ko$' "$T/log"
 has 'taken from odi.toml' "$T/out"
 lacks 'omci_restart' "$T/log"

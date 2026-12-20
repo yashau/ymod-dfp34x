@@ -448,6 +448,8 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	rl_state(h, out);
 	fprintf(out, "%-12s", "libomci");
 	lm_state(h, out);
+	fprintf(out, "%-12s", "omci-time");
+	oa_state(h, out);
 	fprintf(out, "%-12s", "pf_rg");
 	rg_state(h, out);
 	sfp_app_line(out);
@@ -1295,6 +1297,8 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 	rl_state(h, out);
 	fprintf(out, "libomci_mib: ");
 	lm_state(h, out);
+	fprintf(out, "omci time: ");
+	oa_state(h, out);
 	fprintf(out, "pf_rg: ");
 	rg_state(h, out);
 }
