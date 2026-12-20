@@ -95,6 +95,8 @@ SNMPv2-MIB system group:
 | `ODI.1.1.16.0` | `odiGponOutOctets` | Counter64 | octets sent on the PON port (upstream), read when asked |
 | `ODI.1.1.17.0` | `odiGponRecoveryState` | INTEGER | [PON stall recovery](custom-firmware.md#pon-stall-recovery): idle(1), stalled(2), recovering(3), blocked(4), disabled(5) |
 | `ODI.1.1.18.0` | `odiGponRecoveryActions` | Counter32 | recovery actions since the daemon started |
+| `ODI.1.1.19.0` | `odiGponPvid` | Integer32 | `vlan.mode = "pvid"`: the VID of `omci_app`'s manual PVID; 0 off (auto, safe mode, none known yet) |
+| `ODI.1.1.20.0` | `odiGponOltVid` | Integer32 | `vlan.mode = "pvid"`: the VID the OLT's rule gives, as last seen this boot; 0 not seen |
 
 `odiOptics` (`ODI.1.2`), the SFF-8472 words of `rtk_ponmac_transceiver_get`,
 read every 5 s:
@@ -130,9 +132,10 @@ read every 5 s:
 | OID | Object | Value |
 |---|---|---|
 | `ODI.1.4.1.0` | `odiEventAlarm` | los(1), lof(2), lom(3), sf(4), sd(5), txTooLong(6), txMismatch(7) |
-| `ODI.1.4.2.0` | `odiEventRepeat` | Unsigned32: 0 first report, n the n-th repeat; always 0 in `odiPonRecovery` |
+| `ODI.1.4.2.0` | `odiEventRepeat` | Unsigned32: 0 first report, n the n-th repeat; always 0 in `odiPonRecovery` and `odiVlanVid` |
 | `ODI.1.4.3.0` | `odiEventAction` | omciRestart(1), ponReset(2) |
 | `ODI.1.4.4.0` | `odiEventAttempt` | Unsigned32: the action's number in this stall, from 1 |
+| `ODI.1.4.5.0` | `odiEventVlan` | learned(1), mismatch(2), unresolved(3), notApplied(4) |
 
 ### Traps
 
@@ -296,6 +299,7 @@ datagram doesn't hide an outage.
 | `odiHostLinkRestored` (11) | `hostLinkRestored`, notice | 5 s after the link is back, so the host can receive it | `odiGponState` | |
 | `odiPonRecovery` (12) | `ponRecovery`, err | a [`pon.recovery`](odi-toml.md#pon) action, just after it; SD `action`, `attempt`, `state`, `next` | `odiEventAction`, `odiEventAttempt` | no |
 | `odiSafeMode` (13) | `safeMode`, alert | the stick booted in safe mode; SD `boots` | `odiSafeModeActive` | yes; never cleared (ends with a reboot) |
+| `odiVlanVid` (14) | `vlanVid`; learned: notice (first VID) or warning (a change), others err | [`vlan.mode = "pvid"`](custom-firmware.md#the-vid-from-the-olt): the OLT's VID learned and followed, a pinned `vlan.vid` the OLT disagrees with, no single usable VID (the last one stays), or a VID set that did not take effect; SD `reason`, `vid`, `olt`, `from`, `rule` | `odiEventVlan`, `odiGponPvid`, `odiGponOltVid` | no; a mismatch or unresolved state is sent again only when it changes |
 | `coldStart` | `coldStart`, info | the daemon started | | no |
 
 Notes:
