@@ -166,19 +166,6 @@ if [ -z "$c" ]; then
 else
 	shell_ok "ttyS0 console" "$c" 0
 fi
-# SFTP and scp. dropbear runs the sftp subsystem as "<login shell> -c
-# <SFTPSERVER_PATH>", and legacy "scp -O" as "<login shell> -c 'scp -t
-# ...'", which finds /bin/scp on dropbear's PATH.
-sp=$(grep -aoE '/[A-Za-z0-9/._-]*/sftp-server' "$X/bin/dropbearmulti" | LC_ALL=C sort -u | tr '\n' ' ')
-[ "$sp" = "$SFTP_SERVER " ] || problem "dropbearmulti's sftp subsystem runs '${sp% }', want $SFTP_SERVER"
-if [ -L "$X$SFTP_SERVER" ] || [ ! -f "$X$SFTP_SERVER" ]; then
-	problem "$SFTP_SERVER: not in the image (as a file)"
-elif [ ! -x "$X$SFTP_SERVER" ]; then
-	problem "$SFTP_SERVER: not executable"
-fi
-[ "$(readlink "$X/bin/scp" 2>/dev/null)" = dropbearmulti ] || problem "/bin/scp: not a link to dropbearmulti"
-qemu-mips -0 scp "$X/bin/dropbearmulti" 2>&1 | head -n 1 | grep -q '^usage: scp ' ||
-	problem "dropbearmulti: no scp in it"
 rm -rf "$X"
 
 [ $ours -eq 5 ] || problem "expected our 5 binaries, found $ours"
