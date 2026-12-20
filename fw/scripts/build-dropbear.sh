@@ -1,7 +1,10 @@
 #!/bin/sh
-# Small static dropbear (server + dropbearkey) for the stick, with the options
-# in fw/dropbear/localoptions.h. Runs in the builder container. Output:
-# $OUT/dropbearmulti
+# Small static dropbear (server, dropbearkey and scp) for the stick, with the
+# options in fw/dropbear/localoptions.h. Runs in the builder container.
+# Output: $OUT/dropbearmulti. scp is the server side of legacy "scp -O" (the
+# client runs "scp -t|-f" on the stick); OpenSSH's scp and every SFTP client
+# use the sftp subsystem instead, served by sftp-server at $SFTP_SERVER
+# (fw/scripts/build-sftp-server.sh).
 set -eu
 # shellcheck source=env.sh
 . "${FW:-/repo/fw}/scripts/env.sh"
@@ -33,7 +36,7 @@ LDFLAGS="-static -Wl,--gc-sections" \
 ./configure --host="$T" --disable-zlib --disable-lastlog --disable-utmp \
 	--disable-utmpx --disable-wtmp --disable-wtmpx --disable-pututline --disable-pututxline \
 	--disable-harden --disable-openpty --enable-static > "$LOG" 2>&1 || { tail -30 "$LOG" >&2; exit 1; }
-make -j"$(nproc)" PROGRAMS="dropbear dropbearkey" MULTI=1 >> "$LOG" 2>&1 ||
+make -j"$(nproc)" PROGRAMS="dropbear dropbearkey scp" MULTI=1 >> "$LOG" 2>&1 ||
 	{ grep -i error "$LOG" | head -20 >&2; tail -10 "$LOG" >&2; exit 1; }
 warn_summary "$LOG"
 mkdir -p "$OUT"
@@ -45,7 +48,10 @@ echo "dropbear $V: $SIZE bytes"
 # -funroll-loops, and the stripped dropbearmulti must stay under a ceiling just
 # above its size. Raise the ceiling on purpose, with the reason, when it must
 # grow. Every libtommath file must show up, so the check cannot pass vacuously.
-MAX=341000 # 340124 with dropbear 2026.95, libtommath at -Os, BSD PTYs
+# 340124 with dropbear 2026.95, libtommath at -Os, BSD PTYs; then scp and the
+# sftp subsystem were added. Provisional ceiling until CI measures the build
+# with scp: then the measured size plus 5%.
+MAX=380000
 ltm=$(find libtommath -maxdepth 1 -name 'bn_*.c' | wc -l)
 grep -E -- ' -c .* bn_[a-z0-9_]*\.c ' "$LOG" > "$WORK/dropbear-ltm.cc" || true
 seen=$(wc -l < "$WORK/dropbear-ltm.cc")
@@ -55,4 +61,7 @@ ok=1
 [ "$bad" -eq 0 ] || { echo "dropbear: $bad of $seen libtommath files compiled with -O3/-funroll-loops" >&2; ok=0; }
 [ "$SIZE" -le "$MAX" ] || { echo "dropbear: dropbearmulti is $SIZE bytes, over its $MAX-byte ceiling" >&2; ok=0; }
 dropbear_pty_check "$OUT/dropbearmulti" || ok=0
+# The sftp subsystem is on, at the path the image installs sftp-server.
+grep -qaF "$SFTP_SERVER" "$OUT/dropbearmulti" ||
+	{ echo "dropbear: dropbearmulti has no SFTPSERVER_PATH $SFTP_SERVER (fw/dropbear/localoptions.h)" >&2; ok=0; }
 [ "$ok" -eq 1 ]

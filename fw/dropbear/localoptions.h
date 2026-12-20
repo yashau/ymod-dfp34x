@@ -4,7 +4,12 @@
  * authorized_keys at build time). Key exchange is curve25519 and the
  * post-quantum hybrids mlkem768x25519 and sntrup761x25519; with RSA and the
  * finite-field DH groups off, libtommath's arithmetic is linked out (about
- * 60 KB stripped, 20 KiB in the LZMA image). */
+ * 60 KB stripped, 20 KiB in the LZMA image).
+ * SFTP: the "sftp" subsystem runs OpenSSH's sftp-server
+ * (fw/scripts/build-sftp-server.sh) from SFTPSERVER_PATH, where
+ * fw/scripts/assemble-rootfs.sh installs it; dropbear starts it as
+ * "<login shell> -c <path>", like any command. scp (in dropbearmulti, PROGRAMS
+ * in fw/scripts/build-dropbear.sh) is the server side of legacy "scp -O". */
 #define DROPBEAR_SMALL_CODE 1
 #define DROPBEAR_X11FWD 0
 #define DROPBEAR_SVR_AGENTFWD 0
@@ -31,7 +36,8 @@
 #define DROPBEAR_ENABLE_CTR_MODE 1
 #define DROPBEAR_ENABLE_GCM_MODE 0
 #define DROPBEAR_SHA2_512_HMAC 0
-#define DROPBEAR_SFTPSERVER 0
+#define DROPBEAR_SFTPSERVER 1
+#define SFTPSERVER_PATH "/usr/libexec/sftp-server"
 #define INETD_MODE 1
 #define NON_INETD_MODE 1
 #define DEFAULT_PATH "/usr/bin:/bin:/usr/sbin:/sbin"

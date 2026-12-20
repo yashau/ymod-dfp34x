@@ -32,6 +32,16 @@ t_sha() { printf 'abc' | bb sha256sum | bb cut -d' ' -f1; }
 t_key() { db dropbearkey -t ed25519 -f "$TMP/k" > /dev/null 2>&1 && db dropbearkey -y -f "$TMP/k" | bb cut -d' ' -f1 | bb grep ssh-; }
 t_dbver() { db dropbear -V 2>&1 | bb head -n 1; }
 t_norsa() { db dropbearkey -t rsa -f "$TMP/r" 2>&1 | bb grep -c "Unknown key type 'rsa'"; }
+t_scp() { db scp 2>&1 | bb head -n 1 | bb cut -c1-25; }
+# sftp-server speaks SFTP on stdin/stdout: SSH_FXP_INIT (version 3) gets
+# SSH_FXP_VERSION 3 back (after the 4-byte length). It looks up the
+# caller's uid in /etc/passwd, which qemu reads from the -L prefix.
+mkdir -p "$TMP/root/etc"
+echo "u:x:$(id -u):$(id -g)::/:/bin/sh" > "$TMP/root/etc/passwd"
+t_sftp() {
+	printf '\000\000\000\005\001\000\000\000\003' | qemu-mips -L "$TMP/root" "$OUT/sftp-server" |
+		head -c 9 | od -An -tx1 | tr -d ' \n' | cut -c9-
+}
 
 check "busybox echo" ok bb echo ok
 # shellcheck disable=SC2016 # expanded by the busybox shell, not this one
@@ -45,6 +55,8 @@ check "sha256sum" ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015
 check "dropbearkey ed25519" ssh-ed25519 t_key
 check "dropbearkey: no RSA" 1 t_norsa
 check "dropbear -V" "Dropbear v$(src_version dropbear)" t_dbver
+check "dropbearmulti scp" "usage: scp [-1246BCpqrv]" t_scp
+check "sftp-server: INIT -> VERSION 3" 0200000003 t_sftp
 
 # odi against a temp config dir (ODI_CONFIG_DIR, ODI_RUN_DIR instead of
 # /var/config, /var/run/odi).
