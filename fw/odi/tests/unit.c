@@ -1254,6 +1254,88 @@ static int set_is(int i, int call, unsigned off1, uint32_t v1, unsigned off2, ui
 	       rt_be32(fake.sets[i].buf + off3) == v3;
 }
 
+static void hostforce_put(const char *s)
+{
+	CHECK(atomic_write(odi_path(P_HOSTFORCE), s, strlen(s)) == 0);
+}
+
+/* host.* all auto puts back the force state and ability odi init saved,
+ * and with none saved touches nothing (a stock bring-up may have forced
+ * the MAC: writing state 0 would undo that). */
+static void port_auto(struct hw *h, FILE *null)
+{
+	const char *t = getenv("TMPDIR"), *old = getenv("ODI_RUN_DIR");
+	char dir[256], keep[256], got[160];
+	const uint8_t *b;
+	FILE *f;
+	size_t n = 0;
+
+	snprintf(keep, sizeof(keep), "%s", old ? old : "");
+	snprintf(dir, sizeof(dir), "%s/odi-hostforce-XXXXXX", t ? t : ".");
+	CHECK(mkdtemp(dir) != NULL);
+	setenv("ODI_RUN_DIR", dir, 1);
+	odi_path_reset();
+	cfg_init(&c1);
+	CHECK(!port_forced(&c1));
+
+	fake_reset();
+	CHECK(apply_port(&c1, &h->rt, null) == 0);
+	CHECK(fake.nsets == 0);
+
+	/* the boot's state, once: a second snapshot keeps the first */
+	setenv("FAKE_FORCED", "1", 1);
+	CHECK(port_snapshot(&h->rt.ro, null) == 0);
+	unsetenv("FAKE_FORCED");
+	CHECK(port_snapshot(&h->rt.ro, null) == 0);
+	f = fopen(odi_path(P_HOSTFORCE), "r");
+	CHECK(f != NULL);
+	if (f) {
+		n = fread(got, 1, sizeof(got) - 1, f);
+		fclose(f);
+	}
+	got[n] = 0;
+	CHECK(!strcmp(got, "1 2 1 0 0 1 1 1 0 0 0 0\n"));
+
+	fake_reset();
+	CHECK(apply_port(&c1, &h->rt, null) == 0);
+	CHECK(fake.nsets == 2);
+	b = fake.sets[0].buf;
+	CHECK(fake.sets[0].call == RT_MACFORCE_SET && rt_be32(b) == 0);
+	CHECK(rt_be32(b + 0xcc) == 2 && rt_be32(b + 0xd0) == 1 && rt_be32(b + 0xd8) == 0);
+	CHECK(rt_be32(b + 0xdc) == 1 && rt_be32(b + 0xe0) == 1 && rt_be32(b + 0xe4) == 1);
+	CHECK(set_is(1, RT_MACFORCE_ST_SET, 0, 0, 0x18, 1, 0x18, 1));
+
+	/* a boot that found it not forced */
+	hostforce_put("0 2 1 0 1 0 0 0 0 0 0 0\n");
+	fake_reset();
+	CHECK(apply_port(&c1, &h->rt, null) == 0);
+	CHECK(fake.nsets == 2 && set_is(1, RT_MACFORCE_ST_SET, 0, 0, 0x18, 0, 0x18, 0));
+
+	/* a file cut short, or with more or other than 12 numbers, is no
+	 * saved state */
+	{
+		static const char *const bad[] = { "1 2 1\n", "1 2 1 0 1 0 0 0 0 0 0 0 9\n",
+						   "1 2 1 0 1 0 0 0 0 0 0 x\n",
+						   "1 2 1 0 1 0 0 0 0 0 0 -1\n", "" };
+		unsigned i;
+
+		for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+			hostforce_put(bad[i]);
+			fake_reset();
+			CHECK(apply_port(&c1, &h->rt, null) == 0);
+			CHECK(fake.nsets == 0);
+		}
+	}
+
+	unlink(odi_path(P_HOSTFORCE));
+	rmdir(dir);
+	if (old)
+		setenv("ODI_RUN_DIR", keep, 1);
+	else
+		unsetenv("ODI_RUN_DIR");
+	odi_path_reset();
+}
+
 static void test_apply_port(void)
 {
 	struct hw *h = fake_hw();
@@ -1301,12 +1383,10 @@ static void test_apply_port(void)
 	CHECK(rt_calls[RT_REG_SET].opt == 12819 && rt_calls[RT_REG_SET].dir == 's' &&
 	      rt_calls[RT_REG_SET].len == 8);
 
-	/* all auto: force off, nothing else */
+	/* all auto: the MAC as odi init found it (P_HOSTFORCE) */
+	port_auto(h, null);
 	fake_reset();
 	cfg_init(&c1);
-	CHECK(!port_forced(&c1));
-	CHECK(apply_port(&c1, &h->rt, null) == 0);
-	CHECK(fake.nsets == 1 && set_is(0, RT_MACFORCE_ST_SET, 0, 0, 0x18, 0, 0x18, 0));
 
 	/* 100 Mb/s: read-modify-write, full duplex, pause as read, link up, no
 	 * N-way, then force on */

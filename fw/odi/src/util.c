@@ -60,6 +60,7 @@ const char *odi_path(int which)
 		[P_GUARDLOCK] = "trial-guard.lock",
 		[P_PVID] = "odi.pvid",
 		[P_PVIDST] = "pvid",
+		[P_HOSTFORCE] = "host-force",
 	};
 	const char *dir;
 	int n;

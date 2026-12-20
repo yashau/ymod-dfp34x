@@ -156,6 +156,24 @@ word (`ioal_mem32_read`) and prints `Register 0x180 : 0x00000016`.
 On port 0, a speed of 2 reads as 5 (2.5G) when bit 19 of register 0x2d8b8
 (`LINE_RATE_2500M`) is set.
 
+The state get reads the whole word, so any force bit makes it 1, also the one
+`rtk_port_adminEnable_set` uses: disabling a port clears bit 4 (link) of 0x180
+and sets bit 4 of 0x1b4, enabling clears that bit again
+(`dal_rtl9602c_port_adminEnable_set`, librtk 46df4: fields 505 and 533). A
+port odi daemon has taken down reads as forced.
+
+With every `host.*` `auto`, a 2IY3 running yMod reads port 0 forced, 1000
+full, link up: the stock bring-up forces it, and `odi init` never writes it
+then. Who does is not traced. The rootfs has no user-space writer: no binary
+but `librtk.so` names the mac-force calls, stock `diag` has no command for
+them, and `pf_rg.ko` calls only `rtk_rg_phyPortForceAbility_set`, from
+OMCI's port auto-negotiation. The DAL's own port init (`dal_rtl9602c_port_init`,
+49750) forces only the CPU port (0xfff) and clears the link force on the
+others. That leaves the kernel, which the dump doesn't hold: the host SerDes
+driver that `/etc/runlansds.sh` sets up through `/proc/lan_sds/lan_sds_cfg`,
+or RG's init. So `host.*` `auto` means the state `odi init` found
+(`/var/run/odi/host-force`), not "not forced".
+
 Cheap `/proc` interfaces already exposing state (one `open`/`read` each):
 
 | Path | Use |

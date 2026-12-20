@@ -187,7 +187,7 @@ The SFP edge towards the host (router).
 | Key | Class | Note |
 |---|---|---|
 | `sds_mode` | `reboot + confirm` | `auto` (default): stock's search, the next of 1, 3, 4, 7 every 21 s without host link. Or fixed: `1000base-x` (1), `sgmii-mac` (3), `sgmii-force` (7), `mode2`, `mode5`, `mode6`. A mode the host can't link with cuts off management: the `--confirm` trial puts the old mode back |
-| `speed`, `duplex`, `flow_control` | `live + confirm` | `auto` = the MAC is not forced (stock). Setting any one forces the MAC (link up, no auto-negotiation); the others' `auto` then means 1000, full duplex, pause as the MAC has it |
+| `speed`, `duplex`, `flow_control` | `live + confirm` | `auto` = the MAC as the boot left it: a 2IY3 running yMod reads it forced (1000 full, link up) with every key `auto`. Back to `auto` puts back the force state and ability `odi init` saved. Setting any one forces the MAC (link up, no auto-negotiation); the others' `auto` then means 1000, full duplex, pause as the MAC has it |
 
 Per-stick SerDes evidence: [odi-coverage.md](odi-coverage.md#serdes-modes-lan_sds_mode).
 

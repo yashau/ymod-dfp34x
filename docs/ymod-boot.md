@@ -104,8 +104,10 @@ In order:
    `management.extra_addresses` on the untagged alias `br0:<n>`; `0` into
    `/proc/power_flag`.
 10. **Switch.** The frame size, RG's learning limit on the LAN port
-   (`switch.learning_limit`), and the host port's forced speed, duplex and
-   pause only when a `host.*` key forces them (stock never forces it).
+   (`switch.learning_limit`). The host MAC's force state and ability as the
+   stock bring-up left them go to `/var/run/odi/host-force`, for `host.*`
+   `auto`; then the forced speed, duplex and pause only when a `host.*` key
+   forces them.
 11. **OMCI.** Write `/var/config/omci_custom_opt.conf` from
    `omci.feature_options` and `/var/config/omci_mib.cfg` as the image's file
    plus the `omci.mib_cfg` lines, only if they differ (the stock copy

@@ -187,7 +187,8 @@ for k in switch.aging switch.learning_limit_action switch.flush_on_link_down; do
 	run 1 set "$k" 1
 done
 
-# -- host port force: live, needs --confirm; back to auto turns the force off
+# -- host port force: live, needs --confirm; back to auto puts back the
+# force odi init found (P_HOSTFORCE), not "not forced"
 run 0 show status
 has 'host port   not forced  \[unverified\]' "$T/out"
 run 0 set host.speed 100
@@ -202,11 +203,13 @@ run 0 config confirm
 FAKE_FORCED=1 run 0 show status
 has 'host port   forced 1000 Mb/s full duplex, pause tx on rx on, link down  \[unverified\]' "$T/out"
 run 0 unset host.speed
+# what a 2IY3 running yMod read with host.* auto: forced, 1000 full, link up
+echo '1 2 1 0 1 0 0 0 0 0 0 0' >"$T/run/host-force"
 : >"$T/log"
 run 0 config apply --confirm 5m
-has 'host port not forced (auto)' "$T/out"
+has 'host port auto: as the boot left it (forced)' "$T/out"
+has 'set 11445 len 260' "$T/log"
 has 'set 11446 len 260' "$T/log"
-lacks 'set 11445' "$T/log"
 run 0 config confirm
 
 # -- management needs --confirm; confirm keeps it
