@@ -452,9 +452,14 @@ has '^  host name ymod$' "$T/out"
 : >"$T/log"
 run 0 show
 run 0 show pon
+# the calls odi probe matched stock diag on (trial 7) carry no tag; the
+# PON MAC link state, not yet cross-checked, keeps it
+has '^pon         O5 operation$' "$T/out"
+has '^alarms      SD$' "$T/out" # the fake raises SD
+has '^pon link    signal .*  \[unverified\]$' "$T/out"
 run 0 show optics
-has 'rx power      -20.00 dBm' "$T/out"
-has '^optics-part   DFP-34X-2C2 ' "$T/out"
+has 'rx power      -20.00 dBm  (raw [0-9a-f]*)$' "$T/out"
+has '^optics-part   DFP-34X-2C2$' "$T/out"
 has '^part          (/proc/lan_sds/dump_eeprom not readable: ' "$T/out"
 # vendor and part: the host's A0 page as /proc/lan_sds/dump_eeprom prints
 # it (the layout a stick printed; the bytes made up); the optics' own (the
@@ -484,8 +489,8 @@ eeprom
 run 0 show optics
 has '^vendor        ODI$' "$T/out"
 has '^part          DFP-34X-2IY3$' "$T/out"
-has '^optics-vendor VENDOR NAME ' "$T/out"
-has '^optics-part   DFP-34X-2C2 ' "$T/out"
+has '^optics-vendor VENDOR NAME$' "$T/out"
+has '^optics-part   DFP-34X-2C2$' "$T/out"
 # a field padded with NULs (and a space after them), as a DFP-34X-2C2 pads
 # its part number; each field judged on its own: a control or non-ASCII
 # byte, or a character after a NUL, makes that field alone unreadable
@@ -509,7 +514,7 @@ has '^vendor        EXAMPLE CO$' "$T/out"
 has '^part          (/proc/lan_sds/dump_eeprom: not ASCII text)$' "$T/out"
 FAKE_TRCV_BAD=1 "$ODI" show optics >"$T/out" 2>&1
 has '^optics-vendor (not ASCII text)' "$T/out"
-has '^optics-part   DFP-34X-2C2 ' "$T/out"
+has '^optics-part   DFP-34X-2C2$' "$T/out"
 # A2h's rows only: not the page; a row of the part number missing
 eeprom 0x00 0x10 0x20 0x30 0x40 0x50 0x60 0x70 0x80 0x90 0xa0 0xb0 0xc0 0xd0 0xe0 0xf0
 run 0 show optics
@@ -535,12 +540,13 @@ has '^part          (/proc/lan_sds/dump_eeprom empty)$' "$T/out"
 unset ODI_FAKE_ROOT
 run 0 show identity
 run 0 show status
-has "mac table   RG learning limit on lan none  \[unverified\]$" "$T/out"
+has "mac table   RG learning limit on lan none$" "$T/out"
 FAKE_L2_LIMIT=64 "$ODI" show status >"$T/out" 2>&1
 has 'RG learning limit on lan 64, then drop' "$T/out"
 run 0 show counters lan
 # only counters the chip has (stock librtk's RTL9602C table)
 lacks 'RT_ERR' "$T/out"
+lacks 'unverified' "$T/out"
 has '^etherStatsCRCAlignErrors ' "$T/out"
 has '^etherStatsRxOversizePkts ' "$T/out"
 run 0 show counters --all
@@ -558,11 +564,18 @@ has 'value limit=-1 (@0x0, -1 none) action=2 (@0x4, 2 drop)' "$T/out"
 has 'single layout (crc), crc little-endian' "$T/out"
 has 'rtk_rg_initParam_get()  get opt 13218 len 156: ok' "$T/out"
 has 'rtk_rg_intfInfo_find(index 0 @0x188)  get opt 13235 len 396: ok' "$T/out"
+# the diag commands that read the same on yMod
+has '^    diag  diag rg get init$' "$T/out"
+has '^    diag  diag rg get intf entry 0$' "$T/out"
+has '^    diag  diag debug get version (the chip ID @0x0 only)$' "$T/out"
 has 'rtk_rg_portBasedCVlanId_get(port 3)  get opt 13301 len 8: ok' "$T/out"
 has 'rtk_rg_aclFilterAndQos_find(index 0 @0x1a0)  get opt 13251 len 424: ok' "$T/out"
 has '^bridge capture ' "$T/out"
 has '^vlan 66 member=9 ' "$T/out"
 has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
+# each storm meter's bucket beside its rate and mode, as diag meter get
+# entry prints it (fake: RG's init bucket 0x3fff)
+has '^    value meter 13 bucket=16383 (@0x2c)$' "$T/out"
 # the meter's unit (its mode) and bucket beside RG's rate (fake: packet
 # mode, RG's init bucket 0x3fff)
 has '^rg-meter 30 rate=2000 pps ifg=1 bucket=16383$' "$T/out"

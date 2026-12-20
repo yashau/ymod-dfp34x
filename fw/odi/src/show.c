@@ -808,7 +808,8 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 			m.w[RT_MA_TXFC], m.w[RT_MA_RXFC], m.w[RT_MA_NWAY]);
 	}
 	rt_enc(b, RT_DEVINFO);
-	if (!pcall(h, RT_DEVINFO, b, "", NULL, verbose, out))
+	if (!pcall(h, RT_DEVINFO, b, "", "diag debug get version (the chip ID @0x0 only)", verbose,
+		   out))
 		fprintf(out, "    value shared meters=%u (@0xb4) learning max=%u (@0x160)\n",
 			rt_dec_devinfo_meters(b), rt_dec_devinfo_learn_max(b));
 	rt_enc(b, RT_L2_AGING_GET);
@@ -885,6 +886,11 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 				fprintf(out,
 					"    value meter %u mode=%u (@0x34; 0 bits, 1 packets)\n",
 					used[k], rt_dec_meter_mode(b));
+			/* diag's "burst" */
+			rt_enc_meter_bucket_get(b, (int)used[k]);
+			if (!pcall(h, RT_METER_BUCKET_GET, b, args, NULL, verbose, out))
+				fprintf(out, "    value meter %u bucket=%u (@0x2c)\n", used[k],
+					rt_dec_meter_bucket(b));
 		}
 	}
 	/* The bridge-mode capture's calls, raw (the layouts are from diag
@@ -930,7 +936,7 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 	 * rtk_rg_lanInterface_add left (boot.c). The same lines on a stock
 	 * boot show what stock's Init_rg_api and Init_RG_ELan set. */
 	rt_enc(b, RT_RG_INIT_GET);
-	if (!pcall(h, RT_RG_INIT_GET, b, "", "stock: Init_rg_api; odi: odi init", 1, out)) {
+	if (!pcall(h, RT_RG_INIT_GET, b, "", "diag rg get init", 1, out)) {
 		struct rt_rg_init ri;
 
 		rt_dec_rg_init(b, &ri);
@@ -952,7 +958,8 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 
 		snprintf(args, sizeof(args), "index %d @0x188", p);
 		rt_enc_rg_intf_find(b, p);
-		if (pcall(h, RT_RG_INTF_FIND, b, args, "stock: Init_RG_ELan; odi: odi init", 1, out))
+		snprintf(diag, sizeof(diag), "diag rg get intf entry %d", p);
+		if (pcall(h, RT_RG_INTF_FIND, b, args, diag, 1, out))
 			break;
 		got = rt_dec_rg_intf_idx(b);
 		if (rt_dec_rg_intf_is_wan(b)) {

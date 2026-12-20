@@ -8,10 +8,11 @@
  * it). A call is `verified` when the stock binaries settle it on both
  * sticks: the same option, length and layout in each stick's librtk.so,
  * and each stick's own stock diag issuing the call through it (so that
- * stick's kernel handles it; the dumps hold no kernel image). A call
- * that fails this on either stick stays 0, its table entry says why,
- * and `odi show` marks its values "unverified" until `odi probe` on a
- * stick of that kind matches diag.
+ * stick's kernel handles it; the dumps hold no kernel image), or when
+ * `odi probe` on a 2IY3, the stick yMod runs on, matched its stock diag
+ * (docs/custom-firmware.md, "Testing on a stick"). Any other call stays
+ * 0, its table entry says why, and `odi show` marks its values
+ * "unverified".
  *
  * The stick is big-endian MIPS: every field is a big-endian 32-bit word
  * (the u64 counter is two of them, high word first). The encoders write
