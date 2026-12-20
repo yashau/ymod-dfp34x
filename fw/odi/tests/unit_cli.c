@@ -1150,7 +1150,7 @@ static void test_reference_complete(void)
 				for (i = 0; i < m && strcmp(got[i], alt); i++)
 					;
 				CHECK(i < m || hidden_at(words, n, alt));
-				if (i == m)
+				if (i == m && !hidden_at(words, n, alt))
 					fprintf(stderr, "  usage word %s not completed\n", alt);
 			}
 		}
