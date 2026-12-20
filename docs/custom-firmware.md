@@ -18,7 +18,7 @@ read-only output of a running stick.
 
 | | Stock | New |
 |---|---|---|
-| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,589,248 bytes, 983 KB free ([sizes](#image-size)) |
+| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,806,336 bytes, 766 KB free ([sizes](#image-size)) |
 | Resident processes | configd, omci_app, pondetect, sfpapp, systemd, spppd, boa, udhcpd, dnsmasq, inetd, login | omci_app, dropbear, `odi` daemon, init, console shell |
 | Settings | `lastgood.xml` + `lastgood_hs.xml`, read through configd | `/var/config/odi.toml` |
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |
@@ -274,9 +274,10 @@ enough to delay OMCI past the OLT's timeouts.
 | new: `lib/odi/mib_Dot1RateLimiter.so` | 21,443 | the stock ME 298 plugin, the OLT's rate limits as max(CIR,PIR) ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](#patched-stock-binaries)) |
-| new: `bin/odi` | 410,332 | CLI, init helper, daemon, `flash` and `nv` shims |
+| new: `bin/odi` | 420,124 | CLI, init helper, daemon, `flash` and `nv` shims |
 | new: `bin/dropbearmulti` | 340,124 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)) |
-| new: `bin/busybox` + applet links | 825,788 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
+| new: `bin/busybox` + applet links | 826,972 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
+| new: `bin/yash`, `usr/share/yash` | 583,088 + 57,434 | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](#login-shell)) |
 
 ## What is dropped
 
@@ -311,17 +312,20 @@ Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
 The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
-blocks, one ed25519 key) measures **1,589,248 bytes, 983,040 free** (38 %
-of the partition; main 4e26712, 2026-12-20). The debug image is 1,609,728
-bytes. Each part packed on its own (LZMA, 128 KiB blocks; the build log
-prints these):
+blocks, one ed25519 key) measures **1,806,336 bytes, 765,952 free** (30 %
+of the partition; feat/yash 81865ef, 2026-12-20). Before yash (main
+4e26712) it was 1,589,248 bytes, 983,040 free, and the debug image
+1,609,728 bytes. Each part packed on its own (LZMA, 128 KiB blocks; the
+build log prints these):
 
 | Part | Bytes |
 |---|---|
 | Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 962,560 |
-| `busybox` (825,788 uncompressed) | 327,680 |
+| `busybox` (826,972 uncompressed) | 331,776 |
 | `dropbearmulti` (340,124) | 139,264 |
-| `odi` (410,332) | 159,744 |
+| `odi` (420,124) | 163,840 |
+| `yash` with `libtinfo` (583,088; [Login shell](#login-shell)) | 204,800 |
+| yash's completion scripts, `/usr/share/yash` (9 files, 57,434) | 12,288 |
 | `fw/image/root` + keys | 4,096 |
 
 The free space is smaller than the trial tree's because the static BusyBox
@@ -334,7 +338,7 @@ life of the mount, so its fixed cost is four blocks: 1 MiB at the stock
 256 KiB, 512 KiB at 128 KiB, and 4 MiB with the 1 MiB blocks that
 [tools/build-rootfs.sh](../tools/build-rootfs.sh) and the SSH firmware
 currently use. Smaller blocks also mean less to decompress per page fault. The
-128 KiB image leaves 983 KB free. Realtek's LZMA squashfs may differ
+128 KiB image leaves 766 KB free. Realtek's LZMA squashfs may differ
 from mainline here; the live SSH-image stick shows 8 MB of unreclaimable slab,
 and comparing it with the stock bank settles it
 ([Verify](#verify-on-a-stick)).
@@ -651,8 +655,10 @@ In order:
     `switch.enforce_*` asks, the `apply --confirm` deadline, restarting
     `omci_app` if it dies ([odi daemon](#odi-daemon)); dropbear in the
     foreground, key-only.
-15. **Console.** `inittab` respawns a root shell on `ttyS0` with no password
-    (decided: physical access to the serial pins is already full control).
+15. **Console.** `inittab` respawns a root shell (BusyBox ash) on `ttyS0`
+    with no password (decided: physical access to the serial pins is
+    already full control). SSH logins get yash instead
+    ([Login shell](#login-shell)).
 
 ### RG init and the LAN interface
 
@@ -1224,7 +1230,10 @@ cat /var/log/odi-init.log
 | `/etc/odi/authorized_keys` | baked-in keys |
 | `/.ssh/authorized_keys` | link to `/var/run/odi/authorized_keys` (root's home is `/`) |
 | `/etc/resolv.conf` | link to `/var/run/odi/resolv.conf`, which `odi daemon` writes ([DNS](#dns)) |
-| `/etc/passwd` | `root:*:0:0::/:/bin/sh`: no password login anywhere; the console shell is spawned without `login`, dropbear is key-only |
+| `/etc/passwd` | `root:*:0:0::/:/bin/yash`: no password login anywhere; the console shell (ash) is spawned without `login`, dropbear is key-only ([Login shell](#login-shell)) |
+| `/etc/shells` | `/bin/sh`, `/bin/ash`, `/bin/yash`: dropbear refuses a login whose shell is not listed |
+| `/etc/odi/passwd.safe` | root with `/bin/sh`, mounted over `/etc/passwd` in [safe mode](#safe-mode) |
+| `/bin/yash`, `/usr/share/yash`, `/.yash_profile`, `/.yashrc` | root's SSH login shell and its completion scripts ([Login shell](#login-shell)) |
 | `/var/run` | must exist (rcS); `odi init` creates `/var/config` (the mount point) and `/var/run/odi` |
 
 - **`odi init`** prints one `odi init: <step>` line per step and each failure
@@ -1326,6 +1335,89 @@ and DNS went in, next to its text; the log ring adds its
 and the text pages in use, which are shared with the page cache. `VmRSS` on
 a stick is the real figure ([Verify](#verify-on-a-stick)).
 
+## Login shell
+
+Root's SSH login shell is [yash](https://magicant.github.io/yash/) (C
+version, `fw/sources`), for its programmable completion and line editing:
+Tab completes `odi`'s commands, options, config keys and values, with
+their descriptions, from `odi` itself (`odi __complete`). Everything else
+keeps BusyBox ash as `/bin/sh`: `rcS`, `odi`'s own commands, and the
+`ttyS0` console (`inittab`), an independent way in.
+
+| What | Where | Why |
+|---|---|---|
+| yash, static | `/bin/yash` | `/etc/passwd` names it for root; listed in `/etc/shells`, or dropbear refuses the login |
+| completion scripts | `/usr/share/yash/completion/` (yash's load path) | yash's `INIT` and its scripts for `cd`, `set` and the job-control built-ins (`fw/yash/completion.list`); ours for `odi` (`fw/yash/completion/odi`). yash's scripts for external commands describe GNU and BSD tools, not BusyBox's applets, so they stay out |
+| login profile | `/.yash_profile` (root's home is `/`) | yash reads it instead of `/etc/profile`; it sources `/etc/profile`, so `PATH`, `HOME` and `TERM` match the console's |
+| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#` (the host name is [`system.hostname`](odi-toml.md#system), `ymod` by default), emacs keys, history |
+| safe mode's passwd | `/etc/odi/passwd.safe` | root with `/bin/sh` ([Safe mode](#safe-mode)) |
+
+`ssh stick 'cmd'` runs `yash -c 'cmd'` (no profile, no rc), as it ran ash
+before. yash is a POSIX shell, but its `echo` follows `ECHO_STYLE`, which is
+unset: backslashes are interpreted and `-n` is printed, not taken. Commands
+sent over SSH use `printf`, or `sh -c '...'` for ash. The stick has no `scp`
+or SFTP server (dropbear is built with neither); files go over SSH's stdin:
+`ssh stick 'cat > /tmp/f' < f`.
+
+**Terminal handling.** yash's line editing needs terminfo: `setupterm`,
+`tigetflag`, `tigetnum`, `tigetstr`, `tparm`, `tputs` and `del_curterm`, no
+more of curses. The build (`fw/scripts/build-yash.sh`) makes ncurses 6.6's
+`libtinfo` alone, static, with no terminfo database (`--disable-database`):
+the entries for `linux`, `vt100`, `xterm` and `xterm-256color` are compiled
+into it (`--with-fallbacks`), so the stick needs no terminfo files and no
+`TERMINFO` setting. A host build of the same ncurses supplies the `tic`
+and `infocmp` that make those entries, from `terminfo.src` without its
+optional padding (`$<2>`; the mandatory `$<2/>` stays): `tputs` outside
+curses pads every delay with NULs at the line's speed, which put hundreds
+of NULs on each `vt100` prompt. Curses skips that padding on `xon`
+terminals such as `vt100`, and no terminal on an SSH session needs it;
+`linux` and `xterm` have none. With any other `TERM` yash has no
+line editing and reads lines as ash does; the shell still works. Terminals
+that call themselves something else (`screen`, `tmux-256color`, `rxvt`)
+log in with `TERM=xterm-256color ssh ...`, or `export TERM=xterm` once in.
+
+**Characters.** musl has wide characters and its locales built in, with no
+locale files: the `C` locale is single-byte, and any other name (`C.UTF-8`)
+is UTF-8. Logins get no `LANG`, so yash edits bytes; `LC_CTYPE=C.UTF-8`
+in the session makes it edit UTF-8 characters.
+
+**Left out of the build:** native language support (gettext), the `help`
+built-in's text, the manual, `/dev/tcp` and `/dev/udp` redirections, the
+directory stack (`pushd`, `popd`, `dirs`), and `[[ ]]` (`[ ]` stays). Kept:
+line editing, history, arrays, `printf`/`echo`/`test` (completion calls
+`printf` and `[` in loops, which as BusyBox applets would fork each time)
+and `ulimit`. Completion scripts ship for `odi` and for `cd`, `set` and
+the job-control built-ins; other commands complete file names.
+
+**History** is `/var/run/yash_history`, in RAM (`/var` is a ramfs): shared
+by the sessions, 500 commands at most, gone at a reboot. It is never on
+the config partition: yash rewrites the file as commands are entered, and
+that would wear the flash for no gain on a box that is rebuilt from its
+config.
+
+**Safe mode logs in with ash.** In [safe mode](#safe-mode) `odi init`
+bind-mounts `/etc/odi/passwd.safe` (root's shell `/bin/sh`) over
+`/etc/passwd`, so an SSH login gets the same BusyBox ash as the console:
+the fewest programs between a broken boot and a shell. A mount that fails
+is an init failure, and logins keep yash, which works too.
+
+**No lockout.** `fw/scripts/check-image.sh`, run on every image, refuses
+one where root's shell in `/etc/passwd` or in `/etc/odi/passwd.safe` is not
+in the image, not executable, not in `/etc/shells`, or does not run
+`-c 'echo ok'` under qemu, or where `inittab` has no `ttyS0` shell that
+runs. `fw/scripts/test-image.sh` checks that it does, on images broken each
+of those ways.
+
+**Size and memory.** The build log's packed-part table gives yash (with
+`libtinfo`) and its completion scripts on their own; the stripped binary
+has a size ceiling in `build-yash.sh`. Each interactive session is one
+yash process; with at most 2 interactive sessions (2 PTYs), that is at
+most 2 at once, plus one short-lived `odi __complete` per Tab on `odi`'s
+arguments. On the owner's stick (2026-12-20, the trial binary, stock
+firmware) a session is 508 kB resident idle (`VmRSS`) and about 950 kB at
+its peak (`VmHWM`, after completion), with about 9 MB of `MemFree` left;
+all four `TERM`s edit without a single NUL byte.
+
 ## Logging and time
 
 The stock `syslogd -C64` and `klogd` are gone. `odi daemon` reads `/dev/log`
@@ -1387,8 +1479,8 @@ synced, UTC.
 not given; a host name goes through [DNS](#dns)). `log.format` is `rfc5424`
 (the default; RFC 5424 over UDP as RFC 5426 has it) or `rfc3164`. `log.level`
 is the least severe level sent (default `info`; the ring keeps everything).
-`log.hostname` is the HOSTNAME field (default `odi`; never the GPON
-serial, which would reach every collector). All are live. At boot a target
+`log.hostname` is the HOSTNAME field (empty: `system.hostname`, `ymod`
+by default; never the GPON serial, which would reach every collector). All are live. At boot a target
 gets the ring from the start (the boot's lines); one added later by `config
 apply`, or a daemon restart, sends only new lines.
 
@@ -1911,6 +2003,8 @@ not need the serial console to undo.
   copy of it, `odi config show pending|startup` and `config diff` show it,
   `odi config save` writes it. `config apply` is refused (the running
   config is the defaults on purpose).
+- SSH logins get BusyBox ash, not yash: `odi init` mounts
+  `/etc/odi/passwd.safe` over `/etc/passwd` ([Login shell](#login-shell)).
 - `odi system safe-mode off` sets the count to 0: the next boot uses
   `odi.toml` again. A healthy boot in safe mode does not clear the count,
   or a broken config would loop again.
@@ -2913,10 +3007,18 @@ Settled by the owner (trial guard):
     sending rolls back with `no unicast to br0 (link up, <n> other
     frames)` ([The trial guard](#the-trial-guard)).
 
+Settled by the owner (login shell):
+
+33. **Root's SSH login shell is yash; `/bin/sh` stays BusyBox ash.** yash
+    for its programmable completion and line editing; boot scripts,
+    `odi`'s own commands and the `ttyS0` console keep ash, and safe mode
+    logs in with ash. An image whose login shell could not run is refused
+    at build time ([Login shell](#login-shell)).
+
 ## Building
 
 [fw/README.md](../fw/README.md) describes the build: `fw/build.sh` builds
-BusyBox, dropbear and `odi` with the RLX toolchain, and `fw/build-image.sh`
+BusyBox, dropbear, yash and `odi` with the RLX toolchain, and `fw/build-image.sh`
 assembles the keep set from the owner's dumped stock rootfs (no vendor files
 are committed) and packs it with `-comp lzma -b 131072 -all-root -no-xattrs`,
 reproducibly. [first-flash.md](first-flash.md) takes an image from a backup

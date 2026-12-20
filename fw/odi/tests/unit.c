@@ -224,12 +224,41 @@ static int set1(struct cfg *c, const char *key, const char *val, char *err, size
 	return cfg_set_args(c, K(key), 1, argv, err, cap);
 }
 
+/* log.hostname and snmp.sys_name fall back to system.hostname. */
+static void test_str_or_host(void)
+{
+	static struct cfg c;
+	char e[128];
+
+	cfg_init(&c);
+	CHECK_STR(cfg_str_or_host(&c, K("log.hostname")), "ymod");
+	CHECK(set1(&c, "system.hostname", "edge-1", e, sizeof(e)) == 0);
+	CHECK_STR(cfg_str_or_host(&c, K("log.hostname")), "edge-1");
+	CHECK_STR(cfg_str_or_host(&c, K("snmp.sys_name")), "edge-1");
+	CHECK(set1(&c, "log.hostname", "logs.lan", e, sizeof(e)) == 0);
+	CHECK(set1(&c, "snmp.sys_name", "the stick", e, sizeof(e)) == 0);
+	CHECK_STR(cfg_str_or_host(&c, K("log.hostname")), "logs.lan");
+	CHECK_STR(cfg_str_or_host(&c, K("snmp.sys_name")), "the stick");
+}
+
 static void test_validators(void)
 {
 	char m[128];
 	unsigned long a;
 	int p;
 
+	CHECK(chk_label("ymod", m, sizeof(m)) == 0);
+	CHECK(chk_label("Edge-1", m, sizeof(m)) == 0);
+	CHECK(chk_label("1", m, sizeof(m)) == 0);
+	CHECK(chk_label("a23456789012345678901234567890123456789012345678901234567890123", m,
+			sizeof(m)) == 0);
+	CHECK(chk_label("a234567890123456789012345678901234567890123456789012345678901234", m,
+			sizeof(m)) != 0);
+	CHECK(chk_label("", m, sizeof(m)) != 0);
+	CHECK(chk_label("-edge", m, sizeof(m)) != 0);
+	CHECK(chk_label("edge-", m, sizeof(m)) != 0);
+	CHECK(chk_label("edge.lan", m, sizeof(m)) != 0);
+	CHECK(chk_label("ed_ge", m, sizeof(m)) != 0);
 	CHECK(chk_gpon_sn("ABCD0123abcd", m, sizeof(m)) == 0);
 	CHECK(chk_gpon_sn("", m, sizeof(m)) == 0);
 	CHECK(chk_gpon_sn("abcd01234567", m, sizeof(m)) != 0);
@@ -2719,6 +2748,7 @@ int main(void)
 	test_toml();
 	test_registry();
 	test_validators();
+	test_str_or_host();
 	test_omci_files();
 	test_cfg();
 	test_plan();

@@ -539,6 +539,7 @@ both	odi	DNS resolvers for odi's host names	a	management.dns	-	-	-	-	-	-	new fir
 both	odi	log ring in RAM (stock syslogd -C64)	a	log.ring_kb	-	-	-	-	-	-	new firmware (logging and time)
 both	odi	remote syslog format	a	log.format	-	-	-	-	-	-	new firmware (logging and time)
 both	odi	syslog HOSTNAME field	a	log.hostname	-	-	-	-	-	-	new firmware (logging and time)
+both	odi	host name (stock leaves it unset)	a	system.hostname	-	-	-	-	-	-	new firmware (login shell): prompts, syslog HOSTNAME, SNMP sysName
 both	odi	SNTP sync interval	a	ntp.interval	-	-	-	-	-	-	new firmware (logging and time)
 both	odi	SNTP step threshold	a	ntp.step_ms	-	-	-	-	-	-	new firmware (logging and time)
 both	odi	SNMP agent (v2c, read-only)	a	snmp.enable,snmp.community,snmp.listen,snmp.port,snmp.allowed_sources	-	-	-	-	-	-	new firmware (SNMP)

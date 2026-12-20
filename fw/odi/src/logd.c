@@ -111,7 +111,7 @@ void logd_config(struct logd *l, const struct cfg *c)
 {
 	struct logd_target nt[LOGD_TARGETS];
 	unsigned kb = (unsigned)cfg_int(c, K("log.ring_kb")), i, n;
-	const char *hn = cfg_str(c, K("log.hostname"));
+	const char *hn = cfg_str_or_host(c, K("log.hostname"));
 	int k, first = !l->nt && !l->host[0];
 
 	if (kb != l->ring_kb && l->ring.map) {
@@ -130,7 +130,7 @@ void logd_config(struct logd *l, const struct cfg *c)
 	l->fmt = enum_index(en_log_format, cfg_str(c, K("log.format")));
 	l->level = enum_index(en_log_level, cfg_str(c, K("log.level")));
 	/* never the GPON serial: it would go to every collector */
-	snprintf(l->host, sizeof(l->host), "%s", *hn ? hn : "odi");
+	snprintf(l->host, sizeof(l->host), "%s", hn);
 	n = cfg_list_n(c, K("log.targets"));
 	memset(nt, 0, sizeof(nt));
 	for (i = 0; i < n && i < LOGD_TARGETS; i++) {

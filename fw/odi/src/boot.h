@@ -26,6 +26,10 @@ struct gstate;
 #ifndef ODI_DROPBEARKEY
 #define ODI_DROPBEARKEY "/bin/dropbearkey"
 #endif
+/* root's passwd (login shell yash), and safe mode's (BusyBox ash), which
+ * odi init mounts over it in safe mode */
+#define ODI_PASSWD "/etc/passwd"
+#define ODI_PASSWD_SAFE "/etc/odi/passwd.safe"
 
 /* Every boot step in order; returns the number of steps that failed
  * (each failure is printed and the rest still run). */

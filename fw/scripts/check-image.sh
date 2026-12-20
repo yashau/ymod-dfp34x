@@ -13,6 +13,11 @@
 #  - a vendor ELF's interpreter or NEEDED library is missing;
 #  - dropbearmulti would allocate UNIX98 PTYs, which the kernel lacks
 #    (dropbear_pty_check in env.sh);
+#  - a way in would be locked: root's login shell in /etc/passwd (SSH)
+#    and in /etc/odi/passwd.safe (SSH in safe mode) must be in the image,
+#    executable, listed in /etc/shells (dropbear refuses a login whose
+#    shell is not), and run `-c 'echo ok'` under qemu; the ttyS0
+#    console's shell (inittab) the same, but for /etc/shells;
 #  - /etc/odi/manifest is missing, malformed, for another device, or its
 #    payload_sha256 isn't the image's (fw/scripts/payload-sha256.py); or the
 #    sidecar <rootfs.bin>.manifest, if there is one, doesn't match the image.
@@ -26,7 +31,7 @@ IMG=$1
 KEEP=${KEEP:-$FW/image/keep}
 PATCHES=${PATCHES:-$FW/image/patches}
 X=$WORK/check
-OURS="bin/busybox bin/dropbearmulti bin/odi"
+OURS="bin/busybox bin/dropbearmulti bin/odi bin/yash"
 bad=0
 problem() { echo "check-image: $*" >&2; bad=1; }
 
@@ -117,8 +122,49 @@ for f in $(cd "$X" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); do
 		has_lib "$lib" || problem "$f: NEEDED $lib missing"
 	done
 done
+
+# The ways in. A path in the image, links followed inside it (at most 8).
+in_image() { # <absolute path>: prints the file it names in $X, or fails
+	ii_p=$X$1
+	ii_n=0
+	while [ -L "$ii_p" ] && [ $ii_n -lt 8 ]; do
+		ii_t=$(readlink "$ii_p")
+		case $ii_t in /*) ii_p=$X$ii_t ;; *) ii_p=$(dirname "$ii_p")/$ii_t ;; esac
+		ii_n=$((ii_n + 1))
+	done
+	[ -f "$ii_p" ] && echo "$ii_p"
+}
+shell_ok() { # <what> <shell> <in /etc/shells: 1 or 0>
+	so_f=$(in_image "$2") || { problem "$1: $2 is not in the image"; return; }
+	[ -x "$so_f" ] || { problem "$1: $2 is not executable"; return; }
+	if [ "$3" = 1 ] && ! grep -qxF "$2" "$X/etc/shells" 2>/dev/null; then
+		problem "$1: $2 is not in /etc/shells: dropbear would refuse the login"
+	fi
+	# argv[0] is the shell's own name (BusyBox picks the applet by it)
+	so_out=$(qemu-mips -0 "$2" "$so_f" -c 'echo ok' 2>&1) || true
+	[ "$so_out" = ok ] || problem "$1: $2 -c 'echo ok' printed '$so_out'"
+}
+root_shell() { # <passwd file>: root's shell, or nothing
+	sed -n 's/^root:[^:]*:0:0:[^:]*:[^:]*:\(.*\)$/\1/p' "$1" 2>/dev/null | head -n 1
+}
+logins=
+for pw in etc/passwd etc/odi/passwd.safe; do
+	s=$(root_shell "$X/$pw")
+	logins="$logins $s"
+	if [ -z "$s" ]; then
+		problem "/$pw: no root entry (uid 0) with a shell"
+	else
+		shell_ok "/$pw (root's login shell)" "$s" 1
+	fi
+done
+c=$(sed -n 's/^ttyS0::respawn:-\{0,1\}\([^ ]*\).*$/\1/p' "$X/etc/inittab" 2>/dev/null | head -n 1)
+if [ -z "$c" ]; then
+	problem "/etc/inittab: no shell respawned on ttyS0"
+else
+	shell_ok "ttyS0 console" "$c" 0
+fi
 rm -rf "$X"
 
-[ $ours -eq 3 ] || problem "expected our 3 binaries, found $ours"
+[ $ours -eq 4 ] || problem "expected our 4 binaries, found $ours"
 [ $bad -eq 0 ] || { echo "check-image: FAIL" >&2; exit 1; }
-echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, all NEEDED present, manifest verified)"
+echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells$logins and the console's $c run)"

@@ -1,0 +1,3 @@
+# root's yash login profile (root's home is /). yash reads this, not
+# /etc/profile: take the same PATH, HOME and TERM as the console's ash.
+. /etc/profile

@@ -186,14 +186,23 @@ run 1 set log.targets 'bad host'
 run 0 unset log.ring_kb
 run 0 unset log.level
 run 0 unset log.format
-# log.hostname empty: "odi", never the GPON serial
+# log.hostname empty: system.hostname (default "ymod"), never the GPON
+# serial
 run 0 unset log.hostname
 run 0 config apply
 sleep 0.5
 devlog '<30>x[3]: default-host'
 wait_for 'default-host' "$S"
-hasE '^<30>1 20[^ ]+Z odi x 3 - - default-host$' "$S"
+hasE '^<30>1 20[^ ]+Z ymod x 3 - - default-host$' "$S"
 lacks 'ABCD12345678' "$S"
+run 0 set system.hostname edge-1
+run 0 config apply
+sleep 0.5
+devlog '<30>x[3]: named-host'
+wait_for 'named-host' "$S"
+hasE '^<30>1 20[^ ]+Z edge-1 x 3 - - named-host$' "$S"
+run 0 unset system.hostname
+run 0 config apply
 # a target added by config apply gets only new lines, not the ring
 run 0 set log.targets "logs.test:$P_syslog" "127.0.0.1:$P_syslog"
 run 0 config apply
