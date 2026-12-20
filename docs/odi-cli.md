@@ -579,7 +579,7 @@ armed. Any failure leaves the boot settings alone (`bank N is not usable now;
 boot settings untouched`).
 
 ```sh
-ssh root@10.0.2.1 'cat > /var/tmp/rootfs.manifest' < rootfs.bin.manifest
+scp rootfs.bin.manifest root@10.0.2.1:/var/tmp/rootfs.manifest
 ssh root@10.0.2.1 'odi system firmware install --manifest /var/tmp/rootfs.manifest' < rootfs.bin
 ```
 

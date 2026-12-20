@@ -1216,6 +1216,7 @@ cat /var/log/odi-init.log
 | `/bin/nv` | link to `odi` (refuses bank variables, passes the rest on) |
 | `/bin/nv.real` | the stock `nv` |
 | `/bin/dropbear`, `/bin/dropbearkey` | what `odi sshd` and `odi init` run |
+| `/usr/libexec/sftp-server`, `/bin/scp` | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem; dropbear's `scp`, for legacy `scp -O` ([SSH file transfer](#ssh-file-transfer)) |
 | `/lib/modules/omcidrv.ko`, `pf_rg.ko` | loaded by `odi init` |
 | `/lib/odi/` | the four patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](#patched-stock-binaries)) |
 | `/etc/omci_mib.cfg`, `/etc/omci_custom_opt.conf` | stock's; `odi init` writes `/var/config/omci_mib.cfg` as the first plus `omci.mib_cfg`, and `omci_custom_opt.conf` from `omci.feature_options` (stock's two lines by default) |
@@ -1257,6 +1258,21 @@ with about 1 MB free; the failure handling (never format, defaults with SSH
 up) is tested on the host with the rest of `odi`. What doesn't depend on the
 config (mounts of `proc`/`sysfs`/`/var`/`/dev`, `mdev`, `lo`) stays in rcS,
 where the image owns it.
+
+#### SSH file transfer
+
+`sftp`, `scp` and SFTP clients (WinSCP, FileZilla, Termius) work as root.
+dropbear serves the `sftp` subsystem with OpenSSH portable's
+`sftp-server` at `/usr/libexec/sftp-server` (`SFTPSERVER_PATH`), built
+static without OpenSSL; OpenSSH's `scp` uses SFTP by default. Legacy `scp
+-O` runs `scp -t`/`-f` on the stick, dropbear's own `scp` in
+`dropbearmulti`. These sessions have no PTY, so the 2-session limit doesn't
+apply. dropbear runs both through root's login shell
+(`<shell> -c <command>`, as any command), so they work with whichever
+shell `/etc/passwd` names, ash in safe mode included; `-c` reads no
+profile, so nothing a login prints corrupts the transfer. `/var/tmp` is
+RAM: a firmware image goes into `odi system firmware install` through stdin
+([Firmware upgrade](#firmware-upgrade)), not as a copy.
 
 #### odi daemon
 
@@ -1966,7 +1982,7 @@ does, without the script and without a copy in RAM, for images
 `fw/build-image.sh` built:
 
 ```sh
-ssh root@<stick> 'cat > /var/tmp/rootfs.manifest' < rootfs.bin.manifest
+scp rootfs.bin.manifest root@<stick>:/var/tmp/rootfs.manifest
 ssh root@<stick> 'odi system firmware install --manifest /var/tmp/rootfs.manifest' < rootfs.bin
 ```
 
@@ -2916,8 +2932,8 @@ Settled by the owner (trial guard):
 ## Building
 
 [fw/README.md](../fw/README.md) describes the build: `fw/build.sh` builds
-BusyBox, dropbear and `odi` with the RLX toolchain, and `fw/build-image.sh`
-assembles the keep set from the owner's dumped stock rootfs (no vendor files
+BusyBox, dropbear, OpenSSH's `sftp-server` and `odi` with the RLX
+toolchain, and `fw/build-image.sh` assembles the keep set from the owner's dumped stock rootfs (no vendor files
 are committed) and packs it with `-comp lzma -b 131072 -all-root -no-xattrs`,
 reproducibly. [first-flash.md](first-flash.md) takes an image from a backup
 to a committed bank on a stick. Built images stay with whoever

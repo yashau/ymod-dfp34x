@@ -241,12 +241,13 @@ size of each part packed alone (LZMA, 128 KiB blocks):
   vendor keep set (lib, OMCI, etc)   <bytes>
   busybox                            <bytes>
   dropbearmulti                      <bytes>
+  sftp-server                        <bytes>
   odi                                <bytes>
   fw/image/root + keys               <bytes>
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
 check-image: 332 entries, tree in /img/rootfs.bin.tree
-check-image: ok (3 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified)
+check-image: ok (4 audited binaries, <n> vendor ELFs from the keep list, all NEEDED present, manifest verified, sftp-server at /usr/libexec/sftp-server, scp)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the
@@ -366,6 +367,11 @@ The new firmware's login is **root with your key**:
 ```sh
 new() { timeout "${T:-30}" ssh -o ConnectTimeout=8 -o BatchMode=yes -o StrictHostKeyChecking=accept-new "root@$STICK" "$@"; }
 ```
+
+Files go both ways with `scp` and `sftp` (and SFTP clients such as WinSCP,
+FileZilla, Termius), for example `scp probe.txt root@$STICK:/var/tmp/`.
+The old firmware has neither: there, files go through `cat` and stdin, as
+below.
 
 Start polling about 40 s after the reboot (`ping $STICK` shows when it's
 back), then:
