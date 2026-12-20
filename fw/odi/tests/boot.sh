@@ -813,11 +813,13 @@ run 0 unset vlan.vid
 run 0 config apply
 reboot
 run 0 init
+
 # -- vlan.mode pvid, vlan.vid 0 (pvid.h): the VID is the OLT's own
 # rule's. Synthetic rules for each manual PVID omci_app has
-# (fake/iotvlan): off, the OLT's base rule (C-VID 10 -> PON <vid>, rule
-# 128); on, the manual rule (untagged -> VID, rule 255) when the OLT's
-# VID is that one, else no rule for the LAN port.
+# (fake/iotvlan): off, the OLT's base rule from ME 84 (ME 171 detached:
+# C-VID <vid>, as is, rule 128); on, the manual rule (untagged -> VID,
+# rule 255) when the OLT's VID is that one, else no rule for the LAN
+# port.
 l2as() { # <iotvlan> [<rule>...]: the rules under that manual PVID
 	l2n=$1
 	shift
@@ -826,7 +828,7 @@ l2as() { # <iotvlan> [<rule>...]: the rules under that manual PVID
 }
 pvsends() { grep '^iotvlancfg ' "$T/log" | tr '\n' ,; }
 rm -f "$R/fake/omci-l2" "$T/run/omci-l2-rules" "$T/cfg/odi.pvid"
-l2as off '10 66'
+l2as off '66 0 Transparent'
 L2_FIRST=255 l2as 66 '- 66'
 run 0 set vlan.mode pvid
 run 0 config apply
@@ -843,7 +845,7 @@ has "^odi daemon: pvid: omci_app.s manual PVID not changed: $(printf '%s' 'Resou
 absent "$T/cfg/odi.pvid"
 if [ -z "$(pvsends)" ]; then ok; else bad "pvid send failure: $(pvsends)"; fi
 # the OLT's own rules, with no suggestion of the mode in use
-has '^odi daemon: vlan pvid: manual PVID off, the OLT.s own rules: OLT expects C-VID 10 on LAN (rule 128 -> PON 66)$' "$T/out"
+has '^odi daemon: vlan pvid: manual PVID off, the OLT.s own rules: OLT expects C-VID 66 on LAN (rule 128 -> PON as is)$' "$T/out"
 # learned from the first scan, set live, checked, kept for the next boot
 run 0 daemon --passes 40
 if [ "$(pvsends)" = "iotvlancfg type 1 mode 1 pri 0 vid 66," ]; then ok; else bad "pvid learn: $(pvsends)"; fi
@@ -870,7 +872,7 @@ run 0 show status
 has '^pvid        vid 66 (from the OLT)$' "$T/out"
 # the OLT moves to 67: omci_app's rule for 66 is gone. A firmware trial's
 # guard holds the change, and status says so
-l2as off '10 67'
+l2as off '67 0 Transparent'
 l2as 66
 L2_FIRST=255 l2as 67 '- 67'
 printf 'state=armed\n' >"$T/run/trial-guard"
@@ -893,7 +895,7 @@ has '^67$' "$T/cfg/odi.pvid"
 run 0 show status
 has '^pvid        vid 67 (from the OLT, rule 128)$' "$T/out"
 # a VID that does not take effect: said once, then no change this boot
-l2as off '10 68'
+l2as off '68 0 Transparent'
 l2as 67
 l2as 68
 : >"$T/log"
@@ -910,7 +912,7 @@ run 0 config apply
 reboot
 run 0 init
 has '^omci_restart .* -iot_vid 66 ' "$T/log"
-l2as off '10 67'
+l2as off '67 0 Transparent'
 l2as 66
 : >"$T/log"
 run 0 daemon --passes 800
@@ -931,7 +933,7 @@ run 0 config apply
 echo 66 >"$T/cfg/odi.pvid"
 reboot
 run 0 init
-l2as off '10 66' '20 77'
+l2as off '66 0 Transparent' '77 0 Transparent'
 l2as 66
 : >"$T/log"
 run 0 daemon --passes 90
