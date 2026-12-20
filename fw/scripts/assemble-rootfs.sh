@@ -1,7 +1,8 @@
 #!/bin/sh
 # Assemble the custom firmware's rootfs (docs/custom-firmware.md): the keep
-# set from the owner's stock rootfs dump, our BusyBox, dropbear and odi from
-# $OUT, and fw/image/root. Runs in the builder container (fw/build-image.sh).
+# set from the owner's stock rootfs dump, our BusyBox, dropbear (with scp),
+# sftp-server and odi from $OUT, and fw/image/root. Runs in the builder
+# container (fw/build-image.sh).
 # ODI_DEBUG=1 assembles the debug image (docs/first-flash.md, "Debug
 # image"): fw/image/debug over fw/image/root, and $OUT/odi must be the debug
 # build; without it $OUT/odi must not be.
@@ -48,7 +49,7 @@ sq() { env -u SOURCE_DATE_EPOCH mksquashfs "$@"; }
 R=$WORK/rootfs
 fail() { echo "assemble: $*" >&2; exit 1; }
 
-for b in busybox dropbearmulti odi; do
+for b in busybox dropbearmulti sftp-server odi; do
 	[ -f "$OUT/$b" ] || fail "$OUT/$b missing: run fw/build.sh first"
 done
 echo "$COMMIT" | grep -qxE '[0-9a-f]{40}' || fail "ODI_COMMIT is not 40 hex digits: $COMMIT"
@@ -103,6 +104,9 @@ for a in $(qemu-mips "$OUT/busybox" --list); do
 done
 ln -s dropbearmulti "$R/bin/dropbear"
 ln -s dropbearmulti "$R/bin/dropbearkey"
+ln -s dropbearmulti "$R/bin/scp"    # the server side of "scp -O"
+# dropbear's sftp subsystem runs it from here (SFTPSERVER_PATH)
+install -D -m 755 "$OUT/sftp-server" "$R$SFTP_SERVER"
 ln -s odi "$R/bin/nv"               # nv shim; the vendor nv is /bin/nv.real
 ln -s odi "$R/bin/flash"            # flash shim (omci_app runs "flash get ...")
 
@@ -166,6 +170,7 @@ part_size "vendor keep set (lib, OMCI, etc)" lib bin/omci_app bin/omcicli bin/nv
 	etc/omci_mib.cfg etc/omci_custom_opt.conf etc/version etc/buildtime
 part_size "busybox" bin/busybox
 part_size "dropbearmulti" bin/dropbearmulti
+part_size "sftp-server" "${SFTP_SERVER#/}"
 part_size "odi" bin/odi
 part_size "fw/image/root + keys" etc/inittab etc/init.d etc/profile etc/scripts etc/odi
 rm -rf "$WORK/part" "$WORK/part.sq"

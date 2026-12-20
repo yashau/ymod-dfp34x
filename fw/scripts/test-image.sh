@@ -159,7 +159,7 @@ tree=$D/rootfs.bin.tree
 for want in "/bin/nv.real" "/bin/nv -> odi" "/etc/scripts/flash -> /bin/odi" \
 	"/.ssh/authorized_keys -> /var/run/odi/authorized_keys" "/etc/odi/authorized_keys" "/etc/odi/manifest" \
 	"/etc/passwd" "/bin/flash -> odi" "/dev/console" "/sbin -> bin" "/bin/sh -> busybox" \
-	"/bin/dropbear -> dropbearmulti" "/etc/init.d/rcS" "/lib/omci/me_a.so" "/$EV" \
+	"/bin/dropbear -> dropbearmulti" "/bin/scp -> dropbearmulti" "$SFTP_SERVER" "/etc/init.d/rcS" "/lib/omci/me_a.so" "/$EV" \
 	"/lib/odi/mib_ExtVlanTagOperCfgData.so" "/$RL" "/lib/odi/mib_Dot1RateLimiter.so" "/$RG" \
 	"/lib/odi/pf_rg.ko"; do
 	if [ -f "$tree" ] && awk '{ $1 = ""; print substr($0, 2) }' "$tree" | grep -qxF "$want"; then
@@ -397,6 +397,32 @@ elif grep -qF "has 'ptmx'" "$D/ptmx.log" && grep -qF 'bin/dropbearmulti: not BSD
 else
 	cat "$D/ptmx.log" >&2; fail "dropbear with UNIX98 PTYs rejected (for the right reason)"
 fi
+
+# ... and images where SFTP or scp would not work: sftp-server missing or
+# not executable, /bin/scp missing, a dropbear whose sftp subsystem runs
+# another path. retree repacks the image after a command run in its tree.
+retree() { # <name> <command...>
+	n=$1; shift
+	rm -rf "$D/tamper" && unsquashfs -n -d "$D/tamper" "$D/rootfs.bin" > /dev/null 2>&1 || true
+	(cd "$D/tamper" && "$@")
+	mksquashfs "$D/tamper" "$D/$n.bin" -comp lzma -b 131072 -all-root -no-xattrs -noappend -quiet -no-progress
+}
+retree nosftp rm "${SFTP_SERVER#/}"
+retree sftpmode chmod 644 "${SFTP_SERVER#/}"
+retree noscp rm bin/scp
+repack sftppath '' bin/dropbearmulti /usr/lib/sftp-server
+for t in "nosftp:$SFTP_SERVER: not in the image" "sftpmode:$SFTP_SERVER: not executable" \
+	"noscp:/bin/scp: not a link to dropbearmulti" \
+	"sftppath:dropbearmulti's sftp subsystem runs '/usr/lib/sftp-server $SFTP_SERVER'"; do
+	n=${t%%:*}; want=${t#*:}
+	if sh "$FW/scripts/check-image.sh" "$D/$n.bin" > "$D/$n.log" 2>&1; then
+		fail "image without working SFTP/scp ($n) rejected"
+	elif grep -qF "$want" "$D/$n.log"; then
+		pass "image without working SFTP/scp ($n) rejected"
+	else
+		cat "$D/$n.log" >&2; fail "image without working SFTP/scp ($n) rejected (for the right reason)"
+	fi
+done
 
 # The checks must catch a keep list that ships something dropped, and one
 # that drops a library a vendor binary needs.
