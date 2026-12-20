@@ -173,6 +173,7 @@ vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged rou
 ext-vlan    attach: on (stock)
 rate-limit  max(CIR,PIR) (patched)
 libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)
+omci-time   ignored (patched: the OLT's Synchronize time never sets the clock)
 pf_rg       untag-write patch loaded
 omci_app    running (pid 412)
 confirm     armed, 271 s left: odi config confirm, or it rolls back

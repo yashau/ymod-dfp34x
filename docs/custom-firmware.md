@@ -274,6 +274,7 @@ enough to delay OMCI past the OLT's timeouts.
 | new: `lib/odi/mib_Dot1RateLimiter.so` | 21,443 | the stock ME 298 plugin, the OLT's rate limits as max(CIR,PIR) ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](#patched-stock-binaries)) |
+| new: `lib/odi/omci_app` | 134,808 | the stock `omci_app` with 8 bytes patched: the OLT's Synchronize time never sets the clock ([Patched stock binaries](#patched-stock-binaries)) |
 | new: `bin/odi` | 431,140 | CLI, init helper, daemon, `flash` and `nv` shims |
 | new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)); `scp` for legacy `scp -O` |
 | new: `usr/libexec/sftp-server` | 163,308 | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem ([SSH file transfer](#ssh-file-transfer)) |
@@ -631,7 +632,7 @@ In order:
    non-zero, as `runomci.sh` does (`config apply` of an omci key rewrites
    them the same way, for the next boot); bind-mount the patched OMCI
    libraries (`mib_ExtVlanTagOperCfgData.so` in pvid mode only,
-   `mib_Dot1RateLimiter.so` and `libomci_mib.so` always); then start
+   `mib_Dot1RateLimiter.so`, `libomci_mib.so` and `omci_app` always); then start
    `omci_app` with arguments rendered from the config (`-t bridge` and
    `-m disable` always). Safe mode skips the mounts and `omci_app`. Then stock
    `startup`'s fixed writes, in its order: the PON LED spec (decision 29),
@@ -1149,7 +1150,7 @@ the OLT's, the one before and the rule. `odi show status`'s `pvid` line
 
 ### Patched stock binaries
 
-Four stock files get a patched copy in `/lib/odi`, which `odi init` bind-mounts
+Five stock files get a patched copy in `/lib/odi`, which `odi init` bind-mounts
 over the original. The repository holds only the patch, never the file:
 `fw/image/patches/<name>.patch` names the input, its md5, each hunk's
 offset with the old and new bytes, and the output's md5 when the file
@@ -1161,8 +1162,8 @@ patch passes four checks or the build fails:
 2. `fw/scripts/patch-elf.py`: the output's section and program header tables
    parse, no sections overlap, every hunk is in a header table or executable
    code, no hunk touches a relocated word, and the relocations and symbols
-   equal the stock file's (for a library without section headers, as
-   `libomci_mib.so` is, those of its dynamic table).
+   equal the stock file's (for a file without section headers, as
+   `libomci_mib.so` and `omci_app` are, those of its dynamic table).
 3. `fw/scripts/patch-proof.sh`: the disassembly diff of the patched code
    against stock equals the reviewed `<name>.proof`.
 4. `fw/scripts/patch-emu.py`: the patched code runs under Unicorn with the
@@ -1175,6 +1176,7 @@ patch passes four checks or the build fails:
 | `rate-limiter-pir` | `lib/omci/mib_Dot1RateLimiter.so` | the OLT's rate limits as max(CIR,PIR), bursts as max(CBS,PBS), or 0x3fff when both are 0; stock reads CIR and CBS alone, so an OLT that sets only PIR gets a 0-kbps meter ([calix-axos.md](calix-axos.md#storm-control)) | every mode, not safe mode |
 | `libomci-mib` | `lib/libomci_mib.so` | the same for the meters' second writer ([The second rate writer](#patched-stock-binaries)), and the pvid downstream untag ([pvid downstream](#the-lan-ports-vlan)) | every mode, not safe mode |
 | `pf-rg-untag` | `lib/modules/pf_rg.ko` | the VLAN untag sets written ([The untag sets](#the-lan-ports-vlan)); the function's section moves to the end of the file and grows by 32 bytes for the code | every mode, not safe mode |
+| `omci-no-settime` | `bin/omci_app` | the OLT's Synchronize time never sets the clock ([The OLT's time](#patched-stock-binaries)) | every mode, not safe mode |
 
 **The second rate writer.** `mib_Dot1RateLimiter.so`'s handler sets nothing
 while the bridge has no UNI (port mask 0). When the UNI joins,
@@ -1195,6 +1197,23 @@ and reads back as 16 kbps. `odi probe` prints each OLT meter's rate with
 its unit (its mode: kbps or pps) and its bucket on its `rg-meter` line
 (`rg-meter 0 rate=16 kbps ifg=0 bucket=16383`). `odi show status`:
 `libomci     patched (...)`; `odi probe`: `libomci_mib: ...`.
+
+**The OLT's time.** G.988's Synchronize time (message type 24, to the
+ONU-G) carries year, month, day, hour, minute and second, with no time
+zone. Stock `omci_app` handles it in `OMCI_OnSync` (0x410ca0; dispatch
+0x40a6e8, jump table 0x41ce60): when the contents are not all zero it
+fills a `struct tm` from them, calls `mktime` and then
+`clock_settime(CLOCK_REALTIME)` (0x410db8; debug line "System clock has been
+regulated by OMCI"). The image has no `TZ` and no `/etc/TZ`, so `mktime`
+takes the fields as UTC. A Calix AXOS OLT configured for UTC+5 sent its
+local time and the clock jumped +5 h during OMCI provisioning; NTP's first
+sync stepped it back by -17,999.8 s. The step happens on every
+Synchronize time with non-zero contents; nothing in `omci_app` gates it, so
+a boot gets the step or not depending only on whether the OLT sends one. No other kept file sets the clock. The patch
+branches past the call: the PM interval sync and the response (flag 1 at
+content byte 2) stay what stock sends after a successful set, and the clock
+stays odi's (`odi.clock` at boot, then NTP). `odi show status`:
+`omci-time   ignored (patched: ...)`; `odi probe`: `omci time: ...`.
 
 ### odi init and odi daemon
 
@@ -1225,7 +1244,7 @@ cat /var/log/odi-init.log
 | `/bin/dropbear`, `/bin/dropbearkey` | what `odi sshd` and `odi init` run |
 | `/usr/libexec/sftp-server`, `/bin/scp` | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem; dropbear's `scp`, for legacy `scp -O` ([SSH file transfer](#ssh-file-transfer)) |
 | `/lib/modules/omcidrv.ko`, `pf_rg.ko` | loaded by `odi init` |
-| `/lib/odi/` | the four patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](#patched-stock-binaries)) |
+| `/lib/odi/` | the five patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](#patched-stock-binaries)) |
 | `/etc/omci_mib.cfg`, `/etc/omci_custom_opt.conf` | stock's; `odi init` writes `/var/config/omci_mib.cfg` as the first plus `omci.mib_cfg`, and `omci_custom_opt.conf` from `omci.feature_options` (stock's two lines by default) |
 | `/etc/scripts/fwu_starter.sh` | refuses an OLT software download ([OMCI hazards](#omci-hazards)) |
 | `/etc/version` | the stock release odi is built on; its first word is the "stock base" in sysDescr, `odiStockBase` and the `stock_base` metrics label |
@@ -1605,7 +1624,9 @@ A-record client (IPv4 only).
 - 2 s per attempt, each resolver up to twice; NXDOMAIN or no address ends it
   at once. Answers are cached for their TTL, clamped to 60 s .. 1 hour; when
   a refresh fails the last good address is kept; failures back off from 10 s
-  to 5 minutes.
+  to 5 minutes. While a query (a retry too) is out and there is no address,
+  a lookup says "resolving": NTP, syslog and traps wait for its answer
+  instead of taking the last failure.
 - `/etc/resolv.conf` links to `/var/run/odi/resolv.conf`, which the daemon
   writes with the resolvers on port 53, for busybox `nslookup` and `ping`.
 - `odi show dns` lists the resolvers; `odi show dns <name>` resolves once
@@ -2068,6 +2089,8 @@ change. Usage: [odi-cli.md](odi-cli.md#system-backup-and-restore).
   ([br0's port](#br0s-port)).
 - **Reboot**: `omci_app` reboots on the OLT's request and writes
   `/proc/load_reboot`. That's legitimate and stays.
+- **Synchronize time**: stock sets the system clock from the OLT's time,
+  read as UTC; the image's copy never does ([The OLT's time](#patched-stock-binaries)).
 
 ## Firmware upgrade
 
