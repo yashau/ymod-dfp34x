@@ -4,8 +4,9 @@
  * Layout: CRC32 (little- or big-endian unknown: both are tried) over
  * the data, then an optional flags byte (redundant environment), then
  * NUL-separated name=value strings ending in an empty string. The
- * header size is detected by which CRC matches. Unverified on a stick:
- * `odi probe` prints which layout matched. */
+ * header size is detected by which CRC matches (`odi probe` prints
+ * which). Verified on a 2IY3 (trial 8): the banks odi read matched `nv
+ * getenv sw_active` and `sw_commit`. */
 #ifndef ODI_UBOOTENV_H
 #define ODI_UBOOTENV_H
 

@@ -187,7 +187,8 @@ for k in switch.aging switch.learning_limit_action switch.flush_on_link_down; do
 	run 1 set "$k" 1
 done
 
-# -- host port force: live, needs --confirm; back to auto turns the force off
+# -- host port force: live, needs --confirm; back to auto puts back the
+# force odi init found (P_HOSTFORCE), not "not forced"
 run 0 show status
 has 'host port   not forced  \[unverified\]' "$T/out"
 run 0 set host.speed 100
@@ -202,11 +203,13 @@ run 0 config confirm
 FAKE_FORCED=1 run 0 show status
 has 'host port   forced 1000 Mb/s full duplex, pause tx on rx on, link down  \[unverified\]' "$T/out"
 run 0 unset host.speed
+# what a 2IY3 running yMod read with host.* auto: forced, 1000 full, link up
+echo '1 2 1 0 1 0 0 0 0 0 0 0' >"$T/run/host-force"
 : >"$T/log"
 run 0 config apply --confirm 5m
-has 'host port not forced (auto)' "$T/out"
+has 'host port auto: as the boot left it (forced)' "$T/out"
+has 'set 11445 len 260' "$T/log"
 has 'set 11446 len 260' "$T/log"
-lacks 'set 11445' "$T/log"
 run 0 config confirm
 
 # -- management needs --confirm; confirm keeps it
@@ -541,6 +544,8 @@ unset ODI_FAKE_ROOT
 run 0 show identity
 run 0 show status
 has "mac table   RG learning limit on lan none$" "$T/out"
+# the env layout matched nv getenv on a 2IY3 (trial 8): no tag
+has '^banks       sw_active=0 sw_commit=0 sw_tryactive=- sw_version0=V1 sw_version1=-$' "$T/out"
 FAKE_L2_LIMIT=64 "$ODI" show status >"$T/out" 2>&1
 has 'RG learning limit on lan 64, then drop' "$T/out"
 run 0 show counters lan
@@ -568,6 +573,9 @@ has 'rtk_rg_intfInfo_find(index 0 @0x188)  get opt 13235 len 396: ok' "$T/out"
 has '^    diag  diag rg get init$' "$T/out"
 has '^    diag  diag rg get intf entry 0$' "$T/out"
 has '^    diag  diag debug get version (the chip ID @0x0 only)$' "$T/out"
+# the 2IY3's diag has no mac-force command: the registers the calls read
+has '^    diag  diag register get 0x1b4 (state = word != 0; 2C3: diag port get mac-force port 0, Force)$' "$T/out"
+has '^    diag  diag register get 0x180 (speed bits 1:0, duplex 2, fiber 3, link 4, rxfc 5, txfc 6, nway 7; 2C3: diag port get mac-force port 0)$' "$T/out"
 has 'rtk_rg_portBasedCVlanId_get(port 3)  get opt 13301 len 8: ok' "$T/out"
 has 'rtk_rg_aclFilterAndQos_find(index 0 @0x1a0)  get opt 13251 len 424: ok' "$T/out"
 has '^bridge capture ' "$T/out"

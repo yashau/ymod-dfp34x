@@ -47,7 +47,15 @@ int apply_maxframe(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
  * port. from NULL (boot): set only a limit; otherwise only when it
  * differs from `from`, and back at 0 it is RG's "none". */
 int apply_l2(const struct cfg *from, const struct cfg *to, const struct rtio_rw *rt, FILE *out);
+/* host.speed/duplex/flow_control. All auto means the host MAC as odi
+ * init found it, which may be forced: a 2IY3 running yMod with every
+ * host key auto read state 1, 1000 full, link up. odi init saves that
+ * (port_snapshot) before it forces anything, and auto puts it back; with
+ * no saved state, auto leaves the MAC alone. */
 int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
+/* Save the host MAC's force state and ability to P_HOSTFORCE, once a
+ * boot (an existing file is kept: it holds the boot's state). */
+int port_snapshot(const struct rtio *ro, FILE *out);
 /* Does c force the host port's MAC (a host.speed/duplex/flow_control
  * key not "auto")? */
 int port_forced(const struct cfg *c);

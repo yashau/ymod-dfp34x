@@ -18,7 +18,8 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * bias is the same word x 2 uA, read a moment apart. Counters, PVID,
 	 * max length and storm control matched on ports 0 and 2 (port 2's
 	 * storm values differ from port 0's), the meters on 0..2 and 13, the
-	 * RG limit on port 0 (its port word 0). */
+	 * RG limit on port 0 (its port word 0). Trial 8: the meter bucket
+	 * equalled diag's burst on meters 0..2 and 13 (16383). */
 	[RT_PON_STATUS] = { "rtk_gpon_ponStatus_get", 'g', 12519, 4, 1 },
 	[RT_ALARM] = { "rtk_gpon_alarmStatus_get", 'g', 12520, 8, 1 },
 	[RT_SERIAL] = { "rtk_gpon_serialNumber_get", 'g', 12517, 8, 1 },
@@ -32,9 +33,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	[RT_PVID_GET] = { "rtk_vlan_portPvid_get", 'g', 12434, 132, 1 },
 	[RT_METER_GET] = { "rtk_rate_shareMeter_get", 'g', 12729, 64, 1 },
 	[RT_METER_MODE_GET] = { "rtk_rate_shareMeterMode_get", 'g', 12732, 64, 1 },
-	/* not verified: odi probe had not printed the bucket beside diag's
-	 * burst (16383) yet */
-	[RT_METER_BUCKET_GET] = { "rtk_rate_shareMeterBucket_get", 'g', 12730, 64, 0 },
+	[RT_METER_BUCKET_GET] = { "rtk_rate_shareMeterBucket_get", 'g', 12730, 64, 1 },
 	[RT_STORM_PORT_GET] = { "rtk_rate_stormControlPortEnable_get", 'g', 12726, 64, 1 },
 	[RT_STORM_IDX_GET] = { "rtk_rate_stormControlMeterIdx_get", 'g', 12725, 64, 1 },
 	[RT_MAXPKT_GET] = { "rtk_switch_maxPktLenByPort_get", 'g', 12127, 656, 1 },
@@ -69,7 +68,18 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * no 2IY3 binary calls them (its diag has no mac-force command). On a
 	 * 2IY3 `port get status port 0` agrees with the get (1000 full, link
 	 * up, no pause), but that is another call (rtk_port_link_get and the
-	 * PHY status), not this one. */
+	 * PHY status), not this one. The direct check is the registers they
+	 * read: the 2IY3 librtk.so's own copy of the RTL9602C DAL reads
+	 * register 186 of rtk_rtl9602c_reg_list (e9010: offset 0x180, ports
+	 * 0..3 a word apart, fields FORCE_P_ABLTY_RTL9602C_FIELDS f24e0) for
+	 * the ability (473bc) and register 193 (e90b8: 0x1b4, fields
+	 * ABLTY_FORCE_MODE_RTL9602C_FIELDS f25f8) for the state (483b8:
+	 * state = word != 0; the set writes 0xfff or 0, 48448). In 0x180:
+	 * speed bits 1:0, duplex 2, fiber 3, link 4, rx pause 5, tx pause 6,
+	 * nway 7, master 8, fault 9, LPI 100 10, LPI 1000 11. Port 0's speed
+	 * 2 reads as 5 (2.5G) when bit 19 of 0x2d8b8 (LINE_RATE_2500M) is
+	 * set. diag's `register get <addr>` reads the same word (4cd4ec:
+	 * ioal_mem32_read, "Register 0x%x : 0x%08x"). */
 	[RT_MACFORCE_GET] = { "rtk_port_macForceAbility_get", 'g', 11450, 260, 0 },
 	[RT_MACFORCE_ST_GET] = { "rtk_port_macForceAbilityState_get", 'g', 11451, 260, 0 },
 	/* the SFP host link, for host.sds_mode = auto (what stock boa reads

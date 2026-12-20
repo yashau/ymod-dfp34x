@@ -44,6 +44,7 @@ enum {
 	P_GUARDLOCK,   /* run dir: taken by every writer of P_GUARD (guard.c) */
 	P_PVID,        /* config dir: the OLT's VID last seen, for vlan.mode pvid (pvid.h) */
 	P_PVIDST,      /* run dir: the pvid state for odi show status (pvid.h) */
+	P_HOSTFORCE,   /* run dir: the host MAC's force as odi init found it (apply.h) */
 	P_NPATHS
 };
 

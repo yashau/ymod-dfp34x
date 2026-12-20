@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "boot.h"
 #include "dbg.h"
@@ -259,23 +260,98 @@ int port_forced(const struct cfg *c)
 	       strcmp(cfg_str(c, K("host.flow_control")), "auto");
 }
 
-/* host.speed/duplex/flow_control: all auto = the MAC is not forced
- * (stock never forces it); otherwise read-modify-write of the forced
- * ability (as the 2C3 diag's `port set mac-force` does), link up and
- * no N-way, then force on. */
+/* P_HOSTFORCE: "<state> <the 11 ability words>\n" */
+int port_snapshot(const struct rtio *ro, FILE *out)
+{
+	uint8_t buf[RT_BUF_MAX];
+	struct rt_macab m;
+	char t[160];
+	uint32_t st;
+	size_t n;
+	int rc, k;
+
+	if (access(odi_path(P_HOSTFORCE), F_OK) == 0)
+		return 0;
+	rt_enc_macforce_st_get(buf, RT_PORT_LAN);
+	if ((rc = rt_do_get(ro, RT_MACFORCE_ST_GET, buf)))
+		return rtfail(out, "rtk_port_macForceAbilityState_get", rc);
+	st = rt_dec_macforce_st(buf);
+	rt_enc_macforce_get(buf, RT_PORT_LAN);
+	if ((rc = rt_do_get(ro, RT_MACFORCE_GET, buf)))
+		return rtfail(out, "rtk_port_macForceAbility_get", rc);
+	rt_dec_macforce(buf, &m);
+	n = (size_t)snprintf(t, sizeof(t), "%u", st);
+	for (k = 0; k < RT_MACAB_WORDS; k++)
+		n += (size_t)snprintf(t + n, sizeof(t) - n, " %u", m.w[k]);
+	n += (size_t)snprintf(t + n, sizeof(t) - n, "\n");
+	if (ensure_dir(odi_path(P_RUNDIR)) || atomic_write(odi_path(P_HOSTFORCE), t, n) < 0) {
+		fprintf(out, "  %s: %s\n", odi_path(P_HOSTFORCE), strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* The saved state, or -1 (no file, or not 12 numbers). */
+static int port_saved(uint32_t *st, struct rt_macab *m)
+{
+	FILE *f = fopen(odi_path(P_HOSTFORCE), "r");
+	uint32_t v[1 + RT_MACAB_WORDS];
+	char line[160], *p, *end;
+	unsigned long n;
+	int k;
+
+	if (!f)
+		return -1;
+	p = fgets(line, sizeof(line), f);
+	fclose(f);
+	if (!p)
+		return -1;
+	for (k = 0; k < 1 + RT_MACAB_WORDS; k++) {
+		p += strspn(p, " ");
+		if (*p < '0' || *p > '9')
+			return -1;
+		errno = 0;
+		n = strtoul(p, &end, 10);
+		if (errno || n > 0xffffffffUL)
+			return -1;
+		v[k] = (uint32_t)n;
+		p = end;
+	}
+	if (strcmp(p, "\n") != 0)
+		return -1;
+	*st = v[0];
+	for (k = 0; k < RT_MACAB_WORDS; k++)
+		m->w[k] = v[1 + k];
+	return 0;
+}
+
+/* host.speed/duplex/flow_control (apply.h): all auto = the boot's state
+ * back; otherwise read-modify-write of the forced ability (as the 2C3
+ * diag's `port set mac-force` does), link up and no N-way, then force
+ * on. */
 int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 {
 	static const uint32_t speeds[] = { RT_SPEED_1000, RT_SPEED_1000, RT_SPEED_100, RT_SPEED_10 };
 	const char *fc = cfg_str(c, K("host.flow_control"));
 	uint8_t buf[RT_BUF_MAX];
 	struct rt_macab m;
+	uint32_t st;
 	int rc, sp;
 
 	if (!port_forced(c)) {
-		rt_enc_macforce_st_set(buf, RT_PORT_LAN, 0);
+		if (port_saved(&st, &m)) {
+			fprintf(out, "  host port auto: no saved boot state (%s), left as it is\n",
+				odi_path(P_HOSTFORCE));
+			return 0;
+		}
+		rt_enc_macforce_set(buf, RT_PORT_LAN, &m);
+		if ((rc = rt_do_set(rt, RT_MACFORCE_SET, buf)))
+			return rtfail(out, "rtk_port_macForceAbility_set", rc);
+		rt_enc_macforce_st_set(buf, RT_PORT_LAN, st != 0);
 		if ((rc = rt_do_set(rt, RT_MACFORCE_ST_SET, buf)))
 			return rtfail(out, "rtk_port_macForceAbilityState_set", rc);
-		fprintf(out, "  host port not forced (auto)\n");
+		fprintf(out, "  host port auto: as the boot left it (%s)\n",
+			st ? "forced" : "not forced");
 		return 0;
 	}
 	rt_enc_macforce_get(buf, RT_PORT_LAN);

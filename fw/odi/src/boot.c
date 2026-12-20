@@ -1067,7 +1067,9 @@ rg_done:
 	if (!skip_rg) /* the learning limit is RG's */
 #endif
 		fails += apply_l2(NULL, c, &h->rt, o) != 0;
-	/* stock never forces the host MAC: only touched when configured */
+	/* the host MAC as the stock bring-up left it, for host.* auto
+	 * (apply.h); only touched when configured */
+	fails += port_snapshot(&h->rt.ro, o) != 0;
 	if (port_forced(c))
 		fails += apply_port(c, &h->rt, o) != 0;
 

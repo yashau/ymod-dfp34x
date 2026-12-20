@@ -116,6 +116,9 @@ has 'sds_mode = "auto"' "$T/cfg/odi.toml"
 has 'olt_mode = "huawei"' "$T/cfg/odi.toml"
 has 'mode = "pvid"' "$T/cfg/odi.toml"
 absent "$T/run/config-unmounted"
+# the host MAC as the stock bring-up left it, for host.* auto (fake: not
+# forced; 1000 full, pause on, link down, nway on)
+has '^0 2 1 0 0 1 1 1 0 0 0 0$' "$T/run/host-force"
 # auto boots in 0, what stock 2IY3's runlansds.sh writes (its
 # LAN_SDS_MODE); boa's search then takes over (odi daemon)
 has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
