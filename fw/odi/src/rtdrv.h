@@ -1,7 +1,7 @@
 /* The Realtek RTDRV interface: librtk.so's rtk_* wrappers re-done as
  * fixed-size structs passed through getsockopt/setsockopt(IPPROTO_IP)
- * on a raw socket (docs/custom-firmware.md, "How the userland reaches
- * the hardware").
+ * on a raw socket (docs/rtdrv.md, "How the userland reaches the
+ * hardware").
  *
  * Every offset below was read from the stock V1.1.4-250620 librtk.so
  * disassembly (the wrapper's stores before the call and loads after
@@ -10,7 +10,7 @@
  * and each stick's own stock diag issuing the call through it (so that
  * stick's kernel handles it; the dumps hold no kernel image), or when
  * `odi probe` on a 2IY3, the stick yMod runs on, matched its stock diag
- * (docs/custom-firmware.md, "Testing on a stick"). Any other call stays
+ * (docs/ymod-stick-tests.md, "Testing on a stick"). Any other call stays
  * 0, its table entry says why, and `odi show` marks its values
  * "unverified".
  *
@@ -132,7 +132,7 @@ struct rtcall {
 
 extern const struct rtcall rt_calls[RT_NCALLS];
 
-/* Switch ports (docs/custom-firmware.md): 0 LAN, 2 PON, 3 CPU. */
+/* Switch ports (docs/dfp-34x-2iy3.md): 0 LAN, 2 PON, 3 CPU. */
 enum { RT_PORT_LAN = 0, RT_PORT_PON = 2, RT_PORT_CPU = 3 };
 
 /* Lookup-miss type and rtk_action_t, from both diags: their parser

@@ -116,7 +116,7 @@ in `odi show` have not been proven on a stick yet.
   ([`[vlan]`](docs/odi-toml.md#vlan)).
 - The OLT can't replace the firmware: OMCI software download always fails
   and its bank activate/commit are refused
-  ([OMCI hazards](docs/custom-firmware.md#omci-hazards)).
+  ([OMCI hazards](docs/ymod-omci.md#omci-hazards)).
 - PON watchdogs: CDR reset, optional host link drop while the PON is down,
   optional stall recovery ([`[pon]`](docs/odi-toml.md#pon)).
 
@@ -141,7 +141,7 @@ in `odi show` have not been proven on a stick yet.
   editing, history, and Tab completion of `odi`'s commands, options, config
   keys and values with their descriptions; `/bin/sh` and the console stay
   BusyBox ash, and safe mode logs in with ash
-  ([Login shell](docs/custom-firmware.md#login-shell)).
+  ([Login shell](docs/ymod-ssh.md)).
 
 #### Monitoring ([monitoring.md](docs/monitoring.md))
 
@@ -184,7 +184,7 @@ in `odi show` have not been proven on a stick yet.
   ([system firmware](docs/odi-cli.md#system-firmware)).
 - Trial guard: a trial boot that isn't healthy within
   `system.trial_timeout` (180 s) reboots to the committed bank
-  ([design](docs/custom-firmware.md#the-trial-guard)).
+  ([design](docs/ymod-upgrade.md#the-trial-guard)).
 - Boot-loop safe mode: after 3 unhealthy boots in a row the stick runs on
   built-in defaults, still sending syslog and traps
   ([safe mode](docs/odi-cli.md#system-safe-mode)).
@@ -263,10 +263,22 @@ odi config apply                       # reboot-class: used from the next boot
 | [odi-cli.md](docs/odi-cli.md) | every `odi` command: synopsis, behaviour, output, exit codes |
 | [odi-toml.md](docs/odi-toml.md) | `odi.toml`: files, format, apply classes, every table, full example |
 | [odi-reference.md](docs/odi-reference.md) | every command and key, generated from the source |
-| [monitoring.md](docs/monitoring.md) | SNMP agent, ODI-MIB OIDs and traps, Prometheus metrics, syslog, events, time |
+| [monitoring.md](docs/monitoring.md) | SNMP agent, ODI-MIB OIDs and traps, Prometheus metrics, syslog, events, time, DNS |
 | [first-flash.md](docs/first-flash.md) | runbook: first flash, trial boot, commit, going back, debug image |
+| [ymod-stick-tests.md](docs/ymod-stick-tests.md) | what only a stick can settle, and how to test on one |
 | **Design and build** | |
-| [custom-firmware.md](docs/custom-firmware.md) | design: stock boot, hardware access, boot sequence, daemon, SNMP, upgrades, decisions |
+| [custom-firmware.md](docs/custom-firmware.md) | overview of the design, and a map of the design docs below |
+| [rtdrv.md](docs/rtdrv.md) | RTDRV sockopt calls and `/proc` interfaces in place of `diag` |
+| [ymod-image.md](docs/ymod-image.md) | what the image keeps and drops, its size and RAM, building |
+| [ymod-boot.md](docs/ymod-boot.md) | the boot sequence, `inittab`, paths in the image |
+| [ymod-daemon.md](docs/ymod-daemon.md) | `odi daemon`: its loop, host SerDes search, host link drop, PON stall recovery |
+| [ymod-management.md](docs/ymod-management.md) | RG init, LAN interfaces, the management trap, `br0`'s port |
+| [ymod-vlan.md](docs/ymod-vlan.md) | the LAN port's VLAN: `auto`, `pvid`, the VID from the OLT |
+| [ymod-omci.md](docs/ymod-omci.md) | the `flash` shim in place of configd, `omci.olt_mode`, OMCI hazards |
+| [ymod-patches.md](docs/ymod-patches.md) | the patched stock binaries and their checks |
+| [ymod-ssh.md](docs/ymod-ssh.md) | root's login shell (yash), SSH file transfer |
+| [ymod-upgrade.md](docs/ymod-upgrade.md) | firmware upgrade, manifests, the trial guard |
+| [ymod-decisions.md](docs/ymod-decisions.md) | the owner's decisions |
 | [odi-coverage.md](docs/odi-coverage.md) | which stock settings and functions `odi.toml` covers, per stick |
 | [fw/README.md](fw/README.md) | building, versioning, checks, image assembly |
 | **Stock firmware** | |

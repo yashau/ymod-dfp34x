@@ -157,7 +157,7 @@ with `switch.enforce_storm_control` off:
   port and nothing passes. On the 2IY3 pvid mode needs the ME 171
   attach patch, which turns off the OLT's VLAN translation for the port
   ([odi-toml.md](odi-toml.md#vlan); design in
-  [custom-firmware.md](custom-firmware.md#the-lan-ports-vlan)). Downstream
+  [ymod-vlan.md](ymod-vlan.md)). Downstream
   the tag comes off only with the `libomci-mib` patch: stock, the downstream
   rule keeps VID 66 (`/proc/omci/l2`: `Ctag action: Transparent`); patched,
   it reads `Ctag action: Delete` and the router gets the frames untagged.
@@ -192,12 +192,12 @@ The cause, from the stock binaries (static analysis, not yet proven on a stick):
 Moving the LAN port's untagged frames to another VLAN (`pf_rg`'s
 `omci_MaintainVlanTable`) is not a cause: RG keeps br0's MAC in the one
 FID all its VLANs share
-([custom-firmware.md](custom-firmware.md#rg-init-and-the-lan-interface)).
+([ymod-management.md](ymod-management.md#rg-init-and-the-lan-interface)).
 
 yMod does three things about it, and has a fourth as an option:
 
 - **eth0.2 back in br0.** `odi daemon` checks every second and adds it back
-  ([custom-firmware.md](custom-firmware.md#br0s-port)).
+  ([ymod-management.md](ymod-management.md#br0s-port)).
 
 - **The OLT's rate limits as it asks.** The stock `mib_Dot1RateLimiter.so`
   reads each TrafficDescriptor's CIR alone; Calix sets only PIR, hence the
@@ -207,7 +207,7 @@ yMod does three things about it, and has a fourth as an option:
   both, in every mode, that use max(CIR, PIR) for the rate and max(CBS, PBS)
   for the burst, or RG's default bucket 0x3fff when, as on Calix, the OLT
   gives neither
-  ([custom-firmware.md](custom-firmware.md#patched-stock-binaries)). The
+  ([ymod-patches.md](ymod-patches.md)). The
   TrafficDescriptor's rates are bytes/s. pf_rg turns them into kbps as
   rate × 8 / 1024, rounded down, and puts the meter in bit mode. The switch
   holds a bit-mode rate in steps of 8 kbps, rounded down. So PIR 3000 becomes
@@ -217,7 +217,7 @@ yMod does three things about it, and has a fourth as an option:
 - **The management trap.** An RG ACL sends frames from the LAN port to br0's
   MAC to the CPU, whatever the VLAN or the meter. `odi init` adds it, and
   `odi daemon` adds it again within 10 s if OMCI removes it
-  ([custom-firmware.md](custom-firmware.md#rg-init-and-the-lan-interface)).
+  ([ymod-management.md](ymod-management.md#rg-init-and-the-lan-interface)).
 - **`switch.enforce_storm_control = true`** (optional; default `false`). It
   re-asserts the configured storm control every 10 s when OMCI changes a
   port's enable, its meter index, or the meter's rate: the configured limits
@@ -254,7 +254,7 @@ Use the stick's own address, its own MAC, and your router's interface.
 
 Still open: whether the trap's action 4 (trap to the protocol stack, the
 default) or 2 (trap) is what gets the frames to Linux
-([custom-firmware.md, Verify on a stick](custom-firmware.md#verify-on-a-stick)).
+([Verify on a stick](ymod-stick-tests.md#verify-on-a-stick)).
 No RG ACL can trap ARP by its target address (it has no such field), and
 trapping all ARP would keep the router's own ARP from the PON.
 

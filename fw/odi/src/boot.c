@@ -1,5 +1,5 @@
 /* `odi init` and `odi sshd`; see boot.h. The order follows
- * docs/custom-firmware.md, "New boot sequence". Everything here runs
+ * docs/ymod-boot.md, "New boot sequence". Everything here runs
  * once per boot, in one process: no shell, no busybox applet per step. */
 #include "boot.h"
 
@@ -310,7 +310,7 @@ static int step_pon_led(const struct hw *h, FILE *o)
 }
 
 /* Stock startup's two laser pin writes, made the same way, at the same
- * point, on both sticks (docs/custom-firmware.md decision 17). After
+ * point, on both sticks (docs/ymod-decisions.md, decision 17). After
  * startELan succeeds, /bin/startup (run from rc32, once omci_app is up)
  * does system("diag debug gpio set pin %d databit 0") for pin 0, then
  * pin 13: 2IY3 402cb8 (a2 = 0) and 402cdc (a2 = 13), 2C3 402fa0 and
@@ -379,7 +379,7 @@ static int step_lookup_miss(const struct hw *h, FILE *o)
 /* RG (the Realtek "Rome Gateway" engine in this kernel) decides what
  * reaches the CPU: with no LAN interface it answers ARP for br0's
  * address and drops the IP traffic. These three steps are stock's
- * (docs/custom-firmware.md, "RG init and the LAN interface"); every
+ * (docs/ymod-management.md, "RG init and the LAN interface"); every
  * value is stock's factory default (configd's key table, PON_MODE from
  * config_default_hs.xml), or comes from the config where stock takes
  * it from the MIB. */
@@ -433,7 +433,7 @@ static int dev_mac(const struct hw *h, const unsigned char *set, const char *pat
  * (metered, then priority), the IPv6 solicited-node and all-nodes
  * multicast from the PON, PPPoE discovery and session from the LAN and
  * PON ports, and ARP the CPU sends. The rest match packets nothing here
- * sends or receives; docs/custom-firmware.md ("Control-packet ACLs")
+ * sends or receives; docs/ymod-management.md ("Control-packet ACLs")
  * lists each with the reason. */
 #define RG_ACL_LAN (1u << RT_PORT_LAN)
 #define RG_ACL_PON (1u << RT_PORT_PON) /* RG_get_wan_phyPortMask */
@@ -1159,7 +1159,7 @@ int odi_init(const struct hw *h, FILE *out)
 {
 	cookie_io_functions_t io = { NULL, tee_write, NULL, NULL };
 	FILE *o;
-	int rc;
+	int fails;
 
 	tee_out = out;
 	tee_n = 0;
@@ -1167,18 +1167,18 @@ int odi_init(const struct hw *h, FILE *out)
 		o = out;
 	else
 		setvbuf(o, tee_io, _IOLBF, sizeof(tee_io));
-	rc = init_steps(h, o);
-	/* The guard reboots a trial boot at once for anything but 0. */
+	fails = init_steps(h, o);
+	/* The guard reboots a trial boot at once for any failure. */
 	fflush(o);
 	fflush(out);
 #ifdef ODI_DEBUG
 	/* before the guard hears it: a failure makes it reboot at once */
-	dbg_note("debug: odi init finished: init-done %d (%d failures)", rc, rc);
+	dbg_note("debug: odi init finished: init-done %d (%d failures)", fails, fails);
 #endif
-	guard_init_done(rc);
+	guard_init_done(fails);
 	if (o != out)
 		fclose(o);
-	return rc;
+	return fails;
 }
 
 int odi_sshd(const struct hw *h)

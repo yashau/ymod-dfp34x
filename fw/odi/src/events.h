@@ -5,7 +5,7 @@
  * SNMP agent answers from that snapshot, so a request never touches the
  * hardware except for the two PON octet counters. ev_detect() and
  * ld_step() are pure state machines over snapshots, tested on the host.
- * See docs/custom-firmware.md, "SNMP and events". */
+ * See docs/monitoring.md, "Events". */
 #ifndef ODI_EVENTS_H
 #define ODI_EVENTS_H
 

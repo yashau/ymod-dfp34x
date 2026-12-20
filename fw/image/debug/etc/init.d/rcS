@@ -1,5 +1,5 @@
 #!/bin/sh
-# Boot (docs/custom-firmware.md, "odi init and odi daemon"). The base system
+# Boot (docs/ymod-boot.md, "odi init and odi daemon"). The base system
 # here, which doesn't depend on the config; everything else is odi init's.
 # inittab then respawns odi daemon, odi sshd and the console shell.
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/etc/scripts

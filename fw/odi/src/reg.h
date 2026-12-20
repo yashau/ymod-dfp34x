@@ -7,7 +7,7 @@
 
 enum vtype { VT_BOOL = 1, VT_INT, VT_STR, VT_ENUM, VT_LIST };
 
-/* Apply classes (docs/custom-firmware.md, "Config model"). */
+/* Apply classes (docs/odi-toml.md, "Apply classes"). */
 enum aclass { AC_LIVE = 1, AC_REBOOT };
 
 /* Backends: what `odi config apply` has to drive when a key changes. */

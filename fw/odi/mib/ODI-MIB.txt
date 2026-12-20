@@ -28,7 +28,7 @@ odiMIB MODULE-IDENTITY
         (fw/odi/src/snmp_mib.h) together.
 
         Values read through the Realtek RTDRV interface are unverified
-        until checked on a stick (docs/custom-firmware.md, Testing on a
+        until checked on a stick (docs/ymod-stick-tests.md, Testing on a
         stick)."
     REVISION "202612200000Z"
     DESCRIPTION

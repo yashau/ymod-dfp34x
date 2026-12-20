@@ -8,7 +8,7 @@ root over SSH or on the serial console. It reads the hardware directly
 |---|---|
 | Every config key: type, range, default, apply class | [odi-reference.md](odi-reference.md) (generated) |
 | `odi.toml`: format, files, one section per table | [odi-toml.md](odi-toml.md) |
-| Why it works the way it does | [custom-firmware.md](custom-firmware.md) |
+| Why it works the way it does | [custom-firmware.md](custom-firmware.md) (the design docs) |
 
 ## Conventions
 
@@ -23,9 +23,11 @@ Exceptions are noted per command. Commands that change state take
 its pass while one holds it. Read-only commands (`show`, `probe`, `log`,
 `version`, `config show|diff|keys`) take no lock.
 
-Values `[unverified]` in `show` output come from an RTDRV call whose layout is
-not yet proven on a stick ([custom-firmware.md, Testing on a
-stick](custom-firmware.md#testing-on-a-stick)); `rtdrv.c`'s call table lists
+`show` and `probe` never exec anything and never write (`show counters
+--clear` is the one exception). Values `[unverified]` in `show` output come
+from an RTDRV call whose layout is not yet proven on a stick
+([ymod-stick-tests.md, Testing on a
+stick](ymod-stick-tests.md#testing-on-a-stick)); `rtdrv.c`'s call table lists
 the proven ones.
 
 ## Summary
@@ -101,7 +103,7 @@ Tab completes file names as usual. Other commands complete as before.
 root's SSH login shell, yash, completes the same words through
 `/usr/share/yash/completion/odi`: a first Tab completes or lists the
 candidates with their descriptions, a second steps through them
-([Login shell](custom-firmware.md#login-shell)).
+([Login shell](ymod-ssh.md)).
 
 Shells get the candidates from `odi __complete <word>... <partial>`: the
 words typed so far (abbreviated ones too), then the word being completed
@@ -146,7 +148,7 @@ All `show` commands are read-only, except `counters --clear`.
 | `host port` | whether the host port's MAC is forced, and to what |
 | `management` | `management.address` on `br0` or `br0.<vlan>` |
 | `mac table` | RG's learning limit on the LAN port |
-| `br0 port` | whether `eth0.2` is in `br0`, and how often `odi daemon` put it back ([br0's port](custom-firmware.md#br0s-port)) |
+| `br0 port` | whether `eth0.2` is in `br0`, and how often `odi daemon` put it back ([br0's port](ymod-management.md#br0s-port)) |
 | `vlan` | `vlan.mode`, and the upstream VLAN rule the OLT set for the LAN port |
 | `pvid` | only in `vlan.mode = "pvid"`: the VID in use and where it came from, see below |
 | `ext-vlan` | the OLT's ME 171 attach: `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
@@ -230,7 +232,7 @@ serial in the PON MAC         ABCDxxxxxxxx
 ### odi show pon
 
 The `pon`, `alarms`, `pon link`, `serial` lines of `status`, plus `recovery`:
-the [PON stall recovery](custom-firmware.md#pon-stall-recovery) state, or
+the [PON stall recovery](ymod-daemon.md#pon-stall-recovery) state, or
 `(odi daemon not running)`.
 
 ### odi show optics
@@ -240,7 +242,7 @@ page), `optics-vendor` and `optics-part` from the optics' own EEPROM, then
 temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
 bytes in brackets). The temperature is the module's reading; stock `diag`
 prints a made-up one below 20 °C and from 50 °C up
-([custom-firmware.md](custom-firmware.md#how-the-userland-reaches-the-hardware)).
+([rtdrv.md](rtdrv.md)).
 
 ### odi show omci
 
@@ -259,8 +261,8 @@ flash       queues 1, port remapping 00,01,00,00, fake ok 1
 
 ### odi show time
 
-The clock, NTP state and last sync ([custom-firmware.md,
-NTP](custom-firmware.md#ntp)):
+The clock, NTP state and last sync ([monitoring.md,
+Time](monitoring.md#time)):
 
 ```
 clock       2026-12-16 10:04:11 UTC
@@ -485,6 +487,22 @@ confirmed
 | `rollback`, or the time runs out | the old applied config goes back through the same backends | also the old `odi.toml` (or none, as before) |
 | reboot before confirming | nothing to undo (the reboot did) | the next boot is the **trial**: the timer restarts from boot; `odi config confirm` keeps it, otherwise the old `odi.toml` comes back and the stick reboots. A second boot without a confirm also restores it |
 
+The confirm is a small state machine (`fw/odi/src/confirm.h`): idle, armed,
+and trial (an armed reboot-class change across a reboot). The rollback point
+is the applied config, plus `odi.toml.prev` when the apply wrote `odi.toml`.
+Only a reboot-class confirm writes to flash (`/var/config/odi.confirm`).
+
+`odi` requires `--confirm` whenever a change could cut off management, which
+covers the lockout traps in [AGENTS.md](../AGENTS.md#lockout-traps):
+
+| Trap | Guard |
+|---|---|
+| VLAN filtering enabled while port 0's PVID is 0 | `odi` never enables VLAN filtering on its own; in pvid mode with no VID known `omci_app` runs with its manual PVID off, as in auto, and `management.vlan` or an RG VLAN is never taken as the OLT's VID |
+| A `LAN_SDS_MODE` the host can't link with | the default is `auto`, which keeps searching; any change to `host.sds_mode` needs `--confirm <time>` and is reboot-class: the old mode comes back on the following boot if nobody confirms (replaces `sds_confirm` in `rc.local`). Forced 2.5G (4) is not offered on its own |
+| `ELAN_MAC_ADDR` without a matching `MAC_KEY` | `identity.mac` and `mac_key` are editable but must change together (both `auto` or both set), only with `--confirm`; in the trial boot, if `omci_app` is gone at three checks in a row (it exits on `mac_check fail`), `odi` restores the old startup config and reboots |
+| Management address or VLAN, SSH keys | live + confirm |
+| SSH port | reboot + confirm |
+
 During a trial after an `identity.mac` change, `omci_app` missing at three
 checks in a row (5 s apart; it exits on `mac_check fail`) rolls back at once.
 The timer is `odi daemon` (every 5 s), or a detached `odi config tick` child
@@ -608,7 +626,7 @@ armed: the next boot tries bank 0 once; a power cycle after it returns to bank 1
 Once it works: odi system firmware install --commit
 ```
 
-Then `reboot`. The [trial guard](custom-firmware.md#the-trial-guard) reboots
+Then `reboot`. The [trial guard](ymod-upgrade.md#the-trial-guard) reboots
 back to the committed bank unless the trial is healthy within
 `system.trial_timeout`.
 
@@ -651,14 +669,41 @@ Without `off`: the same as `odi show system`. `off`: sets the count of
 unhealthy boots to 0, so the next boot uses `odi.toml` again (reboot to leave
 safe mode); outside safe mode it prints `boot-loop count cleared`.
 
-Safe mode starts after `system.safe_mode.boots` boots in a row that were not
-healthy (default 3; healthy = `odi daemon` up 120 s with something listening
-on `ssh.port`). It runs on the built-in defaults: management on
-`192.168.1.1/24` untagged, only the SSH keys baked into the image, no
-`omci_app`. Only `[log]` and `[snmp]` are taken from `odi.toml`. In safe
-mode `odi set` edits a pending copy of `odi.toml`, `odi config save` writes
-it, and `odi config apply` is refused. Details: [custom-firmware.md, Safe
-mode](custom-firmware.md#safe-mode).
+A config that breaks the boot every time (a key that hangs a driver, a
+management address nobody can reach, `omci_app` taking the stick down) must
+not need the serial console to undo.
+
+- `/var/config/odi.boots` counts the boots in a row that were not
+  healthy. `odi init` adds one as soon as the config partition is mounted,
+  before anything that could hang; `odi daemon` sets it back to 0 once it
+  has run 120 s with something listening on `ssh.port`. A boot that ends
+  sooner, or never gets SSH up, stays counted, whatever ended it (the
+  watchdog, a panic, a power cycle by someone giving up).
+- After `system.safe_mode.boots` such boots (**3** by default; 0 = never,
+  the boots are still counted and shown; when `odi.toml` does not parse,
+  3), `odi init` runs in safe mode: `odi.toml` is not used; the stick runs on the built-in defaults, so management is on
+  `192.168.1.1/24` untagged with only the SSH keys baked into the image,
+  and **`omci_app` is not started** (the identity is in `odi.toml`, and
+  `omci_app` with a wrong serial is no use; started on defaults it would
+  also be one more thing that can crash). Only `[log]` and `[snmp]` are
+  taken from `odi.toml`, when they are valid, so the alarm reaches the
+  syslog server and the trap receivers.
+- Loud: `odi init` prints `SAFE MODE: 3 boots in a row were not healthy
+  ...` at kernel level crit; the daemon logs it at alert and sends
+  `odiSafeMode` (repeated every `snmp.trap_repeat` s); `odi show status`
+  starts with a `SAFE MODE` line, and `odi show system` says why, the count
+  and the banks.
+- The config commands still work, on `odi.toml`: `odi set` edits a pending
+  copy of it, `odi config show pending|startup` and `config diff` show it,
+  `odi config save` writes it. `config apply` is refused (the running
+  config is the defaults on purpose).
+- SSH logins get BusyBox ash, not yash: `odi init` mounts
+  `/etc/odi/passwd.safe` over `/etc/passwd` ([Login shell](ymod-ssh.md)).
+- `odi system safe-mode off` sets the count to 0: the next boot uses
+  `odi.toml` again. A healthy boot in safe mode does not clear the count,
+  or a broken config would loop again.
+- With the config partition not mounted there is nothing to count: the
+  stick runs on defaults anyway.
 
 ```
 boot-loop count cleared: the next boot uses odi.toml (reboot to leave safe mode)
@@ -671,17 +716,23 @@ odi system backup [<file>]
 odi system restore [<file>] [--force] [--confirm <time>]
 ```
 
-**backup** writes one archive with `odi.toml`, the SSH host key and the stock
-`lastgood_hs.xml` and `lastgood.xml`, to the file (mode 600) or stdout
-(refused to a terminal). It holds the identity and secrets: keep it like a
-password.
+**backup** writes one archive with what makes this stick this ONU:
+`odi.toml` (with the GPON serial, PLOAM password, LOID, `identity.mac` and
+`mac_key`), the SSH host key, and the stock `lastgood_hs.xml` and
+`lastgood.xml` (factory MAC and hardware identity), to the file (mode 600)
+or stdout (refused to a terminal). It holds the identity and secrets: keep
+it like a password. The archive is text framing around the files:
+`odi-backup 1`, a `created` line with the time and odi version, a `file
+<name> <bytes> <md5>` line before each file, and `end <md5>` over
+everything before it.
 
 ```sh
 ssh root@10.0.2.1 odi system backup > stick.odibk
 ```
 
-**restore** checks the whole archive (format, names, sizes, every MD5, and
-that its `odi.toml` validates) before writing anything, lists each file
+**restore** checks the whole archive (format, version, the fixed list of
+names, sizes, every MD5, and that its `odi.toml` validates) in
+`/var/run/odi/restore` before writing anything, lists each file
 (`replaced`, `the same`, `not in the backup: left as it is`) and the
 settings that change, and asks. `--force` skips the question; a backup on
 stdin needs it. It then writes the host key and XML and applies the config
@@ -705,8 +756,8 @@ odi probe [-v]
 Read-only RTDRV layout check: each `get` call with its sockopt number, raw
 reply and decoded value, plus the `diag` command that shows the same value for
 comparison. `-v` adds more raw output. Used to verify the `[unverified]`
-layouts ([custom-firmware.md, Testing on a
-stick](custom-firmware.md#testing-on-a-stick)).
+layouts ([ymod-stick-tests.md, Testing on a
+stick](ymod-stick-tests.md#testing-on-a-stick)).
 
 ```
 odi probe: read-only RTDRV gets; compare each decoded value with the diag command shown.
@@ -737,7 +788,7 @@ Run by the image's `rcS` and `inittab`, not by hand.
 
 | Command | Does |
 |---|---|
-| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host SerDes, RG and OMCI driver, management, switch, OMCI (files, `omci_app`), SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
+| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host name, host SerDes, RG and OMCI driver, management, switch, OMCI (files, `omci_app`), PON LED, laser pins, SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
 | `odi daemon [--foreground] [--passes <n>]` | the resident daemon: log ring and remote syslog, NTP, DNS, SNMP, `/metrics`, `br0`'s port, the PON CDR reset, the host SerDes search, `omci_app` supervision (a restart runs it with this boot's reboot keys), PON stall recovery, host link drop, confirm deadlines, re-asserting the management trap and enforced switch settings. Refuses to start while another runs. `--foreground` also prints its lines on stderr; `--passes <n>` runs n passes and exits (tests) |
 | `odi sshd` | execs dropbear: key-only, port `ssh.port`, the host key in `/var/config` |
 | `odi clock save` | saves the time to `/var/config/odi.clock` (the stick has no RTC); `inittab`'s shutdown action |

@@ -1,0 +1,219 @@
+# Boot
+
+## New boot sequence
+
+`inittab` runs `/etc/init.d/rcS`, a short shell script that does the base
+system and then runs `odi init` once; nothing of the stock `rc*` survives.
+In order:
+
+1. **Base system** (rcS). Export `PATH=/bin:/sbin:/usr/bin:/usr/sbin:/etc/scripts`,
+   mount `proc`, `sysfs`, `ramfs` on `/var`, `tmpfs` on `/dev`, `mdev` as
+   the hotplug helper, `mdev -s` (which makes the kernel's two BSD PTYs),
+   `devpts` only if the kernel has it (it doesn't), create
+   `/var/{tmp,log,run,lock,mnt}`, `lo` up. No sysctls and no `nas0`: the
+   kernel's defaults stand, and `odi` makes no WAN interface.
+   No `syslogd` or `klogd`: `odi daemon` reads `/dev/log` and `/proc/kmsg`
+   itself ([Logging and time](monitoring.md#syslog)). From here on `odi init`
+   writes each line to the kernel log too, so the daemon finds the boot.
+2. **Trial guard** (`odi init` from here). If the running bank is not
+   `sw_commit` (a `sw_tryactive` trial of a new bank), fork the trial guard
+   before anything else can hang or fail ([the trial
+   guard](ymod-upgrade.md#the-trial-guard)).
+3. **Config partition.** Mount `/dev/mtdblock<N>`
+   (`config`, found by name in `/proc/mtd`) as JFFS2 on `/var/config`. If it
+   fails, **don't format it** (it holds the stick's identity and `MAC_KEY`):
+   boot on the built-in defaults with SSH up, say so on the console, and
+   leave `/var/run/odi/config-unmounted`, which makes `config save` refuse
+   ([decision 5](ymod-decisions.md)). Mounted, the boot is counted in
+   `/var/config/odi.boots`; a boot that follows `system.safe_mode.boots`
+   (default 3) unhealthy ones in a row runs in
+   [safe mode](odi-cli.md#system-safe-mode).
+4. **Clock.** There is no RTC: the clock starts at 1970. If
+   `/var/config/odi.clock` holds a plausible time ahead of the clock, step
+   to it and mark the clock "restored, not synced"; before the config is
+   loaded and `omci_app` starts, so every later line carries it ([No RTC:
+   what the clock says](monitoring.md#no-rtc-what-the-clock-says)). A failed step counts
+   as a failure.
+5. **Config.** If the kernel command line has `rst2dfl=1`, move `odi.toml` to
+   `odi.toml.rst2dfl` (stock `reset_default.sh` deletes `lastgood.xml`; `odi`
+   loses nothing for good). With no `odi.toml` (nor `odi.toml.rst2dfl`) and
+   stock XML present, import it into `odi.toml` (once). `odi config boot` settles a reboot-class
+   `apply --confirm` from the previous boot: the first boot after it becomes
+   the trial, and a boot that finds the trial still unconfirmed restores the
+   saved previous config first ([CLI](odi-cli.md)). Load and validate `odi.toml`,
+   or fall back to the built-in defaults. Keys this odi does not have are
+   named once on the console and ignored; a `management.vlan` it refuses
+   (one RG keeps) runs untagged that boot instead of dropping the whole
+   file; `odi.toml` keeps it until the next `odi config save`. Clear the
+   last boot's pending config and `flash set` values; write the applied
+   config, and its reboot keys to `booted.toml`. The `flash` shim needs
+   nothing rendered: it reads the running config (applied, with the reboot
+   keys from `booted.toml`) when called. The passwd file is the image's own
+   (`root` with no password, for the console). Then set the host name
+   (`system.hostname`), before the shells, the syslog and SNMP use it.
+6. **Host SerDes.** Write `host.sds_mode` to `/proc/lan_sds/lan_sds_cfg`:
+   for `auto` that is 0, what stock `runlansds.sh` writes on the 2IY3 (its
+   `LAN_SDS_MODE`), before `boa`'s search takes over (`odi daemon`). A
+   fixed `1000base-x` (1) is followed by register `0x021808 = 0x70e0`, as
+   `boa`'s "change to fiber mode" makes it and as the search does with 1
+   (one function, `sds_mode_set`). Then write 1 to
+   `/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does next; don't start
+   `sfpapp`. The kernel then redirects host commands to user
+   app 5, which is `sfpapp` (libpr `ptk_redirect_userApp_reg(sock, 5,
+   1600)` on a NETLINK protocol 2 socket), and with no one registered says
+   `send to user app (5) fail (-1)` every 1.2 s. The command is the
+   payload's first byte (libpr's receive strips only the 16-byte netlink
+   header): 1 sets the LOID and its password from the next 24 and 12
+   bytes (`flash set LOID`, `flash set LOID_PASSWD`, `omcicli set loid`);
+   2 runs `flash default cs`; 3 asks the LOID auth status, which `sfpapp`
+   answers with one byte to user app 7 (`ptk_redirect_userApp_sendPkt(sock,
+   7, 0, 1, &status)`): the first digit `omcicli get loidauth` prints, the
+   ONT-G credentials status the OLT set. `odi daemon` registers as app 5
+   the same way and drops all three: the LOID is `identity.loid`, a reset
+   is `odi`'s own, and `odi` holds no LOID auth status, so a host that
+   asks gets no answer. `odi show status`'s `sfp app` line counts them
+   and shows the last command byte.
+7. **Banks.** `odi` writes no U-Boot variable at boot. Stock `chk_swver.sh`
+   sets `sw_version0/1` to `/etc/version` when both are `0`; `odi`'s `flash`
+   shim answers stock 2IY3's version, `V1.1.4-250620`, a constant in `odi`,
+   for a `0` instead (generic OLT mode, decision 30).
+8. **RG and OMCI driver.** In `Init_rg_api`'s order:
+   `/proc/rg/layer2LookupMissFlood2CPU=1`, `rtk_rg_initParam_set`,
+   `port_range_used_by_ps=10000 12000`, `proc_to_pipe=1`, storm control,
+   the control-packet ACLs; then `insmod omcidrv.ko`, the patched `pf_rg.ko`
+   bind-mounted over the stock one (not in safe mode), `insmod pf_rg.ko`
+   ([RG init](ymod-management.md#rg-init-and-the-lan-interface), [Patched stock
+   binaries](ymod-patches.md)).
+9. **Management.** `br0` with `eth0.2`, MAC from `identity.mac` (`auto`: the
+   stock XML's `ELAN_MAC_ADDR`, else the kernel's), set on `eth0.2` too
+   before it joins `br0` (down and up around the change), forward delay 0.
+   The port's MAC is what matters: the 2.6.30 kernel's bridge passes a
+   unicast frame up to `br0` only when its forwarding table has a local
+   entry for the destination, and it makes local entries from its ports'
+   MACs alone, not from a MAC set on `br0`. The driver gives `eth0`,
+   `eth0.2` and the other ports a placeholder MAC (`00:00:00:01:00:0x`), so
+   with the MAC on `br0` alone unicast to it (ping, SSH) is flooded back
+   out of the bridge, never received, while broadcasts are. A refused
+   port MAC counts as an `odi init` failure; the bridge is still made.
+   The stock dumps don't show how stock avoids this (its `startup` sets
+   the MAC on `br0` only, before `addif`; the kernel is not in them).
+   Then `0 eth0.2` into `/proc/rtl8686gmac/dev_port_mapping`; an RG LAN
+   interface for each management address, the gateway service ports and
+   the management trap ([RG init](ymod-management.md#rg-init-and-the-lan-interface)); `management.address`
+   on `br0`, or on `br0.<vid>` if `management.vlan` is set, and each of
+   `management.extra_addresses` on the untagged alias `br0:<n>`; `0` into
+   `/proc/power_flag`.
+10. **Switch.** The frame size, RG's learning limit on the LAN port
+   (`switch.learning_limit`), and the host port's forced speed, duplex and
+   pause only when a `host.*` key forces them (stock never forces it).
+11. **OMCI.** Write `/var/config/omci_custom_opt.conf` from
+   `omci.feature_options` and `/var/config/omci_mib.cfg` as the image's file
+   plus the `omci.mib_cfg` lines, only if they differ (the stock copy
+   rewrites JFFS2 on every boot), and keep a copy whose `DEBUG_MODE` is
+   non-zero, as `runomci.sh` does (`config apply` of an omci key rewrites
+   them the same way, for the next boot); bind-mount the patched OMCI
+   libraries (`mib_ExtVlanTagOperCfgData.so` in pvid mode only,
+   `mib_Dot1RateLimiter.so`, `libomci_mib.so` and `omci_app` always); then start
+   `omci_app` with arguments rendered from the config (`-t bridge` and
+   `-m disable` always). Safe mode skips the mounts and `omci_app`. Then stock
+   `startup`'s fixed writes, in its order: the PON LED spec ([decision 29](ymod-decisions.md)),
+   the two laser pins ([decision 17](ymod-decisions.md)), and unknown IPv4 multicast flooding
+   on ports 2 and 0 ([decision 28](ymod-decisions.md)). IPv6 multicast lookup-miss is left as
+   the chip has it, as stock leaves it (read it on a stick:
+   [odi-coverage.md](odi-coverage.md)).
+12. **SSH.** The keys baked into the image (`/etc/odi/authorized_keys`)
+    followed by `ssh.authorized_keys` go to `/var/run/odi/authorized_keys`,
+    which the image links as root's `authorized_keys`. The ed25519 host key
+    in `/var/config` is generated on first boot (`dropbearkey`).
+13. **Watchdog.** `echo 1 > /proc/watchdog/watchdog_flag` when
+    `system.watchdog` is on (the default), as stock. It is the last step,
+    after the trial guard is armed: whatever hangs before it is left to the
+    hardware watchdog U-Boot arms for a trial boot (whether the kernel kicks
+    it while the flag is 0 is not known yet: [Testing on a
+    stick](ymod-stick-tests.md#trial-guard-and-watchdog)).
+14. **Daemons** (`inittab`). `odi daemon` and `odi sshd` are respawned by
+    init: the log ring and remote syslog, NTP, the PON link watch with the
+    CDR reset, br0's port and the management trap put back after OMCI
+    removes them, storm control and the learning limit re-asserted when
+    `switch.enforce_*` asks, the `apply --confirm` deadline, restarting
+    `omci_app` if it dies ([odi daemon](ymod-daemon.md)); dropbear in the
+    foreground, key-only.
+15. **Console.** `inittab` respawns a root shell (BusyBox ash) on `ttyS0`
+    with no password (physical access to the serial pins is already full
+    control: [decision 4](ymod-decisions.md)). SSH logins get yash instead
+    ([Login shell](ymod-ssh.md)).
+
+## odi init and odi daemon
+
+The interface the image follows (`fw/image` builds it):
+
+```
+# /etc/inittab
+::sysinit:/etc/init.d/rcS
+::respawn:/bin/odi daemon
+::respawn:/bin/odi sshd
+ttyS0::respawn:-/bin/sh
+::restart:/bin/init
+::shutdown:/bin/odi clock save
+::shutdown:/bin/sync
+::shutdown:/bin/umount -a -r
+
+# /etc/init.d/rcS: base system (step 1), then
+/bin/odi init > /var/log/odi-init.log 2>&1
+cat /var/log/odi-init.log
+```
+
+| Path in the image | What |
+|---|---|
+| `/bin/odi` | the binary |
+| `/bin/flash`, `/etc/scripts/flash` | links to `odi` (`omci_app` and its plugin `popen("flash ...")`; rcS exports `PATH=/bin:/sbin:/usr/bin:/usr/sbin:/etc/scripts`, `odi init` sets the same when it has none, and the daemons init respawns have `/bin` in theirs) |
+| `/bin/nv` | link to `odi` (refuses bank variables, passes the rest on) |
+| `/bin/nv.real` | the stock `nv` |
+| `/bin/dropbear`, `/bin/dropbearkey` | what `odi sshd` and `odi init` run |
+| `/usr/libexec/sftp-server`, `/bin/scp` | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem; dropbear's `scp`, for legacy `scp -O` ([SSH file transfer](ymod-ssh.md#ssh-file-transfer)) |
+| `/lib/modules/omcidrv.ko`, `pf_rg.ko` | loaded by `odi init` |
+| `/lib/odi/` | the five patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](ymod-patches.md)) |
+| `/etc/omci_mib.cfg`, `/etc/omci_custom_opt.conf` | stock's; `odi init` writes `/var/config/omci_mib.cfg` as the first plus `omci.mib_cfg`, and `omci_custom_opt.conf` from `omci.feature_options` (stock's two lines by default) |
+| `/etc/scripts/fwu_starter.sh` | refuses an OLT software download ([OMCI hazards](ymod-omci.md#omci-hazards)) |
+| `/etc/version` | the stock release odi is built on; its first word is the "stock base" in sysDescr, `odiStockBase` and the `stock_base` metrics label |
+| `/etc/odi/authorized_keys` | baked-in keys |
+| `/.ssh/authorized_keys` | link to `/var/run/odi/authorized_keys` (root's home is `/`) |
+| `/etc/resolv.conf` | link to `/var/run/odi/resolv.conf`, which `odi daemon` writes ([DNS](monitoring.md#dns)) |
+| `/etc/passwd` | `root:*:0:0::/:/bin/yash`: no password login anywhere; the console shell (ash) is spawned without `login`, dropbear is key-only ([Login shell](ymod-ssh.md)) |
+| `/etc/shells` | `/bin/sh`, `/bin/ash`, `/bin/yash`: dropbear refuses a login whose shell is not listed |
+| `/etc/odi/passwd.safe` | root with `/bin/sh`, mounted over `/etc/passwd` in [safe mode](odi-cli.md#system-safe-mode) |
+| `/bin/yash`, `/usr/share/yash`, `/.yash_profile`, `/.yashrc` | root's SSH login shell and its completion scripts ([Login shell](ymod-ssh.md)) |
+| `/var/run` | must exist (rcS); `odi init` creates `/var/config` (the mount point) and `/var/run/odi` |
+
+- **`odi init`** prints one `odi init: <step>` line per step and each failure
+  under it, and ends with `odi init: done, N failures`; rcS keeps the output
+  in `/var/log/odi-init.log` and then copies it to the console (each line also
+  goes to the kernel log, so `odi log` has it too). Exit status 0 when
+  nothing failed, 1 otherwise; rcS carries on either way (SSH must come up).
+  It writes its failure count to `/var/run/odi/init-done` as it exits; on a
+  trial boot the guard reboots within one check (5 s) when the count is not 0, or
+  when `odi init` is gone without writing it (it crashed).
+  A reboot-class trial still unconfirmed at boot is undone before anything
+  is applied (the old `odi.toml` comes back); the trial deadline itself is
+  `odi daemon`'s.
+- **`odi daemon`** runs until `SIGTERM`; its lines go to the log ring
+  ([Logging and time](monitoring.md#syslog); `odi daemon --foreground` also
+  prints them on stderr, `--passes N` runs N passes without sleeping, for
+  tests). It refuses to start if another one runs
+  (`/var/run/odi/daemon.pid`). The hardware passes run under the same lock
+  as the CLI, so they are skipped while a command holds it; the `sfpapp`
+  handler, the SNMP agent, the health check, DNS and NTP run every pass
+  regardless.
+- **`odi sshd`** execs `dropbear -F -E -s -p <ssh.port> -r
+  /var/config/dropbear_ed25519_host_key` (`-s`: no passwords). At most 2
+  interactive SSH sessions (with a PTY: a shell, `ssh -t`) at once: the
+  kernel has only 2 BSD PTYs and no UNIX98 ones. Sessions without a PTY
+  (`ssh host cmd`) are not limited.
+
+Why C and not shell: the steps that depend on the config (paths, MAC, SerDes
+mode, `omci_app`'s arguments, storm meters) sit in one process that already
+parses `odi.toml`, instead of about 30 busybox forks re-reading it on a stick
+with about 1 MB free; the failure handling (never format, defaults with SSH
+up) is tested on the host with the rest of `odi`. What doesn't depend on the
+config (mounts of `proc`/`sysfs`/`/var`/`/dev`, `mdev`, `lo`) stays in rcS,
+where the image owns it.

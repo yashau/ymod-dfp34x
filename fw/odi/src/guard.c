@@ -194,7 +194,7 @@ void guard_health(const struct hw_ro *h, const struct gstate *g, const struct gf
 	if (f) {
 		if (fgets(b, sizeof(b), f)) {
 			x->init_done = 1;
-			x->init_rc = (int)str_num(b, INT_MIN, INT_MAX);
+			x->init_fails = (int)str_num(b, INT_MIN, INT_MAX);
 		}
 		fclose(f);
 	}
@@ -249,8 +249,9 @@ int guard_decide(const struct gstate *g, const struct ghealth *x, int init_gone,
 {
 	char m[320];
 
-	if (x->init_done && x->init_rc != 0) {
-		snprintf(why, cap, "odi init exited with status %d", x->init_rc);
+	if (x->init_done && x->init_fails != 0) {
+		snprintf(why, cap, "odi init finished with %d failure%s", x->init_fails,
+			 x->init_fails == 1 ? "" : "s");
 		return GA_REBOOT;
 	}
 	if (!x->init_done && init_gone) {
@@ -439,10 +440,10 @@ void guard_configure(unsigned timeout, int omci, int port)
 	close(lk);
 }
 
-void guard_init_done(int rc)
+void guard_init_done(int fails)
 {
 	char t[16];
-	int n = snprintf(t, sizeof(t), "%d\n", rc);
+	int n = snprintf(t, sizeof(t), "%d\n", fails);
 
 	atomic_write(odi_path(P_INITDONE), t, (size_t)n);
 }
@@ -487,9 +488,9 @@ void guard_status(const struct hw_ro *h, int running, int commit, FILE *o)
 		fprintf(o,
 			"  health    init %s, ssh %s, daemon %s, omci_app %s%s, host link %s%s%s, "
 			"host unicast %s\n",
-			!x.init_done ? "running"
-			: x.init_rc  ? "failed"
-				     : "ok",
+			!x.init_done   ? "running"
+			: x.init_fails ? "failed"
+				       : "ok",
 			x.ssh ? "ok" : "missing", x.daemon ? "ok" : "missing",
 			x.omci ? "ok" : "missing", g.omci ? "" : " (not required)",
 			x.link ? "ok" : "down (", x.link ? "" : x.link_why, x.link ? "" : ")",

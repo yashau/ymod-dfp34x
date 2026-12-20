@@ -1041,7 +1041,7 @@ static void test_rtdrv_pin(void)
 /* The calls marked verified, exactly: from both sticks' binaries (the
  * MAC table gets, the host link, the lookup-miss and PON LED writes), and
  * from `odi probe` matching stock diag on a 2IY3 running yMod (trial 7,
- * docs/custom-firmware.md "Testing on a stick"). */
+ * docs/ymod-stick-tests.md "Testing on a stick"). */
 static int rt_is_verified(int k)
 {
 	static const enum rt_call v[] = {
@@ -2182,10 +2182,13 @@ static void test_guard(void)
 	CHECK(guard_decide(&g, &x, 1, 1010, why, sizeof(why)) == GA_REBOOT);
 	CHECK_STR(why, "odi init died before finishing");
 	x.init_done = 1;
-	x.init_rc = 1;
+	x.init_fails = 1;
 	CHECK(guard_decide(&g, &x, 1, 1010, why, sizeof(why)) == GA_REBOOT);
-	CHECK_STR(why, "odi init exited with status 1");
-	x.init_rc = 0;
+	CHECK_STR(why, "odi init finished with 1 failure");
+	x.init_fails = 3;
+	CHECK(guard_decide(&g, &x, 1, 1010, why, sizeof(why)) == GA_REBOOT);
+	CHECK_STR(why, "odi init finished with 3 failures");
+	x.init_fails = 0;
 	x.ssh = x.daemon = x.omci = x.unicast = 1;
 	/* no host link: not healthy; rebooted at the deadline, saying why */
 	snprintf(x.link_why, sizeof(x.link_why), "port down");

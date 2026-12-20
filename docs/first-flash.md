@@ -209,7 +209,7 @@ Expected: `odi <fw/VERSION>+g<commit>` (for example
 `odi 0.1.0+g411080a1b2c3`: the first 12 hex digits of the commit you built,
 `.dirty` after it if the tree had changes), then `probe.txt` with one
 block per call. Compare each block with its `diag` command exactly as the
-table in [custom-firmware.md, Testing on a stick](custom-firmware.md#testing-on-a-stick)
+table in [Testing on a stick](ymod-stick-tests.md#testing-on-a-stick)
 says (one `diag` call per SSH call, full command lines only), and fill in a
 match/mismatch line per block. Then:
 
@@ -232,13 +232,13 @@ fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flas
 The keys file must hold ssh-ed25519 keys only: dropbear is built without RSA
 and ECDSA, and the build stops at once on any other key type.
 
-Expected (for a stock `V1.1.4` dump at main `fecb3b6`; the sizes and
+Expected (for a stock `V1.1.4` dump at main `24d049b`; the sizes and
 counts move with the commit, and the MD5 is your own):
 
 ```
-rootfs: 1892352 bytes, partition 2572288, 679936 free
+rootfs: 1929216 bytes, partition 2572288, 643072 free
 size of each part packed alone (LZMA, 128 KiB blocks):
-  vendor keep set (lib, OMCI, etc)     962560
+  vendor keep set (lib, OMCI, etc)     999424
   busybox                              331776
   dropbearmulti                        155648
   sftp-server                           65536
@@ -248,8 +248,8 @@ size of each part packed alone (LZMA, 128 KiB blocks):
   fw/image/root + keys                   4096
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
-check-image: 351 entries, tree in /img/rootfs.bin.tree
-check-image: ok (5 audited binaries, 129 vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
+check-image: 352 entries, tree in /img/rootfs.bin.tree
+check-image: ok (5 audited binaries, 130 vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the
@@ -373,7 +373,7 @@ new() { timeout "${T:-30}" ssh -o ConnectTimeout=8 -o BatchMode=yes -o StrictHos
 Root's login shell is yash, so the commands below run in `yash -c`; an
 interactive `ssh root@$STICK` gets yash with Tab completion, and the serial
 console (and SSH in safe mode) BusyBox ash
-([Login shell](custom-firmware.md#login-shell)). Files go both ways with
+([Login shell](ymod-ssh.md)). Files go both ways with
 `scp` and `sftp` (and SFTP clients such as WinSCP, FileZilla, Termius), for
 example `scp probe.txt root@$STICK:/var/tmp/`. The old firmware has
 neither: there, files go through `cat` and stdin, as below.
@@ -438,7 +438,7 @@ output to a file (names in brackets). Mask identities before sending.
    steps show no `failed` line, and the management step names `RG LAN
    interface 0:` with the management address and has a `management trap:
    LAN port -> <br0's MAC> to the CPU (action 4)` line. The `odi init: laser pins`
-   step has no `CRIT:` line under it (decision 17 in custom-firmware.md).
+   step has no `CRIT:` line under it ([decision 17](ymod-decisions.md)).
 
 2. Status [`status.txt`]:
 
@@ -768,7 +768,7 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
   VLAN ingress and ACL state (`port lan accept=0 igr-filter=1 acl=1`: which
   frames it accepts, 0 being all; whether it drops frames of VLANs it isn't
   a member of; whether its switch ACLs apply); and
-  [br0's port](custom-firmware.md#br0s-port) (`pin br0 port eth0.2: ok
+  [br0's port](ymod-management.md#br0s-port) (`pin br0 port eth0.2: ok
   (brport=yes promisc=yes flags=0x1103, re-added 0 times)`).
 - The [management ladder](#the-management-ladder) is off unless
   `/var/config/odi-debug/ladder` exists.
@@ -836,7 +836,7 @@ blocks, under one per block per trial boot.
 From the old firmware, remove what an earlier trial left on the config
 partition, so that this boot starts like a first one: `odi.toml` is imported
 again from the stock settings, and the unhealthy-boot count
-(`odi.boots`, [safe mode](custom-firmware.md#safe-mode)) starts at 0:
+(`odi.boots`, [safe mode](odi-cli.md#system-safe-mode)) starts at 0:
 
 ```sh
 old 'rm -f /var/config/odi.boots /var/config/odi.toml; ls /var/config'
@@ -866,7 +866,7 @@ Two settings change what a fibre trial tests. Choose them before each
 trial and send them with its logs.
 
 - **`/var/config/odi-debug/trap-action`**: the action of the [management
-  trap](custom-firmware.md#rg-init-and-the-lan-interface).
+  trap](ymod-management.md#rg-init-and-the-lan-interface).
   - What it holds: `4` (trap to the protocol stack), `2` (the plain trap)
     or `off`.
   - What `off` does: no rule is added, and `odi daemon` doesn't check for
@@ -949,7 +949,7 @@ that index still holds the ladder's rule.
 
 | Step | Name | What it does |
 |---|---|---|
-| 1 | `rg-trap` | adds the RG [management trap](custom-firmware.md#rg-init-and-the-lan-interface) again if it is gone |
+| 1 | `rg-trap` | adds the RG [management trap](ymod-management.md#rg-init-and-the-lan-interface) again if it is gone |
 | 2 | `acl-trap` | adds an RG ACL at weight 1000, above every other rule `odi` adds: from port 0 to br0's MAC, trap to the CPU (action 2, where the management trap has 4). Not a raw switch ACL: the 2IY3 refuses those while RG runs |
 | 3 | `vlan-off` | turns the VLAN function off, with PVID 0 on ports 0 and 3, as the 2C3's stock firmware runs |
 | 4 | `vlan-4009` | makes port 0 an untagged member of VLAN 4009, with the CPU port a member (diagnostic) |
@@ -1036,7 +1036,7 @@ owner first: it drops their internet.
    when it stopped and when, if ever, it came back. A gap of a second or
    two a few seconds after O5 is expected: OMCI takes `eth0.2` out of
    `br0` and `odi daemon` puts it back within a second ([br0's
-   port](custom-firmware.md#br0s-port)). If management stays or
+   port](ymod-management.md#br0s-port)). If management stays or
    comes back, record `new 'odi show pon; odi show status; odi log | grep
    "ladder\|br0"'`: the `br0 port` line says `br0 port    eth0.2 ok
    (re-added <n> times)`, and `odi log` has `odi daemon: uptime <s> s:
@@ -1111,5 +1111,5 @@ One message (or archive) with, identities masked:
 
 The trial guard's own tests (what the watchdog does with the flag at 0, a
 deliberately broken trial) need a second, broken test image and several
-reboots; they are in [custom-firmware.md, Trial guard and watchdog](custom-firmware.md#trial-guard-and-watchdog)
+reboots; they are in [Trial guard and watchdog](ymod-stick-tests.md#trial-guard-and-watchdog)
 and are a separate run.

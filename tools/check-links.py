@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Check that every relative link in the repo's Markdown resolves.
+
+For each tracked *.md file: every inline link `[text](target)` and every
+reference definition `[label]: target` that is not a URL (http:, https:,
+mailto:) must name a tracked file or directory, relative to the linking
+file, and a `#anchor` on a Markdown target (or on the file itself) must be
+one of that file's headings, slugged as GitHub does. Code spans and fenced
+code blocks are skipped.
+
+    python3 tools/check-links.py        (from anywhere in the repo)
+
+Exit 0 when every link resolves, 1 otherwise (one line per broken link).
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+FENCE = re.compile(r"^\s*(```|~~~)")
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+CODE_SPAN = re.compile(r"(`+)(.+?)\1")
+INLINE = re.compile(r"!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+REFDEF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
+EXTERNAL = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+
+def slug(text):
+    """GitHub's heading anchor: drop markup, lowercase, keep letters, digits,
+    '_', '-' and spaces, spaces to '-'."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)  # links: their text
+    text = text.replace("`", "")
+    text = re.sub(r"<[^>]+>", "", text)
+    text = text.lower()
+    text = "".join(c for c in text if c.isalnum() or c in "_- ")
+    return text.replace(" ", "-")
+
+
+def scan(path):
+    """The file's anchors and its links (line, target), code excluded."""
+    anchors, links, seen = set(), [], {}
+    fenced = False
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            if FENCE.match(line):
+                fenced = not fenced
+                continue
+            if fenced:
+                continue
+            m = HEADING.match(line)
+            if m:
+                base = slug(m.group(2))
+                k = seen.get(base, 0)
+                seen[base] = k + 1
+                anchors.add(base if k == 0 else f"{base}-{k}")
+            for a in re.findall(r"<a\s+(?:name|id)=\"([^\"]+)\"", line):
+                anchors.add(a)
+            text = CODE_SPAN.sub("", line)
+            m = REFDEF.match(text)
+            if m:
+                links.append((n, m.group(1)))
+            links.extend((n, t) for t in INLINE.findall(text))
+    return anchors, links
+
+
+def main():
+    root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+    os.chdir(root)
+    files = subprocess.run(["git", "ls-files", "-z"], check=True,
+                           capture_output=True, text=True).stdout.split("\0")
+    tracked = {f for f in files if f}
+    dirs = set()
+    for f in tracked:
+        d = os.path.dirname(f)
+        while d and d not in dirs:
+            dirs.add(d)
+            d = os.path.dirname(d)
+    md = sorted(f for f in tracked if f.endswith(".md") and os.path.isfile(f))
+
+    cache = {}
+
+    def anchors_of(path):
+        if path not in cache:
+            cache[path] = scan(path)
+        return cache[path][0]
+
+    bad = 0
+    count = 0
+    for src in md:
+        anchors_of(src)
+        for n, target in cache[src][1]:
+            if EXTERNAL.match(target):
+                continue
+            count += 1
+            ref, _, anchor = target.partition("#")
+            if ref:
+                dest = os.path.normpath(os.path.join(os.path.dirname(src), ref))
+                if dest not in tracked and dest not in dirs:
+                    print(f"{src}:{n}: {target}: no such file in the repo")
+                    bad += 1
+                    continue
+            else:
+                dest = src
+            if anchor and dest.endswith(".md") and dest in tracked:
+                if anchor not in anchors_of(dest):
+                    print(f"{src}:{n}: {target}: no heading #{anchor} in {dest}")
+                    bad += 1
+    if bad:
+        print(f"check-links: {bad} broken of {count} relative links", file=sys.stderr)
+        return 1
+    print(f"check-links: {count} relative links in {len(md)} files ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

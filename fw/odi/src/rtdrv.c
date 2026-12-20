@@ -9,7 +9,7 @@
 
 const struct rtcall rt_calls[RT_NCALLS] = {
 	/* Verified (1) below: `odi probe` matched stock diag on a 2IY3
-	 * running yMod (trial 7; docs/custom-firmware.md "Testing on a
+	 * running yMod (trial 7; docs/ymod-stick-tests.md "Testing on a
 	 * stick"). The alarms all read clear there; odi daemon logged LOS,
 	 * LOF and LOM raised before ranging and cleared after, so the status
 	 * word reads 1 too. The transceiver's layout is one for every type:
