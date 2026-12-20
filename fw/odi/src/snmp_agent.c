@@ -419,7 +419,7 @@ static void vlan_report(const struct ev *ev)
 {
 	static const char *const why[] = { "", "learned", "mismatch", "unresolved", "notApplied" };
 	const struct odi_stat *s = &ev_stat;
-	char sd[LOG_SD_MAX + 1], vid[12], olt[12], from[12], rule[12];
+	char sd[LOG_SD_MAX + 1] = "", vid[12], olt[12], from[12], rule[12];
 	int a = ev->arg <= PVE_NOTAPPLIED ? ev->arg : PVE_NONE;
 
 	snprintf(vid, sizeof(vid), "%d", s->vlan_vid);
