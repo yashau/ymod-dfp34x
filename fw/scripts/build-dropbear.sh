@@ -48,10 +48,9 @@ echo "dropbear $V: $SIZE bytes"
 # -funroll-loops, and the stripped dropbearmulti must stay under a ceiling just
 # above its size. Raise the ceiling on purpose, with the reason, when it must
 # grow. Every libtommath file must show up, so the check cannot pass vacuously.
-# 340124 with dropbear 2026.95, libtommath at -Os, BSD PTYs; then scp and the
-# sftp subsystem were added. Provisional ceiling until CI measures the build
-# with scp: then the measured size plus 5%.
-MAX=380000
+# 406000: 386624 bytes with dropbear 2026.95, libtommath at -Os, BSD PTYs,
+# scp and the sftp subsystem (CI run 50624482781, PR #93 at e4d10d8) plus 5%.
+MAX=406000
 ltm=$(find libtommath -maxdepth 1 -name 'bn_*.c' | wc -l)
 grep -E -- ' -c .* bn_[a-z0-9_]*\.c ' "$LOG" > "$WORK/dropbear-ltm.cc" || true
 seen=$(wc -l < "$WORK/dropbear-ltm.cc")
