@@ -7,15 +7,17 @@ Fails unless, in <out>:
   are inside the file, and no two sections (nor a section and the ELF
   header or a header table) share a byte;
 - every hunk is in a header table, or in code: an executable section
-  (relocatable files) or an executable PT_LOAD segment (shared objects);
+  (relocatable files) or an executable PT_LOAD segment (executables and
+  shared objects);
 - no hunk touches a word a relocation writes (each relocation's 4 bytes;
   for a relocatable file, in the section the relocation section applies
   to, sh_info);
 - every relocation and symbol of the stock file is there unchanged, each
   relocation inside the section it applies to.
-A shared object without section headers (libomci_mib.so) has its
-relocations and symbols read as the loader finds them: DT_REL/DT_RELSZ
-and DT_SYMTAB (DT_MIPS_SYMTABNO entries) of its PT_DYNAMIC segment.
+An executable or shared object without section headers (omci_app,
+libomci_mib.so) has its relocations and symbols read as the loader finds
+them: DT_REL/DT_RELSZ and DT_SYMTAB (DT_MIPS_SYMTABNO entries) of its
+PT_DYNAMIC segment.
 Prints one line per hunk saying where it is.
 """
 import importlib.util
@@ -23,7 +25,7 @@ import os
 import struct
 import sys
 
-ET_REL, ET_DYN = 1, 3
+ET_REL = 1
 SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB, SHT_DYNSYM = 8, 9, 4, 2, 11
 SHF_ALLOC, SHF_EXECINSTR = 2, 4
 PT_LOAD, PT_DYNAMIC, PF_X = 1, 2, 1
@@ -89,7 +91,7 @@ class Elf:
         die("%s: vaddr 0x%x is in no segment's file bytes" % (self.name, vaddr))
 
     def dyn_relocs(self):
-        """A shared object without section headers: DT_REL's relocations."""
+        """No section headers: DT_REL's relocations."""
         dyn = self.dynamic()
         if DT_RELA in dyn:
             die("%s: DT_RELA relocations are not handled" % self.name)
@@ -101,8 +103,8 @@ class Elf:
         return [(None,) + self.u("II", o + k) for k in range(0, n, 8)]
 
     def dyn_symbols(self):
-        """A shared object without section headers: DT_SYMTAB's symbols
-        (DT_MIPS_SYMTABNO of them)."""
+        """No section headers: DT_SYMTAB's symbols (DT_MIPS_SYMTABNO of
+        them)."""
         dyn = self.dynamic()
         if DT_SYMTAB not in dyn:
             return []
@@ -111,7 +113,7 @@ class Elf:
 
     def relocs(self):
         """{(target section or None, offset, type and symbol)} of every relocation."""
-        if not self.shnum and self.type == ET_DYN:
+        if not self.shnum and self.type != ET_REL:
             return self.dyn_relocs()
         out = []
         for i, s in enumerate(self.sh):
@@ -129,7 +131,7 @@ class Elf:
         return out
 
     def symbols(self):
-        if not self.shnum and self.type == ET_DYN:
+        if not self.shnum and self.type != ET_REL:
             return self.dyn_symbols()
         out = []
         for s in self.sh:

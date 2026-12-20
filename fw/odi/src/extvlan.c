@@ -155,3 +155,18 @@ void rg_state(const struct hw_ro *h, FILE *out)
 		lib_mounted(h, RG_STOCK) ? "untag-write patch loaded"
 					 : "stock (VLAN untag sets not written)");
 }
+
+int oa_sync(const struct hw *h, const char *pfx, FILE *o)
+{
+	return patch_sync(h, OA_STOCK, OA_PATCHED, "omci_app",
+			  "the OLT's Synchronize time sets the clock, taken as UTC",
+			  "the OLT's Synchronize time never sets the clock", pfx, o);
+}
+
+void oa_state(const struct hw_ro *h, FILE *out)
+{
+	fprintf(out, "%s\n",
+		lib_mounted(h, OA_STOCK)
+		    ? "ignored (patched: the OLT's Synchronize time never sets the clock)"
+		    : "stock (the OLT's Synchronize time sets the clock, taken as UTC)");
+}

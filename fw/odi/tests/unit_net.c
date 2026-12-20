@@ -762,6 +762,16 @@ static void test_dns_client(void)
 	CHECK(dns_get(&d, "nx.example.org", &a, 400001, &why) == -1); /* no second query */
 	CHECK_STR(why, "no such name");
 	CHECK(dns_pollfds(&d, pf, 4) == 0);
+	/* the retry 10 s later is in flight: the caller waits for its
+	 * answer, not the last attempt's failure */
+	CHECK(dns_get(&d, "nx.example.org", &a, 410000, &why) == 1);
+	CHECK_STR(why, "resolving");
+	n = fake_query(srv, q, &from);
+	CHECK(n > 0);
+	m = answer(b, q, (size_t)(n > 0 ? n : 0), 0);
+	sendto(srv, b, m, 0, (struct sockaddr *)&from, sizeof(from));
+	client_input(&d, 410000);
+	CHECK(dns_get(&d, "nx.example.org", &a, 410001, &why) == 0 && a == 0xc0000207UL);
 	/* each query from its own random port */
 	CHECK(ports[0] != ports[1] && ports[1] != ports[2] && ports[2] != ports[3]);
 	/* TTL clamped below */

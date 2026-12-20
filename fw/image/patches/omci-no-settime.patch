@@ -1,0 +1,48 @@
+# omci_app never sets the system clock from the OLT's Synchronize time
+# (docs/custom-firmware.md "The OLT's time"). Applied by
+# fw/scripts/patch-bin.py when the image is assembled; only these values
+# are in the repo, never the binary. The clock is odi's: odi.clock at
+# boot, then NTP.
+#
+# omci_app's message dispatch (0x40a6e8) jumps through the table at
+# 0x41ce60 on the message type; type 24, G.988's Synchronize time (sent
+# to the ONU-G), goes to OMCI_OnSync (0x410ca0, "Handling Action: Sync").
+# With the 32 content bytes at msg+16 not all zero
+# (libomci_gos.so's omci_util_is_allZero returns 1 when a byte is not
+# zero), it fills a struct tm from them: year (2 bytes)
+# - 1900, month - 1, day, hour, minute, second, tm_isdst 0; mktime(); and
+# clock_settime(CLOCK_REALTIME) (0x410db8, "System clock has been
+# regulated by OMCI"). The fields carry no time zone. The image has no
+# TZ and no /etc/TZ, so uClibc's mktime takes them as UTC: an OLT that
+# sends its local time (a Calix AXOS at UTC+5 did) moves the clock by
+# its UTC offset. Then, whether or not the clock was set, it requests
+# the PM interval sync (omci_pm_sync_request_updater, 0x410e14), clears
+# the contents, puts the "synchronized" flag (s1: 1 when clock_settime
+# succeeded) at msg+17 and sends the response (OMCI_ResponseMsg).
+#
+# The call site, in stock:
+#   410db8 8f998614  lw    t9,-31212(gp)      clock_settime
+#   410dbc 02202821  move  a1,s1              &ts
+#   410dc0 0320f809  jalr  t9
+#   410dc4 00002021  move  a0,zero            CLOCK_REALTIME (delay slot)
+#   410dc8 8fbc0010  lw    gp,16(sp)
+#   410dcc 14400011  bnez  v0,0x410e14
+#   ...                                       s1 = 1, the debug print
+#   410e14                                    the PM sync and the response
+# The first two words become:
+#   410db8 10000016  b     0x410e14
+#   410dbc 24110001  li    s1,1               (delay slot)
+# so the clock is never set, and the OLT gets the response it got from
+# stock when the clock was set: PM sync requested, flag 1. Nothing
+# branches to 0x410dbc.
+in      bin/omci_app
+out     lib/odi/omci_app
+md5     48f44685822d89982b0740837dd8c69d
+offset  0x10db8
+old     8f99861402202821
+new     1000001624110001
+md5_out b3d59c606e73d2da650949acedac16d9
+# the function, stock and patched (fw/scripts/patch-proof.sh)
+proof   0x10ca0:0x1d0
+# the functional test (fw/scripts/patch-emu.py)
+emu     omci-no-settime

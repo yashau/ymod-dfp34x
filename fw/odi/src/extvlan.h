@@ -101,4 +101,23 @@ int lm_sync(const struct hw *h, const char *pfx, FILE *o);
 /* After "libomci_mib: ": "patched (...)" or the stock state. */
 void lm_state(const struct hw_ro *h, FILE *out);
 
+/* Every vlan.mode: omci_app without its clock write
+ * (fw/image/patches/omci-no-settime.patch). Its handler of G.988's
+ * Synchronize time (message type 24, OMCI_OnSync) takes the OLT's year,
+ * month, day, hour, minute and second, which carry no time zone, as UTC
+ * (mktime with no TZ) and sets the system clock with them: an OLT that
+ * sends its local time moves the clock by its UTC offset. The copy skips
+ * the clock_settime call and still answers as stock does after a set (PM
+ * interval sync, "synchronized" flag); the clock stays odi's (odi.clock,
+ * NTP). odi bind-mounts it over the stock binary before omci_app starts
+ * (not in safe mode, which starts no omci_app). */
+#define OA_STOCK "/bin/omci_app"
+#define OA_PATCHED "/lib/odi/omci_app"
+
+/* Before omci_app starts: mount the patched copy unless it is, logging it
+ * on o after pfx. 0, or -1 when that failed. */
+int oa_sync(const struct hw *h, const char *pfx, FILE *o);
+/* After "omci time: ": "ignored (patched: ...)" or the stock state. */
+void oa_state(const struct hw_ro *h, FILE *out);
+
 #endif
