@@ -18,7 +18,8 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * bias is the same word x 2 uA, read a moment apart. Counters, PVID,
 	 * max length and storm control matched on ports 0 and 2 (port 2's
 	 * storm values differ from port 0's), the meters on 0..2 and 13, the
-	 * RG limit on port 0 (its port word 0). */
+	 * RG limit on port 0 (its port word 0). Trial 8: the meter bucket
+	 * equalled diag's burst on meters 0..2 and 13 (16383). */
 	[RT_PON_STATUS] = { "rtk_gpon_ponStatus_get", 'g', 12519, 4, 1 },
 	[RT_ALARM] = { "rtk_gpon_alarmStatus_get", 'g', 12520, 8, 1 },
 	[RT_SERIAL] = { "rtk_gpon_serialNumber_get", 'g', 12517, 8, 1 },
@@ -32,9 +33,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	[RT_PVID_GET] = { "rtk_vlan_portPvid_get", 'g', 12434, 132, 1 },
 	[RT_METER_GET] = { "rtk_rate_shareMeter_get", 'g', 12729, 64, 1 },
 	[RT_METER_MODE_GET] = { "rtk_rate_shareMeterMode_get", 'g', 12732, 64, 1 },
-	/* not verified: odi probe had not printed the bucket beside diag's
-	 * burst (16383) yet */
-	[RT_METER_BUCKET_GET] = { "rtk_rate_shareMeterBucket_get", 'g', 12730, 64, 0 },
+	[RT_METER_BUCKET_GET] = { "rtk_rate_shareMeterBucket_get", 'g', 12730, 64, 1 },
 	[RT_STORM_PORT_GET] = { "rtk_rate_stormControlPortEnable_get", 'g', 12726, 64, 1 },
 	[RT_STORM_IDX_GET] = { "rtk_rate_stormControlMeterIdx_get", 'g', 12725, 64, 1 },
 	[RT_MAXPKT_GET] = { "rtk_switch_maxPktLenByPort_get", 'g', 12127, 656, 1 },

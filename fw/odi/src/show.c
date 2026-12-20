@@ -325,7 +325,7 @@ static void banks_line(const struct hw_ro *h, FILE *out)
 		v = env_get(e, keys[k]);
 		fprintf(out, "%s%s=%s", k ? " " : "", keys[k], v ? v : "-");
 	}
-	fprintf(out, "  [env layout unverified]\n");
+	fprintf(out, "\n");
 }
 
 static void confirm_line(FILE *out)

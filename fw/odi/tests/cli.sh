@@ -541,6 +541,8 @@ unset ODI_FAKE_ROOT
 run 0 show identity
 run 0 show status
 has "mac table   RG learning limit on lan none$" "$T/out"
+# the env layout matched nv getenv on a 2IY3 (trial 8): no tag
+has '^banks       sw_active=0 sw_commit=0 sw_tryactive=- sw_version0=V1 sw_version1=-$' "$T/out"
 FAKE_L2_LIMIT=64 "$ODI" show status >"$T/out" 2>&1
 has 'RG learning limit on lan 64, then drop' "$T/out"
 run 0 show counters lan

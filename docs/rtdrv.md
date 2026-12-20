@@ -34,7 +34,7 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_switch_deviceInfo_get(&info)` | get | 12119 | 656 | shared meter count @0xb4 (stock uses the last meter, count − 1) |
 | `rtk_rate_shareMeter_get/set(idx, rate, ifg)` | get, set | 12729 | 64 | rate @4, ifg @8, idx @0x1c |
 | `rtk_rate_shareMeterMode_get/set(idx, mode)` | get, set | 12732 | 64 | idx @0x1c, mode @0x34 (0 = bit, 1 = packet) |
-| `rtk_rate_shareMeterBucket_get(idx, &bucket)` | get | 12730 | 64 | idx @0x1c, bucket @0x2c; `odi probe`'s meter blocks and `rg-meter` lines; unverified |
+| `rtk_rate_shareMeterBucket_get(idx, &bucket)` | get | 12730 | 64 | idx @0x1c, bucket @0x2c; `odi probe`'s meter blocks and `rg-meter` lines |
 | `rtk_rate_stormControlEnable_get/set(&en)` | get, set | 12727 | 64 | one byte per storm type @0x20..0x26, the global enable; stock read-modify-writes bytes 0, 1 and 3. A no-op on the RTL9602C (the SDK's dal sets nothing, RG never calls it): `odi` doesn't call it |
 | `rtk_rate_stormControlPortEnable_get/set(port, type, en)` | get, set | 12726 | 64 | port @0, enable @0xc, type @0x18 |
 | `rtk_rate_stormControlMeterIdx_get/set(port, type, idx)` | get, set | 12725 | 64 | port @0, type @0x18, idx @0x1c |

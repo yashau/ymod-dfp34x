@@ -1041,16 +1041,17 @@ static void test_rtdrv_pin(void)
 /* The calls marked verified, exactly: from both sticks' binaries (the
  * MAC table gets, the host link, the lookup-miss and PON LED writes), and
  * from `odi probe` matching stock diag on a 2IY3 running yMod (trial 7,
- * docs/ymod-stick-tests.md "Testing on a stick"). */
+ * and trial 8 for the meter bucket; docs/ymod-stick-tests.md "Testing on
+ * a stick"). */
 static int rt_is_verified(int k)
 {
 	static const enum rt_call v[] = {
-		RT_L2_AGING_GET,  RT_L2_LIMIT_GET, RT_L2_LIMACT_GET,  RT_L2_FLUSH_GET,
-		RT_PORT_LINK_GET, RT_L2_LMISS_SET, RT_PON_LED_SET,    RT_PON_STATUS,
-		RT_ALARM,         RT_SERIAL,       RT_TRCV,           RT_STAT_GET,
-		RT_PVID_GET,      RT_MAXPKT_GET,   RT_RG_SALIMIT_GET, RT_STORM_PORT_GET,
-		RT_STORM_IDX_GET, RT_METER_GET,    RT_METER_MODE_GET, RT_RG_INIT_GET,
-		RT_RG_INTF_FIND,
+		RT_L2_AGING_GET,  RT_L2_LIMIT_GET,     RT_L2_LIMACT_GET,  RT_L2_FLUSH_GET,
+		RT_PORT_LINK_GET, RT_L2_LMISS_SET,     RT_PON_LED_SET,    RT_PON_STATUS,
+		RT_ALARM,         RT_SERIAL,           RT_TRCV,           RT_STAT_GET,
+		RT_PVID_GET,      RT_MAXPKT_GET,       RT_RG_SALIMIT_GET, RT_STORM_PORT_GET,
+		RT_STORM_IDX_GET, RT_METER_GET,        RT_METER_MODE_GET, RT_RG_INIT_GET,
+		RT_RG_INTF_FIND,  RT_METER_BUCKET_GET,
 	};
 	unsigned i;
 
@@ -1066,7 +1067,7 @@ static void test_rtdrv(void)
 	uint32_t x, y;
 	char sn[13];
 	double v;
-	int k;
+	int k, nv;
 
 	/* option numbers and lengths: librtk.so wrappers */
 	CHECK(rt_calls[RT_PON_STATUS].opt == 12519 && rt_calls[RT_PON_STATUS].len == 4);
@@ -1081,10 +1082,12 @@ static void test_rtdrv(void)
 	      rt_calls[RT_RG_INTF_FIND].dir == 'g');
 	CHECK(rt_calls[RT_RG_ACL_FIND].opt == 13251 && rt_calls[RT_RG_ACL_FIND].len == 424 &&
 	      rt_calls[RT_RG_ACL_FIND].dir == 'g');
-	for (k = 0; k < RT_NCALLS; k++) {
+	for (k = 0, nv = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
 		CHECK(rt_calls[k].verified == rt_is_verified(k));
+		nv += rt_calls[k].verified;
 	}
+	CHECK(nv == 22);
 
 	memset(b, 0xee, sizeof(b));
 	rt_enc_alarm(b, 3);
