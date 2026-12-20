@@ -119,11 +119,13 @@ absent "$T/run/config-unmounted"
 # auto boots in 0, what stock 2IY3's runlansds.sh writes (its
 # LAN_SDS_MODE); boa's search then takes over (odi daemon)
 has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
-# the host name (system.hostname's default) before anything else runs
+# the host name (system.hostname's default) right after the config, before
+# the host SerDes and every later step (the debug image arms the watchdog
+# earlier, before the config is read)
 has '^write /proc/sys/kernel/hostname ymod$' "$T/log"
 has '^  host name ymod$' "$T/out"
-first=$(grep '^write /proc/' "$T/log" | head -1)
-if [ "$first" = "write /proc/sys/kernel/hostname ymod" ]; then ok; else bad "first /proc write: $first"; fi
+order=$(grep -n '^write /proc/sys/kernel/hostname \|^write /proc/lan_sds/lan_sds_cfg ' "$T/log" | cut -d' ' -f2 | tr '\n' ,)
+if [ "$order" = "/proc/sys/kernel/hostname,/proc/lan_sds/lan_sds_cfg," ]; then ok; else bad "host name not before the SerDes: $order"; fi
 # boa writes 0x021808 only with 1 (fiber mode)
 lacks 'reg set 0xbb021808' "$T/log"
 # stock runlansds.sh: sfp_app 1 right after the SerDes mode
