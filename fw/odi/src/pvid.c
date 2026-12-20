@@ -85,7 +85,9 @@ static void ok(struct pvid *p, const struct pv_scan *s)
 {
 	p->missing = 0;
 	p->olt = s->vid;
-	p->rule = s->rule;
+	/* omci_app's manual rule is there: the OLT's rule takes cur (a
+	 * ManualTagVid that is not its VID leaves no rule, pvid.h); which
+	 * rule that is, only a learning cycle sees */
 	p->status = PVST_OK;
 	p->phase = PH_RUN;
 	p->why = PVS_MANUAL;
@@ -154,6 +156,8 @@ static int learn(struct pvid *p, const struct pv_scan *s)
 
 int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now)
 {
+	int limited;
+
 	p->event = PVE_NONE;
 	p->blocked = 0;
 	switch (p->phase) {
@@ -188,10 +192,14 @@ int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now)
 		ok(p, s);
 		return PVA_NONE;
 	}
-	if (++p->missing < PV_MISSING || (p->cycle_at >= 0 && now - p->cycle_at < PV_CYCLE))
+	if (++p->missing < PV_MISSING)
 		return PVA_NONE;
-	if (blocked) {
-		p->blocked = 1;
+	limited = p->cycle_at >= 0 && now - p->cycle_at < PV_CYCLE;
+	if (limited || blocked) {
+		/* what the last cycle found (a mismatch, no usable VID) says more */
+		if (p->status != PVST_MISMATCH && p->status != PVST_UNRESOLVED)
+			p->status = PVST_GONE;
+		p->blocked = !limited; /* a change is due, and held */
 		return PVA_NONE;
 	}
 	p->cycle_at = now;
@@ -290,7 +298,7 @@ int pv_read(struct pvid *p)
 	p->why_vid = v[8];
 	p->blocked = v[9];
 	p->ev_from = v[10];
-	return p->status >= PVST_WAIT && p->status <= PVST_NOTAPPLIED ? 0 : -1;
+	return p->status >= PVST_WAIT && p->status <= PVST_GONE ? 0 : -1;
 }
 
 static size_t put(char *b, size_t cap, size_t o, const char *fmt, ...)
@@ -330,8 +338,10 @@ void pv_text(const struct pvid *p, char *b, size_t cap)
 	case PVST_OK:
 		if (p->pinned)
 			o = put(b, cap, o, "vid %d (pinned; OLT agrees)", p->pinned);
-		else
+		else if (p->rule >= 0)
 			o = put(b, cap, o, "vid %d (from the OLT, rule %d)", p->cur, p->rule);
+		else
+			o = put(b, cap, o, "vid %d (from the OLT)", p->cur);
 		break;
 	case PVST_CHECK:
 		o = put(b, cap, o,
@@ -351,6 +361,11 @@ void pv_text(const struct pvid *p, char *b, size_t cap)
 		o = put(b, cap, o,
 			"vid %d (%s, rule %d): did not take effect; used from the next boot",
 			p->cur, p->pinned ? "pinned" : "from the OLT", p->rule);
+		break;
+	case PVST_GONE:
+		o = put(b, cap, o, "vid %d: its rule is missing", p->cur);
+		if (!p->blocked)
+			o = put(b, cap, o, "; the OLT's is read again within %d s", PV_CYCLE);
 		break;
 	case PVST_UNRESOLVED:
 		if (p->pinned)

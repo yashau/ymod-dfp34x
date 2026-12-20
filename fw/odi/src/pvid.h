@@ -89,7 +89,8 @@ enum {
 	PVST_APPLY,      /* a VID set, not checked yet */
 	PVST_MISMATCH,   /* pinned; the OLT's rule gives olt */
 	PVST_UNRESOLVED, /* the OLT gives no usable single VID */
-	PVST_NOTAPPLIED  /* the VID set did not take effect */
+	PVST_NOTAPPLIED, /* the VID set did not take effect */
+	PVST_GONE        /* the manual rule is missing; a cycle is not due yet */
 };
 /* The events (odiEventVlan): */
 enum { PVE_NONE, PVE_LEARNED, PVE_MISMATCH, PVE_UNRESOLVED, PVE_NOTAPPLIED };
@@ -116,7 +117,7 @@ struct pvid {
 
 /* pinned: vlan.vid; known: what omci_app was started with. */
 void pv_init(struct pvid *p, int pinned, int known);
-/* A finished scan at now (s). blocked: no change to omci_app allowed.
+/* A finished scan at now (s; the daemon's pass). blocked: no change to omci_app allowed.
  * Returns PVA_OFF (turn the manual PVID off), PVA_SET (set it to
  * p->cur) or PVA_NONE; p->event the event to report. */
 int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now);

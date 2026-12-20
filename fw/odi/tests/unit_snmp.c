@@ -589,6 +589,26 @@ static void test_trap(void)
 	}
 	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.3.13.0") && sm.vb[2].v.i == 1);
 	tst.safe_mode = 0;
+	/* vlan.mode pvid: odiVlanVid (odiTraps.14) with odiEventVlan.0, the
+	 * VID in use and the OLT's */
+	tst.vlan_vid = 66;
+	tst.vlan_olt = 67;
+	ev.trap = TRAP_VLAN_VID;
+	ev.arg = 2; /* mismatch */
+	ev.repeat = 0;
+	n = snmp_trap(out, sizeof(out), &c, &ev, 5);
+	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 6);
+	{
+		struct snmp_oid t;
+
+		CHECK(snmp_oid_dec(sm.vb[1].v.s, sm.vb[1].v.len, &t) == 0 &&
+		      oid_is(&t, "1.3.6.1.4.1.1187710599.2.0.14"));
+	}
+	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.4.5.0") && sm.vb[2].v.i == 2);
+	CHECK(oid_is(&sm.vb[3].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[3].v.i == 66);
+	CHECK(oid_is(&sm.vb[4].oid, "1.3.6.1.4.1.1187710599.1.1.20.0") && sm.vb[4].v.i == 67);
+	CHECK(oid_is(&sm.vb[5].oid, "1.3.6.1.4.1.1187710599.1.4.2.0") && sm.vb[5].v.u == 0);
+	tst.vlan_vid = tst.vlan_olt = 0;
 	ev.trap = TRAP_N;
 	CHECK(snmp_trap(out, sizeof(out), &c, &ev, 3) == 0);
 }
@@ -721,6 +741,19 @@ static void test_events(void)
 	n = detect(&d, &s, &c, 100001 + 300);
 	CHECK(n == 1 && evs[0].trap == TRAP_SAFE_MODE && evs[0].repeat == 1);
 	s.safe_mode = 0;
+	n = detect(&d, &s, &c, 100399); /* the condition's end (not on a stick) */
+	CHECK(n == 1 && evs[0].trap == TRAP_SAFE_MODE);
+	/* vlan.mode pvid: one event per count, its reason in arg; never repeated */
+	s.vlan_events = 1;
+	s.vlan_event = 1; /* learned */
+	n = detect(&d, &s, &c, 100400);
+	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_VID && evs[0].arg == 1 && evs[0].repeat == 0);
+	CHECK(detect(&d, &s, &c, 100401) == 0);
+	CHECK(detect(&d, &s, &c, 100400 + 3000) == 0);
+	s.vlan_events = 2;
+	s.vlan_event = 3; /* unresolved */
+	n = detect(&d, &s, &c, 103401);
+	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_VID && evs[0].arg == 3);
 	/* the output is bounded */
 	{
 		struct ev_det d2;

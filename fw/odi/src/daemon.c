@@ -131,6 +131,17 @@ static int health_done;
 /* vlan.mode pvid (pvid.h): on in pvid mode, not in safe mode */
 static struct pvid pv;
 static int pv_on, pv_safe;
+
+/* omci_app started again: it has what the boot would give it. */
+static void pv_omci_restarted(void)
+{
+	if (!pv_on)
+		return;
+	pv_restarted(&pv, pv_boot_vid(&ca));
+	ev_stat.vlan_vid = pv.cur;
+	(void)pv_publish(&pv);
+}
+
 static struct logd logs;
 static struct dnsc dns;
 static struct sntpc ntp;
@@ -460,8 +471,7 @@ static void pass_omci(const struct hw *h, struct dstate *d, const struct cstate 
 		return;
 	fprintf(o, "odi daemon: omci_app is not running; starting it\n");
 	apply_omci(&ca, h, o);
-	if (pv_on)
-		pv_restarted(&pv, pv_boot_vid(&ca));
+	pv_omci_restarted();
 	ev_stat.omci_restarts++;
 	d->last_restart = now;
 	d->omci_gone = 0;
@@ -527,8 +537,7 @@ static void pass_recovery(const struct hw *h, struct dstate *d, const struct cst
 		fprintf(o, "odi daemon: PON stuck in O%u: restarting omci_app (attempt %u)\n",
 			(unsigned)ev_stat.pon, d->rec.attempt);
 		apply_omci(&ca, h, o);
-		if (pv_on)
-			pv_restarted(&pv, pv_boot_vid(&ca));
+		pv_omci_restarted();
 		ev_stat.omci_planned++;
 	} else if (act == PR_PON) {
 		fprintf(o, "odi daemon: PON stuck in O%u: re-activating the PON (attempt %u)\n",
@@ -657,12 +666,13 @@ static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cst
 	struct gstate g;
 	struct omci_msg m;
 	char t[200];
+	/* no change while a firmware trial's guard or a MAC trial runs: a
+	 * PON or omci_app that changes under them would fail the trial */
 	int act, rc,
-	    blocked = rec_blocked(cfg_str(&ca, K("identity.gpon_sn")), cs,
-				  guard_load(&g) == 0 ? &g : NULL);
+	    blocked = (cs->st == CS_TRIAL && cs->mac) || (guard_load(&g) == 0 && g.st == G_ARMED);
 
 	pv_classify(r, nr, pv.cur, (int)cfg_int(&ca, K("management.vlan")), &s);
-	act = pv_step(&pv, &s, blocked, mono_now());
+	act = pv_step(&pv, &s, blocked, n); /* the scans' clock: passes, 1 s each */
 	if (act != PVA_NONE) {
 		omci_iotvlan_msg(&m, act == PVA_SET ? pv.cur : 0,
 				 (int)cfg_int(&ca, K("vlan.priority")));
@@ -724,7 +734,8 @@ static void l2_scan_done(const struct hw *h, struct dstate *d, const struct csta
 {
 	struct l2rule r[L2_MAX], was[L2_MAX];
 	char lead[64];
-	int vid = pv_on ? pv.cur : 0;
+	/* what the scan was made under: omci_app's manual PVID, -1 off in pvid mode */
+	int vid = !pv_on ? 0 : pv.cur ? pv.cur : -1;
 	int was_vid, n = l2_scan_end(r), k = n < L2_MAX ? n : L2_MAX, m = l2_load(was, &was_vid);
 
 	if (n < 0)
@@ -951,7 +962,6 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo)
 	pv_on = !pv_safe && !strcmp(cfg_str(&ca, K("vlan.mode")), "pvid");
 	if (pv_on) {
 		pv_init(&pv, (int)cfg_int(&ca, K("vlan.vid")), pv_boot_vid(&ca));
-		ev_stat.vlan_vid = pv.cur;
 		(void)pv_publish(&pv);
 	}
 	dns_init(&dns);
@@ -970,6 +980,8 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo)
 		healthy_ms = (hs ? str_num(hs, 0, 86400) : SAFE_HEALTHY_S) * 1000;
 	}
 	agent_start(h, o);
+	if (pv_on)
+		ev_stat.vlan_vid = pv.cur; /* after agent_start, which clears ev_stat */
 	next = mono_ms();
 	for (n = 1; !stop && (!passes || n <= passes);) {
 		long long now = mono_ms();

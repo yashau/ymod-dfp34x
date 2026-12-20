@@ -1395,7 +1395,7 @@ static void test_pvid_auto(void)
 	CHECK(p.cur == 66 && p.status == PVST_WAIT);
 	CHECK_STR(pvtext(&p), "vid 66 (from the OLT earlier; not read yet)");
 	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 100) == PVA_NONE && p.event == PVE_NONE);
-	CHECK_STR(pvtext(&p), "vid 66 (from the OLT, rule 255)");
+	CHECK_STR(pvtext(&p), "vid 66 (from the OLT)"); /* its rule not seen this boot */
 	/* the OLT moves to 67: two scans without the rule, then one cycle */
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 200) == PVA_NONE);
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230) == PVA_OFF && p.cur == 0 && p.phase == PH_LEARN);
@@ -1406,9 +1406,11 @@ static void test_pvid_auto(void)
 	CHECK_STR(pvtext(&p), "vid 67 (from the OLT, rule 128): set, not checked yet");
 	CHECK(step(&p, PVS_MANUAL, 67, 255, 0, 250) == PVA_NONE && p.event == PVE_NONE);
 	CHECK(p.status == PVST_OK && p.phase == PH_RUN);
+	CHECK_STR(pvtext(&p), "vid 67 (from the OLT, rule 128)");
 	/* the rate limit: no second cycle within PV_CYCLE of the first */
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 300) == PVA_NONE);
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230 + PV_CYCLE - 1) == PVA_NONE);
+	CHECK_STR(pvtext(&p), "vid 67: its rule is missing; the OLT's is read again within 600 s");
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230 + PV_CYCLE) == PVA_OFF);
 	/* a VID that does not take effect: an event, then no change at all */
 	CHECK(step(&p, PVS_ONE, 68, 128, 0, 840) == PVA_SET && p.cur == 68);
@@ -1521,7 +1523,7 @@ static void test_pvid_blocked(void)
 	pv_init(&p, 0, 66);
 	CHECK(pv_step(&p, &miss, 1, 100) == PVA_NONE && !p.blocked);
 	CHECK(pv_step(&p, &miss, 1, 110) == PVA_NONE && p.blocked && p.cur == 66);
-	CHECK(strstr(pvtext(&p), "; a change waits for the trial guard") != NULL);
+	CHECK_STR(pvtext(&p), "vid 66: its rule is missing; a change waits for the trial guard");
 	CHECK(pv_step(&p, &miss, 0, 120) == PVA_OFF && !p.blocked);
 	/* omci_app restarted in the middle: back to what it started with */
 	pv_restarted(&p, 66);
