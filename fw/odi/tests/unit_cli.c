@@ -96,7 +96,8 @@ static int oracle_pick(const char *w, const struct sib *s, char *err, size_t cap
 	if (strspn(w, "-") == strlen(w))
 		return CLI_NONE;
 	for (i = 0; i < s->n; i++) {
-		if ((s->names[i][0] == '-') != (w[0] == '-') || !starts(s->names[i], w))
+		if ((s->names[i][0] == '-') != (w[0] == '-') || !starts(s->names[i], w) ||
+		    s->flags[i] & CF_HIDDEN)
 			continue;
 		if (s->flags[i] & CF_FULL) {
 			full[nf++] = s->names[i];
@@ -407,13 +408,15 @@ static void check_path(const struct pos *p, int n)
 	}
 }
 
-/* The candidates in the state a node is in with opts `used` given */
+/* The candidates in the state a node is in with opts `used` given (no
+ * hidden words) */
 static int node_cands(const struct cli_node *n, unsigned used, const char **c)
 {
 	int m = 0, i, j, out;
 
 	for (i = 0; n->subs && n->subs[i].name; i++)
-		c[m++] = n->subs[i].name;
+		if (!(n->subs[i].flags & CF_HIDDEN))
+			c[m++] = n->subs[i].name;
 	for (i = 0; n->opts && n->opts[i].name; i++) {
 		out = (int)((used >> i) & 1u);
 		for (j = 0; n->opts[i].group && n->opts[j].name && !out; j++)
@@ -485,6 +488,17 @@ static void gen(struct pos *p, int n, const struct cli_node *node, unsigned used
 	}
 }
 
+/* A description is a plain phrase on one line: yash puts it in
+ * parentheses itself, ash lists it after the word */
+static void plain_help(const char *name, const char *help)
+{
+	CHECK(help && help[0]);
+	if (help && strpbrk(help, "()\n\t")) {
+		CHECK(0);
+		fprintf(stderr, "  %s: description \"%s\"\n", name, help);
+	}
+}
+
 /* NOLINTNEXTLINE(misc-no-recursion): the grammar's depth, a few levels */
 static void test_grammar_shape(const struct cli_node *n, int top)
 {
@@ -495,11 +509,14 @@ static void test_grammar_shape(const struct cli_node *n, int top)
 		names[ns] = n->subs[i].name;
 		CHECK(!top || n->subs[i].usage); /* a command has usage lines */
 		CHECK(top || !n->subs[i].usage);
-		CHECK(!n->subs[i].help || !strchr(n->subs[i].help, '\n'));
+		plain_help(n->subs[i].name, n->subs[i].help);
+		CHECK(!(n->subs[i].flags & CF_HIDDEN) || n->subs[i].flags & CF_FULL);
 		test_grammar_shape(&n->subs[i], 0);
 	}
 	for (i = 0; n->opts && n->opts[i].name; i++, no++) {
 		names[ns + no] = n->opts[i].name;
+		plain_help(n->opts[i].name, n->opts[i].help);
+		CHECK(!(n->opts[i].flags & CF_HIDDEN)); /* hidden is for commands */
 		dash_plain_opts += n->opts[i].name[0] != '-';
 		CHECK(!(n->opts[i].arg && n->opts[i].name[0] != '-')); /* only -x takes a value */
 	}
@@ -734,14 +751,28 @@ static void test_examples(void)
 	expect("debug-l --f", -1, "no abbreviation for --fresh: type it in full, not \"--f\"");
 	expect("debug-p sw", 0, "debug-probe switch");
 #else
-	expect("d", -1, "no abbreviation for daemon: type it in full, not \"d\"");
+	expect("d", 0, "d"); /* daemon is hidden: no prefix names it */
 #endif
-	expect("da", -1, "no abbreviation for daemon: type it in full, not \"da\"");
+	expect("da", 0, "da");
+	expect("ss", 0, "ss");
+	expect("s", -1, "ambiguous \"s\": set, show, system"); /* not sshd */
+	expect("cl", 0, "cl");
+	expect("in", 0, "in");
+	expect("i", 0, "import"); /* not init */
+	expect("c b", 0, "config b");
+	expect("c t", 0, "config t");
+	/* typed in full, hidden commands are taken */
+	expect("init", 0, "init");
+	expect("daemon --f --passes 1", 0, "daemon --foreground --passes 1");
+	expect("sshd", 0, "sshd");
+	expect("clock s", 0, "clock save");
+	expect("c boot", 0, "config boot");
+	expect("con tick", 0, "config tick");
 	expect("i", 0, "import");
 	expect("l -n 5 -f", 0, "log -n 5 -f");
 	expect("l --f -f", 0, "log --f -f"); /* no --f: nothing after it expanded */
 	expect("flash get x", 0, "flash get x");
-	expect("fl", -1, "no abbreviation for flash: type it in full, not \"fl\"");
+	expect("fl", 0, "fl");
 	expect("no-such-command s", 0, "no-such-command s");
 	expect("sh dns s", 0, "show dns s");
 	expect("p -v", 0, "probe -v");
@@ -852,15 +883,14 @@ static void test_complete_edges(void)
 {
 	const char *got[CLI_WORDS_MAX];
 	char *none[1] = { NULL };
-	int n, i;
+	int n, i, j;
 
 	/* nothing at all: every command, as after "odi " */
 	n = complete(none, 0, got);
-	for (i = 0; cli_root.subs[i].name; i++)
-		;
-	CHECK(n == i);
-	complete_is("", "show log set unset config import system probe version --version init "
-			"daemon sshd clock flash"
+	for (i = 0, j = 0; cli_root.subs[i].name; i++)
+		j += !(cli_root.subs[i].flags & CF_HIDDEN);
+	CHECK(n == j);
+	complete_is("", "show log set unset config import system probe version --version"
 #ifdef ODI_DEBUG
 			" debug-log debug-probe"
 #endif
@@ -868,7 +898,10 @@ static void test_complete_edges(void)
 	/* no trailing space: the word itself; with one: what follows it */
 	complete_is("show", "show");
 	complete_is("show ", "status system identity pon optics omci time dns counters");
-	complete_is("s", "show set system sshd");
+	complete_is("s", "show set system");
+	complete_is("config ", "diff apply confirm rollback save show keys");
+	complete_is("config b", "");
+	complete_is("clock ", "save"); /* typed in full, a hidden command's words are offered */
 	complete_is("con", "config");
 	complete_is("config", "config");
 	/* abbreviated words before the cursor */
@@ -933,6 +966,36 @@ static void test_complete_edges(void)
 			CHECK_STR(text, "vlan.\t3 keys\n");
 			free(text);
 		}
+		/* a key's description: its help's first clause, asides left out */
+		text = NULL;
+		words[1] = exec_arg("identity.gpon_sn");
+		o = open_memstream(&text, &len);
+		if (o) {
+			cli_complete(2, words, o);
+			fclose(o);
+			CHECK_STR(text, "identity.gpon_sn\tGPON serial, omci_app -s\n");
+			free(text);
+		}
+		text = NULL;
+		words[1] = exec_arg("snmp.rx");
+		o = open_memstream(&text, &len);
+		if (o) {
+			cli_complete(2, words, o);
+			fclose(o);
+			CHECK_STR(text, "snmp.rx_power_low\toptical RX power below which "
+					"rxPowerLow is raised\n");
+			free(text);
+		}
+		text = NULL;
+		words[1] = exec_arg("system.h");
+		o = open_memstream(&text, &len);
+		if (o) {
+			cli_complete(2, words, o);
+			fclose(o);
+			CHECK_STR(text, "system.hostname\tthe stick's host name, one DNS label: "
+					"shell prompts, syslog, SNMP sysName\n");
+			free(text);
+		}
 		text = NULL;
 		words[0] = exec_arg("config");
 		words[1] = exec_arg("apply");
@@ -942,9 +1005,98 @@ static void test_complete_edges(void)
 			fclose(o);
 			CHECK_STR(
 			    text,
-			    "--confirm\t<time>: roll back unless confirmed in time (30s..24h)\n");
+			    "--confirm\t<time>: roll back unless confirmed in time, 30s to 24h\n");
 			free(text);
 		}
+	}
+}
+
+/* Whether word w is a hidden sub of the node words[0..n-1] (whole
+ * names) lead to */
+static int hidden_at(char *const *words, int n, const char *w)
+{
+	const struct cli_node *node = &cli_root;
+	int i, j;
+
+	for (i = 0; i <= n && node && node->subs; i++) {
+		const char *name = i < n ? words[i] : w;
+
+		for (j = 0; node->subs[j].name && strcmp(node->subs[j].name, name); j++)
+			;
+		if (!node->subs[j].name)
+			return 0;
+		if (i == n)
+			return !!(node->subs[j].flags & CF_HIDDEN);
+		node = &node->subs[j];
+	}
+	return 0;
+}
+
+/* Hidden words, all through the tree: offered at no prefix, a prefix
+ * of none, and taken when typed in full. path[0..n-1]: whole words. */
+static int hidden_checks;
+
+/* NOLINTNEXTLINE(misc-no-recursion): the grammar is a tree */
+static void check_hidden(const struct cli_node *node, char **path, int n)
+{
+	const char *got[CLI_WORDS_MAX];
+	char pre[64], *out[W_MAX], err[1024], *words[W_MAX];
+	int i, j, l, m;
+
+	if (n + 1 >= W_MAX)
+		return;
+	for (j = 0; j < n; j++)
+		words[j] = path[j];
+	for (i = 0; node->subs && node->subs[i].name; i++) {
+		const struct cli_node *c = &node->subs[i];
+
+		if (c->flags & CF_HIDDEN) {
+			for (l = 0; l <= (int)strlen(c->name); l++) {
+				snprintf(pre, sizeof(pre), "%.*s", l, c->name);
+				words[n] = pre;
+				m = complete(words, n + 1, got);
+				for (j = 0; j < m; j++)
+					CHECK(strcmp(got[j], c->name));
+				if (l && l < (int)strlen(c->name)) {
+					/* a prefix is not the hidden word */
+					err[0] = 0;
+					CHECK(resolve(words, n + 1, out, err, sizeof(err)) != 0 ||
+					      strcmp(out[n], c->name));
+					CHECK(!strstr(err, c->name));
+				}
+				hidden_checks++;
+			}
+			words[n] = exec_arg(c->name);
+			CHECK(resolve(words, n + 1, out, err, sizeof(err)) == 0 &&
+			      !strcmp(out[n], c->name));
+		}
+		path[n] = exec_arg(c->name);
+		check_hidden(c, path, n + 1);
+	}
+}
+
+/* Every key's description: a plain phrase */
+static void test_key_descriptions(void)
+{
+	int k;
+
+	for (k = 0; k < reg_nkeys; k++) {
+		char *text = NULL, *words[2] = { exec_arg("set"), exec_arg(reg_keys[k].path) };
+		const char *d;
+		size_t len = 0;
+		FILE *o = open_memstream(&text, &len);
+
+		if (!o)
+			continue;
+		cli_complete(2, words, o);
+		fclose(o);
+		d = text ? strchr(text, '\t') : NULL;
+		CHECK(d && d[1] && d[1] != '\n' && d[1] != ' ');
+		if (d && strpbrk(d, "()")) {
+			CHECK(0);
+			fprintf(stderr, "  %s: description \"%s\"\n", reg_keys[k].path, d + 1);
+		}
+		free(text);
 	}
 }
 
@@ -980,7 +1132,7 @@ static void test_reference_complete(void)
 				m = complete(words, n + 1, got);
 				for (i = 0; i < m && strcmp(got[i], t); i++)
 					;
-				CHECK(i < m);
+				CHECK(i < m || hidden_at(words, n, t));
 				words[n++] = t;
 				continue;
 			}
@@ -997,7 +1149,7 @@ static void test_reference_complete(void)
 					continue;
 				for (i = 0; i < m && strcmp(got[i], alt); i++)
 					;
-				CHECK(i < m);
+				CHECK(i < m || hidden_at(words, n, alt));
 				if (i == m)
 					fprintf(stderr, "  usage word %s not completed\n", alt);
 			}
@@ -1234,7 +1386,14 @@ void test_cli(void)
 	test_complete_keys();
 	test_complete_values();
 	test_complete_edges();
-	printf("cli: %d completion checks\n", complete_checks);
+	test_key_descriptions();
+	{
+		char *path[W_MAX];
+
+		check_hidden(&cli_root, path, 0);
+		CHECK(hidden_checks > 0);
+	}
+	printf("cli: %d completion checks, %d of hidden words\n", complete_checks, hidden_checks);
 	test_reference_complete();
 	test_parse_all();
 }

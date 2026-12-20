@@ -77,15 +77,19 @@ subcommands, options, config keys and enum or bool values.
   words after `odi flash`. A word odi does not know is left as typed, for
   the command to reject as before.
 - These must be typed in full, as they change things that are hard to take
-  back or are run by the image itself: `config rollback`, `system firmware
-  install` and its `--commit`, `system restore` and its `--force`,
-  `system safe-mode off`, `show counters --clear`, `config boot|tick`,
-  `init`, `daemon`, `sshd`, `clock`, `flash`, and the debug image's
-  `debug-log --fresh`. A prefix of one fails with exit status 2:
+  back: `config rollback`, `system firmware install` and its `--commit`,
+  `system restore` and its `--force`, `system safe-mode off`,
+  `show counters --clear`, and the debug image's `debug-log --fresh`. A
+  prefix of one fails with exit status 2:
   `odi: no abbreviation for rollback: type it in full, not "r"`. They do
-  not count toward ambiguity: `s` fits `set`, `show` and `system`, not
-  `sshd`. `config apply` stays abbreviable (`odi c a`): it is the normal
-  workflow, and keys that can cut off management need `--confirm` anyway.
+  not count toward ambiguity. `config apply` stays abbreviable
+  (`odi c a`): it is the normal workflow, and keys that can cut off
+  management need `--confirm` anyway.
+- The commands only the image runs are hidden: `init`, `daemon`, `sshd`,
+  `clock`, `flash` (omci_app's flash shim), `config boot` and
+  `config tick`. They work typed in full, but completion never offers
+  them and no prefix names them: `s` fits `set`, `show` and `system`;
+  `odi ss` is an unknown command.
 
 Tab completes the next word at every level in BusyBox ash (`/bin/sh`;
 `fw/busybox/odi-completion.patch`) after `odi` or `/bin/odi`: one
@@ -102,7 +106,11 @@ Shells get the candidates from `odi __complete <word>... <partial>`: the
 words typed so far (abbreviated ones too), then the word being completed
 (empty after a space). It prints one candidate per line, the whole word,
 optionally followed by a tab and a description; a candidate ending in `.`
-is a key table, to be completed further without a space. It prints nothing
+is a key table, to be completed further without a space. A description is
+a plain phrase with no parentheses, so a shell may wrap it in its own (yash
+shows `auto (the default)`, ash `auto  the default`); a key's is the first
+clause of its help in the [reference](odi-reference.md), without the
+asides in parentheses. It prints nothing
 when nothing fits, always exits 0, and reads no config and no hardware.
 
 ```

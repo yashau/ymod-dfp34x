@@ -32,7 +32,7 @@ static const struct cli_opt counters_opts[] = {
 };
 
 static const struct cli_node show_subs[] = {
-	NODE("status", "summary (the default)", NULL, NULL, 0, CA_NONE, NULL),
+	NODE("status", "summary, the default", NULL, NULL, 0, CA_NONE, NULL),
 	NODE("system", "odi, firmware banks, safe mode", NULL, NULL, 0, CA_NONE, NULL),
 	NODE("identity", "GPON identity and MAC", NULL, NULL, 0, CA_NONE, NULL),
 	NODE("pon", "PON state and recovery", NULL, NULL, 0, CA_NONE, NULL),
@@ -45,18 +45,18 @@ static const struct cli_node show_subs[] = {
 };
 
 static const struct cli_opt which_diff[] = {
-	OPT("applied", NULL, "against the applied config (the default)", 0, 1),
+	OPT("applied", NULL, "against the applied config, the default", 0, 1),
 	OPT("startup", NULL, "against odi.toml", 0, 1),
 	OPT_END,
 };
 
 static const struct cli_opt confirm_opt[] = {
-	OPT("--confirm", "<time>", "roll back unless confirmed in time (30s..24h)", 0, 0),
+	OPT("--confirm", "<time>", "roll back unless confirmed in time, 30s to 24h", 0, 0),
 	OPT_END,
 };
 
 static const struct cli_opt config_show_opts[] = {
-	OPT("pending", NULL, "the pending one (the default)", 0, 1),
+	OPT("pending", NULL, "the pending one, the default", 0, 1),
 	OPT("applied", NULL, "the applied one", 0, 1),
 	OPT("startup", NULL, "odi.toml", 0, 1),
 	OPT("--all", NULL, "defaults too", 0, 0),
@@ -77,8 +77,8 @@ static const struct cli_node config_subs[] = {
 	NODE("save", "write the applied config to odi.toml", NULL, NULL, 0, CA_NONE, NULL),
 	NODE("show", "a config as TOML", NULL, config_show_opts, 0, CA_NONE, NULL),
 	NODE("keys", "every config key", NULL, config_keys_opts, 0, CA_NONE, NULL),
-	NODE("boot", "(for init)", NULL, NULL, CF_FULL, CA_NONE, NULL),
-	NODE("tick", "(for the daemon)", NULL, NULL, CF_FULL, CA_NONE, NULL),
+	NODE("boot", "run by init", NULL, NULL, CF_FULL | CF_HIDDEN, CA_NONE, NULL),
+	NODE("tick", "run by the daemon", NULL, NULL, CF_FULL | CF_HIDDEN, CA_NONE, NULL),
 	NODE_END,
 };
 
@@ -102,7 +102,7 @@ static const struct cli_node safe_mode_subs[] = {
 
 static const struct cli_opt restore_opts[] = {
 	OPT("--force", NULL, "without asking", CF_FULL, 0),
-	OPT("--confirm", "<time>", "roll back unless confirmed in time (30s..24h)", 0, 0),
+	OPT("--confirm", "<time>", "roll back unless confirmed in time, 30s to 24h", 0, 0),
 	OPT_END,
 };
 
@@ -155,7 +155,7 @@ static const struct cli_opt probe_opts[] = {
 
 static const struct cli_opt daemon_opts[] = {
 	OPT("--foreground", NULL, "log to stderr too", 0, 0),
-	OPT("--passes", "<n>", "stop after n passes (tests)", 0, 0),
+	OPT("--passes", "<n>", "stop after n passes, for tests", 0, 0),
 	OPT_END,
 };
 
@@ -198,21 +198,22 @@ static const struct cli_node commands[] = {
 	     "odi version                   odi's version and the image's manifest\n"),
 	NODE("--version", "odi's version only", NULL, NULL, 0, CA_NONE,
 	     "odi --version                 odi's version only\n"),
-	NODE("init", "(run by the image's init)", NULL, NULL, CF_FULL, CA_NONE,
+	NODE("init", "run by the image's init", NULL, NULL, CF_FULL | CF_HIDDEN, CA_NONE,
 	     "odi init                      (run by the image's init)\n"),
-	NODE("daemon", "(run by the image's init)", NULL, daemon_opts, CF_FULL, CA_NONE,
+	NODE("daemon", "run by the image's init", NULL, daemon_opts, CF_FULL | CF_HIDDEN, CA_NONE,
 	     "odi daemon [--foreground] [--passes <n>]  (run by the image's init; --passes: "
 	     "tests)\n"),
-	NODE("sshd", "(run by the image's init)", NULL, NULL, CF_FULL, CA_NONE,
+	NODE("sshd", "run by the image's init", NULL, NULL, CF_FULL | CF_HIDDEN, CA_NONE,
 	     "odi sshd                      (run by the image's init)\n"),
-	NODE("clock", "(at shutdown)", clock_subs, NULL, CF_FULL, CA_NONE,
+	NODE("clock", "run at shutdown", clock_subs, NULL, CF_FULL | CF_HIDDEN, CA_NONE,
 	     "odi clock save                (at shutdown: the fake-hwclock)\n"),
-	NODE("flash", "(the flash shim omci_app calls)", NULL, NULL, CF_FULL | CF_RAW, CA_NONE,
+	NODE("flash", "the flash shim omci_app calls", NULL, NULL, CF_FULL | CF_RAW | CF_HIDDEN,
+	     CA_NONE,
 	     "odi flash get|set|all ...     the flash shim omci_app calls (also run as flash)\n"),
 #ifdef ODI_DEBUG
-	NODE("debug-log", "the debug log (debug image)", debug_log_subs, NULL, 0, CA_NONE,
+	NODE("debug-log", "the debug log, debug image", debug_log_subs, NULL, 0, CA_NONE,
 	     "odi debug-log [--fresh] boot|snap|fast|link|pon [text...]  (debug image)\n"),
-	NODE("debug-probe", "debug probes (debug image)", debug_probe_subs, NULL, 0, CA_NONE,
+	NODE("debug-probe", "debug probes, debug image", debug_probe_subs, NULL, 0, CA_NONE,
 	     "odi debug-probe state|switch|pon|counters  (debug image)\n"),
 #endif
 	NODE_END,
@@ -293,6 +294,8 @@ int cli_pick(const char *w, const char *const *names, const unsigned char *flags
 		return CLI_NONE; /* empty, or dashes alone */
 	for (i = 0; i < n && i < NAMES_MAX; i++) {
 		if (is_dash(names[i]) != is_dash(w) || strncmp(names[i], w, len))
+			continue;
+		if (flags && flags[i] & CF_HIDDEN)
 			continue;
 		if (flags && flags[i] & CF_FULL)
 			full[f++] = i;
@@ -592,6 +595,24 @@ static void cand(FILE *o, const char *p, const char *name, const char *arg, cons
 	fputc('\n', o);
 }
 
+/* A key's help as a completion description: a plain phrase, so a shell
+ * that wraps it in parentheses shows no doubled ones. Its first clause
+ * (up to "; "), the asides in parentheses left out with the space
+ * before them. */
+static void put_brief(FILE *o, const char *h)
+{
+	int depth = 0;
+
+	for (; *h && !(!depth && h[0] == ';' && h[1] == ' '); h++) {
+		if (*h == '(' || (!depth && h[0] == ' ' && h[1] == '('))
+			depth += *h == '(';
+		else if (*h == ')' && depth)
+			depth--;
+		else if (!depth)
+			fputc(*h, o);
+	}
+}
+
 /* Keys beginning with p, up to the end of their next segment: a key, or
  * a table ending in '.' (once, with its key count). */
 static void complete_key(FILE *o, const char *p)
@@ -608,7 +629,9 @@ static void complete_key(FILE *o, const char *p)
 			continue;
 		dot = strchr(path + pl, '.');
 		if (!dot) {
-			fprintf(o, "%s\t%s\n", path, reg_keys[k].help);
+			fprintf(o, "%s\t", path);
+			put_brief(o, reg_keys[k].help);
+			fputc('\n', o);
 			continue;
 		}
 		l = (size_t)(dot - path) + 1;
@@ -663,7 +686,8 @@ void cli_complete(int argc, char *const *argv, FILE *o)
 	}
 	if (n->subs)
 		for (i = 0; n->subs[i].name; i++)
-			cand(o, p, n->subs[i].name, NULL, n->subs[i].help);
+			if (!(n->subs[i].flags & CF_HIDDEN))
+				cand(o, p, n->subs[i].name, NULL, n->subs[i].help);
 	for (i = 0; n->opts && n->opts[i].name; i++) {
 		const struct cli_opt *op = &n->opts[i];
 		int out = (int)((s.used >> i) & 1u);

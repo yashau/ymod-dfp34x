@@ -15,6 +15,9 @@
 /* Word flags */
 #define CF_FULL 0x1 /* never abbreviated: destructive or internal, typed in full */
 #define CF_RAW 0x2  /* the words after it pass through untouched (the flash shim) */
+#define CF_HIDDEN \
+	0x4 /* run only by the image (init, the daemon, omci_app): never offered \
+		       * by completion, never a prefix's match; taken when typed in full */
 
 /* What a node takes after its subcommands and options */
 enum cli_arg {
@@ -52,7 +55,7 @@ enum { CLI_NONE = -1, CLI_AMBIG = -2, CLI_INFULL = -3 };
  * the exact match, else of the one name it is a prefix of. A word that
  * starts with '-' only matches names that do, and the others likewise; a
  * word of dashes alone is never a prefix. CF_FULL names match only in
- * full. CLI_NONE: no match; CLI_AMBIG: several (err lists them,
+ * full; CF_HIDDEN ones too, and no prefix error names them. CLI_NONE: no match; CLI_AMBIG: several (err lists them,
  * sorted); CLI_INFULL: it abbreviates only CF_FULL names (err says so). */
 int cli_pick(const char *w, const char *const *names, const unsigned char *flags, int n, char *err,
 	     size_t cap);

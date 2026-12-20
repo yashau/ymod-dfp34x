@@ -106,10 +106,13 @@ def check(name, ok, detail=""):
         print("busybox-complete: %s: FAIL %s" % (name, detail), file=sys.stderr)
 
 
-def case(sh, name, parts, want, listing=()):
+def case(sh, name, parts, want, listing=(), unlisted=()):
     shown = sh.type(parts).decode(errors="replace").replace("\r", "")
     for pat in listing:
         check("%s: lists %r" % (name, pat), re.search(pat, shown, re.M) is not None,
+              "in %r" % shown[-600:])
+    for pat in unlisted:
+        check("%s: does not list %r" % (name, pat), re.search(pat, shown, re.M) is None,
               "in %r" % shown[-600:])
     got = sh.line()
     check(name, got == want, "line %r, want %r" % (got, want))
@@ -123,13 +126,14 @@ def main():
 
     # commands, nested subcommands, options
     case(sh, "odi <Tab><Tab>", ["odi ", "\t", "\t"], "odi ",
-         [r"^show +the stick's state$", r"^config +diff, apply, confirm, save$", r"^--version "])
+         [r"^show +the stick's state$", r"^config +diff, apply, confirm, save$", r"^--version "],
+         [r"^(init|daemon|sshd|clock|flash) ", r"[()]"])
     case(sh, "partial command", ["odi sh", "\t"], "odi show ")
     case(sh, "nested", ["odi sh co", "\t"], "odi sh counters ")
     case(sh, "nested twice", ["odi system firmware st", "\t"], "odi system firmware status ")
     case(sh, "option", ["odi config apply --c", "\t"], "odi config apply --confirm ")
     case(sh, "ambiguous: common prefix, double Tab lists", ["odi s", "\t", "\t"], "odi s",
-         [r"^set +change the pending config$", r"^show +", r"^system +", r"^sshd +"])
+         [r"^set +change the pending config$", r"^show +", r"^system +"], [r"^sshd"])
     case(sh, "ambiguous, then one more letter", ["odi s", "\t", "e", "\t"], "odi set ")
     # dotted keys: no space after a table
     case(sh, "key table", ["odi set vl", "\t"], "odi set vlan.")
