@@ -1349,7 +1349,7 @@ keeps BusyBox ash as `/bin/sh`: `rcS`, `odi`'s own commands, and the
 | yash, static | `/bin/yash` | `/etc/passwd` names it for root; listed in `/etc/shells`, or dropbear refuses the login |
 | completion scripts | `/usr/share/yash/completion/` (yash's load path) | yash's `INIT` and its scripts for `cd`, `set` and the job-control built-ins (`fw/yash/completion.list`); ours for `odi` (`fw/yash/completion/odi`). yash's scripts for external commands describe GNU and BSD tools, not BusyBox's applets, so they stay out |
 | login profile | `/.yash_profile` (root's home is `/`) | yash reads it instead of `/etc/profile`; it sources `/etc/profile`, so `PATH`, `HOME` and `TERM` match the console's |
-| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#`, emacs keys, history |
+| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#` (the host name is [`system.hostname`](odi-toml.md#system), `ymod` by default), emacs keys, history |
 | safe mode's passwd | `/etc/odi/passwd.safe` | root with `/bin/sh` ([Safe mode](#safe-mode)) |
 
 `ssh stick 'cmd'` runs `yash -c 'cmd'` (no profile, no rc), as it ran ash
@@ -1413,8 +1413,10 @@ of those ways.
 has a size ceiling in `build-yash.sh`. Each interactive session is one
 yash process; with at most 2 interactive sessions (2 PTYs), that is at
 most 2 at once, plus one short-lived `odi __complete` per Tab on `odi`'s
-arguments. `VmRSS`/`VmHWM` of a session on the stick is the real figure
-([Verify](#verify-on-a-stick)).
+arguments. On the owner's stick (2026-12-20, the trial binary, stock
+firmware) a session is 508 kB resident idle (`VmRSS`) and about 950 kB at
+its peak (`VmHWM`, after completion), with about 9 MB of `MemFree` left;
+all four `TERM`s edit without a single NUL byte.
 
 ## Logging and time
 
@@ -1477,8 +1479,8 @@ synced, UTC.
 not given; a host name goes through [DNS](#dns)). `log.format` is `rfc5424`
 (the default; RFC 5424 over UDP as RFC 5426 has it) or `rfc3164`. `log.level`
 is the least severe level sent (default `info`; the ring keeps everything).
-`log.hostname` is the HOSTNAME field (default `odi`; never the GPON
-serial, which would reach every collector). All are live. At boot a target
+`log.hostname` is the HOSTNAME field (empty: `system.hostname`, `ymod`
+by default; never the GPON serial, which would reach every collector). All are live. At boot a target
 gets the ring from the start (the boot's lines); one added later by `config
 apply`, or a daemon restart, sends only new lines.
 
@@ -2227,7 +2229,6 @@ own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 | eth0.2 back in br0 restores management after OMCI's `delif` ([br0's port](#br0s-port)) | a fibre trial: `odi log \| grep br0` for the re-add line and its uptime, the ping gap around it, `odi probe`'s `pin br0 port` line |
 | RG keeps br0's MAC as a static SVL entry in the FID every VLAN shares, and hands ARP for the stick to the stack ([What RG does for management](#rg-init-and-the-lan-interface)) | `odi probe`'s `l2 br0 vid <v> fid <f>: port=3 flags=0x4` lines for 4009 and the LAN PVID after O5 (one FID, the entry on the CPU port, static). LAN management with no static ARP entry on the router, in auto and pvid mode: verified (trial 5, 2026-12-19, Calix line). Still open: with `management.vlan`, and in an IPoE setup the router's ARP for its gateway answered over the PON |
 | `odi daemon`'s resident size | `grep -E 'VmRSS\|RssAnon' /proc/$(cat /var/run/odi/daemon.pid)/status` |
-| A yash session's resident size, idle and after completion ([Login shell](#login-shell)) | in the session: `grep -E 'VmRSS\|VmHWM' /proc/$$/status`, then `odi <Tab><Tab>` a few times and again; `grep MemFree /proc/meminfo` before logging in and while logged in |
 | Optics: `/proc/lan_sds/dump_mirror` carries live DDM (A2h), so no RTDRV call is needed | `cat /proc/lan_sds/dump_mirror` twice, a minute apart, next to `diag pon get transceiver rx-power` |
 | `odi daemon` holding user app 5 stops the kernel's `send to user app (5) fail (-1)` lines | `odi show status`'s `sfp app` line counting up; no such line in `odi log` |
 | The boot log's `[RT_ERR] dal_rtl9602c_ponmac.c:1039 _rtl9602c_ponMacGponModeV2_set Error Code: 0x8848` is stock behaviour, not odi's (inferred): `pf_rg`'s platform init calls `rtk_rg_gpon_initial(1)` right after `omci platform attached!`, which sets the PON MAC mode (`dal_rtl9602c_ponmac_mode_set` → `_rtl9602c_ponMacGponModeV2_set` on a chip past rev A, in the SDK); odi sets no PON MAC mode, only reads it. What 0x8848 means is in no source tree in the dumps | a stock boot's kernel log from its start (`cat /proc/kmsg` from the boot hook, before `omci_app` starts): the same line, after `omci platform attached!` |
