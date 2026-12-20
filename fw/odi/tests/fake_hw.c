@@ -968,15 +968,20 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 		static char l2[4096];
 		const char *line;
 		char *save = NULL, iot[16], alt[48];
+		long got = -1;
 
 		logf_("read /proc/omci/l2");
 		r = root_file("/fake/iotvlan", iot, sizeof(iot) - 1);
-		iot[r > 0 ? r : 0] = 0;
-		snprintf(alt, sizeof(alt), "/fake/omci-l2.%s", iot);
-		if ((!iot[0] || (r = root_file(alt, l2, sizeof(l2) - 1)) < 0) &&
-		    (r = root_file("/fake/omci-l2", l2, sizeof(l2) - 1)) < 0)
+		if (r > 0) { /* the rules for that manual PVID, when there are */
+			iot[r] = 0;
+			snprintf(alt, sizeof(alt), "/fake/omci-l2.%s", iot);
+			got = root_file(alt, l2, sizeof(l2) - 1);
+		}
+		if (got < 0)
+			got = root_file("/fake/omci-l2", l2, sizeof(l2) - 1);
+		if (got < 0)
 			return 0;
-		l2[r] = 0;
+		l2[got] = 0;
 		for (line = strtok_r(l2, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
 			l2_kmsg(line);
 		return 0;
