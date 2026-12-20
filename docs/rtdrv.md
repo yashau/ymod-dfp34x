@@ -68,8 +68,8 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_port_adminEnable_get(port, &en)` | get | 11442 | 260 | port @0, enable @0x18 |
 | `rtk_port_adminEnable_set(port, en)` | set | 11439 | 260 | port @0, enable @0x18; the [host link drop](ymod-daemon.md#host-link-drop), the host search's port flap |
 | `rtk_port_link_get(port, &up)` | get | 11419 | 260 | port @0, link @4 |
-| `rtk_port_macForceAbility_get/set(port, &ab)` | get 11450, set 11445 | — | 260 | port @0, the ability words @0xcc; `host.speed`, `duplex`, `flow_control`; unverified (no 2IY3 binary calls them) |
-| `rtk_port_macForceAbilityState_get/set(port, en)` | get 11451, set 11446 | — | 260 | port @0, enable @0x18; unverified |
+| `rtk_port_macForceAbility_get/set(port, &ab)` | get 11450, set 11445 | — | 260 | port @0, the ability words @0xcc; `host.speed`, `duplex`, `flow_control`; unverified (no 2IY3 binary calls them). Reads switch register 0x180 + 4 × port ([below](#the-host-port-force-registers)) |
+| `rtk_port_macForceAbilityState_get/set(port, en)` | get 11451, set 11446 | — | 260 | port @0, enable @0x18; unverified. Reads register 0x1b4 + 4 × port: enabled when the word isn't 0 |
 | `rtk_gpio_databit_set(pin, value)` | set | 12920 | 20 | pin @0, value @12; the two laser pins ([decision 17](ymod-decisions.md)) |
 | `rtk_rg_aclFilterAndQos_add(&rule, &idx)` | get | 13250 | 424 | the 416-byte rule, the index @0x1a0 (`fw/odi/src/rtdrv.h`) |
 | `rtk_rg_aclFilterAndQos_find(&rule, &idx)` | get | 13251 | 424 | the index in and out @0x1a0; the rule at it or the next one |
@@ -117,14 +117,44 @@ it read through any other call. From the binaries: the four `rtk_l2_*` gets,
 `rtk_ponmac_transceiver_get`, `rtk_stat_port_get`, `rtk_vlan_portPvid_get`,
 `rtk_switch_maxPktLenByPort_get`, `rtk_rg_softwareSourceAddrLearningLimit_get`,
 `rtk_rate_stormControlPortEnable_get`, `stormControlMeterIdx_get`,
-`shareMeter_get`, `shareMeterMode_get`, `rtk_rg_initParam_get` and
-`rtk_rg_intfInfo_find` (the gets only; the l2 gets matched too). The RG limit
+`shareMeter_get`, `shareMeterMode_get`, `shareMeterBucket_get`,
+`rtk_rg_initParam_get` and `rtk_rg_intfInfo_find` (the gets only; the l2
+gets matched too). The RG limit
 was read on port 0 only, whose port word is 0: its port offset rests on the
 wrapper disassembly. Not proven: `rtk_ponmac_mode_get` and `linkState_get`
 (only the working-fibre side was read), `rtk_switch_deviceInfo_get` (`diag
 debug get version` shows only the chip ID @0x0, not the meter count and
 learning maximum `odi` reads), the `macForceAbility` gets (`diag port get
-status port 0` agrees, but through another call), `shareMeterBucket_get`.
+status port 0` agrees, but through another call; `diag register get` on
+their registers is the direct check).
+
+### The host port force registers
+
+The 2IY3's `librtk.so` carries its own copy of the RTL9602C DAL and register
+table (`rtk_rtl9602c_reg_list`, e7ea0, 24 bytes a register; the field lists
+are named symbols). `dal_rtl9602c_port_macForceAbility_get` (473bc) reads
+register 186 of it, at offset 0x180 with ports 0–3 a word apart and fields
+`FORCE_P_ABLTY_RTL9602C_FIELDS`; `macForceAbilityState_get` (483b8) reads
+register 193, at 0x1b4, fields `ABLTY_FORCE_MODE_RTL9602C_FIELDS`, and
+reports enabled when the word isn't 0 (the set writes 0xfff or 0). The 2C3's
+library has the same two entries. `diag register get <offset>` reads the same
+word (`ioal_mem32_read`) and prints `Register 0x180 : 0x00000016`.
+
+| Bits of 0x180 + 4 × port | Field (`rtk_port_macAbility_t` word) |
+|---|---|
+| 1:0 | speed (0 = 10, 1 = 100, 2 = 1000) |
+| 2 | duplex |
+| 3 | fiber 1G |
+| 4 | link |
+| 5 | RX pause |
+| 6 | TX pause |
+| 7 | N-way |
+| 8 | master |
+| 9 | N-way fault |
+| 10, 11 | LPI 100, LPI 1000 |
+
+On port 0, a speed of 2 reads as 5 (2.5G) when bit 19 of register 0x2d8b8
+(`LINE_RATE_2500M`) is set.
 
 Cheap `/proc` interfaces already exposing state (one `open`/`read` each):
 

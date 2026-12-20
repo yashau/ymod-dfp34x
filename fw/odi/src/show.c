@@ -793,11 +793,15 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 	}
 	rt_enc_macforce_st_get(b, RT_PORT_LAN);
 	if (!pcall(h, RT_MACFORCE_ST_GET, b, "port 0",
-		   "diag port get mac-force port 0 (2C3: Force)", verbose, out))
+		   "diag register get 0x1b4 (state = word != 0; 2C3: diag port get mac-force "
+		   "port 0, Force)",
+		   verbose, out))
 		fprintf(out, "    value state=%u (@0x18)\n", rt_dec_macforce_st(b));
 	rt_enc_macforce_get(b, RT_PORT_LAN);
-	if (!pcall(h, RT_MACFORCE_GET, b, "port 0", "diag port get mac-force port 0 (2C3)", verbose,
-		   out)) {
+	if (!pcall(h, RT_MACFORCE_GET, b, "port 0",
+		   "diag register get 0x180 (speed bits 1:0, duplex 2, fiber 3, link 4, rxfc 5, "
+		   "txfc 6, nway 7; 2C3: diag port get mac-force port 0)",
+		   verbose, out)) {
 		struct rt_macab m;
 
 		rt_dec_macforce(b, &m);
