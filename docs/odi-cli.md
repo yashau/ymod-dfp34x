@@ -598,7 +598,7 @@ ssh root@10.0.2.1 'odi system firmware install --manifest /var/tmp/rootfs.manife
 ```
 image 0.1.0+g411080a1b2c3 (commit 411080a1b2c3), built ..., for dfp-34x-2iy3
 running bank 1; writing bank 0 (mtd4 kernel, mtd5 rootfs)
-rootfs: 1449984 bytes written, md5 <padded md5> (want <padded md5>)
+rootfs: 1892352 bytes written, md5 <padded md5> (want <padded md5>)
 kernel: copied from mtd6, md5 <md5>
 armed: the next boot tries bank 0 once; a power cycle after it returns to bank 1.
 Once it works: odi system firmware install --commit
