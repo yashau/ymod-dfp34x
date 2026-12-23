@@ -248,9 +248,11 @@ forwards it over UDP. Nothing is written to flash.
 | `odi daemon`'s own lines and [events](#events) | `daemon` | per event | `odi` | the daemon's pid |
 
 `/proc/kmsg` hands out each line once, to the daemon; `dmesg` still shows
-the kernel's buffer. Lines from before the daemon started (the kernel's boot
-and `odi init`, which runs first) are in that buffer and arrive with their
-printk timestamp turned into uptime. `omci_app` writes into a FIFO,
+the kernel's buffer. Not stored: the rule dump the daemon's own
+[VLAN scan](ymod-vlan.md) makes the kernel print. Lines from before the
+daemon started (the kernel's boot and `odi init`, which runs first) are in
+that buffer and arrive with their printk timestamp turned into uptime.
+`omci_app` writes into a FIFO,
 `/var/run/odi/omci-out`, opened non-blocking: while the daemon is gone the
 pipe (64 KiB) fills and `omci_app`'s writes fail instead of stalling it.
 

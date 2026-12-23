@@ -91,6 +91,8 @@ cat /proc/kmsg > /var/tmp/k.txt & P=$!; sleep 1; cat /proc/omci/l2 >/dev/null; s
 
 That also gives you the boot log the first time it's read after boot.
 
+On yMod `odi daemon` reads `/proc/kmsg`: `cat /proc/omci/l2; sleep 1; odi log`.
+
 ## Run omci_app by hand
 
 If `omci_app` isn't running (and the GPON device never activates), rebuild its

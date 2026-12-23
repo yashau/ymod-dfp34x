@@ -93,6 +93,10 @@ VID` action (pf_rg prints it after every upstream action); `Transparent`
 shows as `as is`. The layout is as a stick printed it (a `=====` line before
 and after each `Index:`).
 
+The dump the daemon asks for is not logged; a change of the rules is, as one
+line. For the full dump in the log (and on `log.targets`), read the file
+yourself: `cat /proc/omci/l2; sleep 1; odi log`.
+
 ## The VID from the OLT
 
 In pvid mode `vlan.vid = 0` (the default) means "the VID of the OLT's own
