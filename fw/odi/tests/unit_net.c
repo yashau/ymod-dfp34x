@@ -16,6 +16,7 @@
 #include "../src/backup.h"
 #include "../src/clock.h"
 #include "../src/dns.h"
+#include "../src/l2hint.h"
 #include "../src/log.h"
 #include "../src/md5.h"
 #include "../src/omci.h"
@@ -371,6 +372,94 @@ static void test_fmt(void)
 	CHECK_STR(log_severity_name(4), "warning");
 }
 
+/* Which kernel lines are a VLAN rule scan's own dump: every line
+ * omcidrv.ko and pf_rg.ko can print for /proc/omci/l2, whole. */
+static void test_l2_dump(void)
+{
+	static const char first[] = "=======L2 Rule for UNI===========",
+			  last[] = "=======================================End.";
+	static const char *const own[] = {
+		"======== OMCI L2 Service Rule ============",
+		"Application ID: 0, uniMask: 1, dsCf=129 ",
+		"Application ID: 0, uniMask: 1, dsCf=129 usCf[0]=128 usCf[1]=4294967295 ",
+		"==========================================",
+		"Index: 128",
+		"      direction: Upstream",
+		"      direction: Downstream",
+		"         TagVID: 10",
+		"         TagPri: 0",
+		"        IntrPri: 7",
+		"          S Bit: 0",
+		"          C Bit: 1",
+		"            UNI: 0",
+		"  TOS/TC/GEMIDX: 3",
+		"      EtherType: 0x88a8",
+		"Upstream action: ",
+		"Downstream action: ",
+		"Stag action: VS_TPID",
+		"Stag VID action: Copy from 2nd tag",
+		"Stag VID: 100",
+		"Stag PRI action: Assign from internal priority",
+		"Stag PRI: 0",
+		"Ctag action: No operation",
+		"Ctag VID action: Assign from destination MAC",
+		"Ctag VID: -1",
+		"Ctag PRI action: Copy from 1st tag",
+		"Ctag PRI: 0",
+		"SID action: ASSIGN to SID",
+		"Assign ID: 0",
+		"Classf PRI action: Follow switch core",
+		"CF PRI: 0",
+		"UNI action: Force forward",
+		"UNI ports: 0,3",
+		"UNI ports: ",
+		"DSCP remarking action: DISABLE",
+		"Drop action: ENABLE",
+		"logging action: ENABLE",
+		"logging index: 31",
+		"###################################",
+	};
+	static const char *const other[] = {
+		"",
+		"eth0: link up",
+		"Index: ",
+		"Index: 128 ",
+		"Index: 12x",
+		"Index: 128Index: 128",
+		"TagVID: 10",
+		"Stag action: Assigned",
+		"Stag action: ",
+		"      EtherType: 88a8",
+		"Application ID: 0, uniMask: 1, dsCf=129 usCf[0]=128",
+		"Application ID: 0, uniMask: 1, dsCf=129 usCf[0]=128 eth0: link up",
+		"========",
+		"######################################################################",
+	};
+	struct l2rule r[L2_MAX];
+	size_t i;
+
+	CHECK(!l2_kmsg(first)); /* no scan */
+	l2_scan_start();
+	CHECK(!l2_kmsg(own[0])); /* not begun */
+	CHECK(l2_kmsg(first));
+	for (i = 0; i < sizeof(own) / sizeof(own[0]); i++)
+		CHECK_STR(l2_kmsg(own[i]) ? "dump" : own[i], "dump");
+	for (i = 0; i < sizeof(other) / sizeof(other[0]); i++)
+		CHECK_STR(l2_kmsg(other[i]) ? "dump" : other[i], other[i]);
+	CHECK(l2_kmsg(last));
+	CHECK(!l2_kmsg(own[0])); /* over */
+	CHECK(!l2_kmsg(first));
+	CHECK(!l2_kmsg(own[0]));
+	(void)l2_scan_end(r);
+	/* the last line lost: a second first line ends the scan's dump */
+	l2_scan_start();
+	CHECK(l2_kmsg(first));
+	CHECK(!l2_kmsg(first));
+	CHECK(!l2_kmsg(own[0]));
+	(void)l2_scan_end(r);
+	CHECK(!l2_kmsg(own[0]));
+}
+
 static void test_parse(void)
 {
 	struct lrec r;
@@ -528,6 +617,7 @@ void test_log(void)
 	test_ring_file();
 	test_fmt();
 	test_parse();
+	test_l2_dump();
 	test_odi_log();
 }
 

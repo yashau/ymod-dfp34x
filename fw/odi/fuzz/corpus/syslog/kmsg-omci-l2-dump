@@ -1,0 +1,18 @@
+<4>=======L2 Rule for UNI===========
+<4>======== OMCI L2 Service Rule ============
+<4>Application ID: 0, uniMask: 1, dsCf=129 usCf[0]=255 usCf[1]=4294967295 
+<4>==========================================
+<4>Index: 255
+<4>==========================================
+<4>      direction: Upstream
+<4>            UNI: 0
+<4>Upstream action: 
+<4>Ctag action: Tagging
+<4>Ctag VID action: Assign
+<4>Ctag VID: 66
+<4>eth0: link up
+<4>UNI ports: 0,3
+<4>###################################
+<4>=======================================End.
+<4>=======L2 Rule for UNI===========
+<4>Index: 1

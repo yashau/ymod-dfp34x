@@ -8,6 +8,7 @@
 
 static struct {
 	int on, app_uni0, n;
+	int dump; /* the scan's own dump: 0 not begun, 1 in it, 2 over */
 	int have, us, index, cvid, uni, assign, ponvid; /* the rule being read */
 	struct l2rule r[L2_MAX];
 } sc;
@@ -78,13 +79,145 @@ static int vid_action(const char *p)
 	return 0;
 }
 
-void l2_kmsg(const char *line)
+/* What a read of /proc/omci/l2 prints, first line to last (omcidrv.ko
+ * l2Serv_read_proc, then pf_rg.ko pf_rtl96xx_DumpL2Serv, rg_cf_show and its
+ * us and ds actions). %d: a number, %x: a hex one, %p: a port list, %a: a
+ * word of dump_act. An "Application ID" line goes on with a "usCf[%d]=%u "
+ * for each port. */
+static const char dump_first[] = "=======L2 Rule for UNI===========";
+static const char dump_last[] = "=======================================End.";
+static const char dump_app[] = "Application ID: %d, uniMask: %d, dsCf=%d ";
+static const char dump_uscf[] = "usCf[%d]=%d ";
+static const char *const dump_fmt[] = {
+	"======== OMCI L2 Service Rule ============",
+	"==========================================",
+	"###################################",
+	"Index: %d",
+	"      direction: Upstream",
+	"      direction: Downstream",
+	"         TagVID: %d",
+	"         TagPri: %d",
+	"        IntrPri: %d",
+	"          S Bit: %d",
+	"          C Bit: %d",
+	"            UNI: %d",
+	"  TOS/TC/GEMIDX: %d",
+	"      EtherType: 0x%x",
+	"Upstream action: ",
+	"Downstream action: ",
+	"Stag action: %a",
+	"Stag VID action: %a",
+	"Stag VID: %d",
+	"Stag PRI action: %a",
+	"Stag PRI: %d",
+	"Ctag action: %a",
+	"Ctag VID action: %a",
+	"Ctag VID: %d",
+	"Ctag PRI action: %a",
+	"Ctag PRI: %d",
+	"SID action: %a",
+	"Assign ID: %d",
+	"Classf PRI action: %a",
+	"CF PRI: %d",
+	"UNI action: %a",
+	"UNI ports: %p",
+	"DSCP remarking action: %a",
+	"Drop action: %a",
+	"logging action: %a",
+	"logging index: %d",
+};
+static const char *const dump_act[] = {
+	"No operation",
+	"VS_TPID",
+	"TPID_8100",
+	"Tagging",
+	"C2S translate",
+	"SP2C translate",
+	"Delete",
+	"Transparent",
+	"Assign",
+	"Copy from 1st tag",
+	"Copy from 2nd tag",
+	"Assign from internal VID",
+	"Assign from internal priority",
+	"Assign from destination MAC",
+	"ASSIGN to SID",
+	"Follow switch core",
+	"Forward",
+	"Force forward",
+	"DISABLE",
+	"ENABLE",
+};
+
+/* What follows the text fmt describes at the start of s; NULL when s does
+ * not start with it. */
+static const char *match(const char *s, const char *fmt)
+{
+	size_t k;
+
+	for (; *fmt; fmt++) {
+		if (*fmt != '%') {
+			if (*s++ != *fmt)
+				return NULL;
+			continue;
+		}
+		switch (*++fmt) {
+		case 'a': /* the rest of the line */
+			for (k = 0; k < sizeof(dump_act) / sizeof(dump_act[0]); k++)
+				if (!strcmp(s, dump_act[k]))
+					return s + strlen(s);
+			return NULL;
+		case 'p':
+			s += strspn(s, "0123456789,"); /* none: no port */
+			break;
+		default:
+			if (*fmt == 'd' && *s == '-')
+				s++;
+			if (!(k = strspn(s, *fmt == 'x' ? "0123456789abcdef" : "0123456789")))
+				return NULL;
+			s += k;
+		}
+	}
+	return s;
+}
+
+/* s is, to its last character, a line of the dump */
+static int dump_line(const char *s)
+{
+	const char *p, *q;
+	size_t i;
+
+	for (i = 0; i < sizeof(dump_fmt) / sizeof(dump_fmt[0]); i++)
+		if ((p = match(s, dump_fmt[i])) && !*p)
+			return 1;
+	for (p = match(s, dump_app); p && (q = match(p, dump_uscf));)
+		p = q;
+	return p && !*p;
+}
+
+/* Whether line is one of the dump the scan asked for: the first in the
+ * scan, from its first line to its last. Another one is someone else's
+ * read. */
+static int own_dump(const char *line)
+{
+	if (!strcmp(line, dump_first)) { /* a second one ends the first too */
+		sc.dump = sc.dump ? 2 : 1;
+		return sc.dump == 1;
+	}
+	if (sc.dump != 1)
+		return 0;
+	if (!strcmp(line, dump_last)) {
+		sc.dump = 2;
+		return 1;
+	}
+	return dump_line(line);
+}
+
+static void parse(const char *line)
 {
 	const char *p;
 	long v;
 
-	if (!sc.on)
-		return;
 	if ((p = after(line, "uniMask: "))) {
 		commit();
 		sc.app_uni0 = (int)(lead_num(p) & 1);
@@ -118,6 +251,14 @@ void l2_kmsg(const char *line)
 		sc.ponvid = vid_ok(v) ? (int)v : -1;
 		sc.assign = 0;
 	}
+}
+
+int l2_kmsg(const char *line)
+{
+	if (!sc.on)
+		return 0;
+	parse(line);
+	return own_dump(line);
 }
 
 int l2_scan_end(struct l2rule *r)

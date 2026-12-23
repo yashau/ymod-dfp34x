@@ -7,9 +7,9 @@
  * "Index: %d", "direction: Upstream", the filter ("TagVID: %d", "UNI:
  * %d", ...), "Upstream action: " and the actions ("Ctag VID action: %s",
  * "Ctag VID: %d", ...). odi daemon starts a scan and reads the file; logd
- * feeds it every kernel line; the daemon ends the scan a few seconds later
- * and keeps the upstream rules for the LAN port (UNI 0) in a run file. The
- * line format is a stick's: a rule's "Index: N" line is followed by a
+ * feeds it every kernel line and does not log those of the scan's own dump;
+ * the daemon ends the scan a few seconds later and keeps the upstream rules
+ * for the LAN port (UNI 0) in a run file. The line format is a stick's: a rule's "Index: N" line is followed by a
  * "=====" line and only then by its "direction:" and filter lines, so a
  * "=====" line ends nothing; the next "Index:", "Application ID" line,
  * "#####" or "...End." does. */
@@ -29,8 +29,11 @@ struct l2rule {
 };
 
 void l2_scan_start(void);
-/* One kernel log line; nothing when no scan is running. */
-void l2_kmsg(const char *line);
+/* One kernel log line's text (without "<N>" and the time). 1 when it is a
+ * line of the dump the scan asked for: not to be logged. 0 for any other
+ * line (also one with other text glued to it, or of a second dump), and
+ * when no scan is running. */
+int l2_kmsg(const char *line);
 /* End the scan: the upstream rules for the LAN port (at most L2_MAX in r)
  * and their count, or -1 when no scan was running. */
 int l2_scan_end(struct l2rule *r);

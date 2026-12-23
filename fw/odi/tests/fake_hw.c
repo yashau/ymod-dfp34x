@@ -14,7 +14,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../src/l2hint.h"
 #include "../src/omci.h"
 #include "../src/ubootenv.h"
 #include "../src/util.h"
@@ -960,15 +959,15 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 
 	(void)ctx;
 	/* pf_rg prints the OMCI L2 rules to the kernel log when the file is
-	 * read: ODI_FAKE_ROOT/fake/omci-l2's lines go where logd hands the
-	 * kernel's (l2_kmsg); the read itself returns nothing. The rules
+	 * read: ODI_FAKE_ROOT/fake/omci-l2 goes into the fake /proc/kmsg, a
+	 * FIFO the test holds open; the read itself returns nothing. The rules
 	 * omci_app builds with its manual PVID at "off" or a VID
 	 * (fake/iotvlan) are in fake/omci-l2.<that>, when there is one. */
 	if (!strcmp(path, "/proc/omci/l2")) {
-		static char l2[4096];
-		const char *line;
-		char *save = NULL, iot[16], alt[48];
+		static char l2[8192];
+		char iot[16], alt[48];
 		long got = -1;
+		int fd;
 
 		logf_("read /proc/omci/l2");
 		r = root_file("/fake/iotvlan", iot, sizeof(iot) - 1);
@@ -981,9 +980,11 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 			got = root_file("/fake/omci-l2", l2, sizeof(l2) - 1);
 		if (got < 0)
 			return 0;
-		l2[got] = 0;
-		for (line = strtok_r(l2, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
-			l2_kmsg(line);
+		if ((fd = open(sys_path(SP_PROCKMSG), O_WRONLY | O_NONBLOCK | O_CLOEXEC)) < 0 ||
+		    write(fd, l2, (size_t)got) != got)
+			logf_("fake /proc/kmsg: %s", strerror(errno));
+		if (fd >= 0)
+			close(fd);
 		return 0;
 	}
 	if ((r = root_file(path, buf, cap)) >= 0)
