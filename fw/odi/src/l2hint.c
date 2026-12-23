@@ -8,6 +8,7 @@
 
 static struct {
 	int on, app_uni0, n;
+	enum { D_NONE, D_RULES, D_END, D_AGGR, D_OVER } dump; /* the scan's own, below */
 	int have, us, index, cvid, uni, assign, ponvid; /* the rule being read */
 	struct l2rule r[L2_MAX];
 } sc;
@@ -78,13 +79,242 @@ static int vid_action(const char *p)
 	return 0;
 }
 
-void l2_kmsg(const char *line)
+/* What a read of /proc/omci/l2 prints: omcidrv.ko's first line, then
+ * pf_rtl96xx_DumpL2Serv's, of pf_rg.ko (2IY3) or pf_rtk.ko (2C3). %d: a
+ * number, %x: a hex one, %p: a port list, %a: a word of dump_act, %c: a
+ * column for each port. An "Application ID" line goes on with a
+ * "usCf[%d]=%u " for each port. On the 2C3 a list with no last line of its
+ * own (dump_aggr) follows the "End." line. */
+static const char dump_first[] = "=======L2 Rule for UNI===========";
+static const char dump_end[] = "=======================================End.";
+static const char dump_aggr_first[] = "======== OMCI L2 Aggregated Rule ============";
+static const char dump_uscf[] = "usCf[%d]=%d ";
+static const char *const dump_app[] = {
+	"Application ID: %d, uniMask: %d, dsCf=%d ",
+	"Application ID: %d, uniMask: %d, dsCf=%d, dsACL=%d ",
+};
+static const char *const dump_fmt[] = {
+	"======== OMCI L2 Service Rule ============",
+	"==========================================",
+	"###################################",
+	"Index: %d",
+	"      direction: Upstream",
+	"      direction: Downstream",
+	"         TagVID: %d",
+	"         TagPri: %d",
+	"        IntrPri: %d",
+	"          S Bit: %d",
+	"          C Bit: %d",
+	"            UNI: %d",
+	"  TOS/TC/GEMIDX: %d",
+	"      EtherType: 0x%x",
+	"Upstream action: ",
+	"Downstream action: ",
+	"Stag action: %a",
+	"Stag VID action: %a",
+	"Stag VID: %d",
+	"Stag PRI action: %a",
+	"Stag PRI: %d",
+	"Ctag action: %a",
+	"Ctag VID action: %a",
+	"Ctag VID: %d",
+	"Ctag PRI action: %a",
+	"Ctag PRI: %d",
+	"SID action: %a",
+	"Assign ID: %d",
+	"Classf PRI action: %a",
+	"CF PRI: %d",
+	"UNI action: %a",
+	"UNI ports: %p",
+	"DSCP remarking action: %a",
+	"Drop action: %a",
+	"logging action: %a",
+	"logging index: %d",
+	/* the 2C3's */
+	"",
+	"Not: enable",
+	"Not: disable",
+	"Direction: Upstream",
+	"Direction: Downstream",
+	"         TagVID: (%d,0x%x)",
+	"         TagPri: (%d,0x%x)",
+	"        IntrPri: (%d,0x%x)",
+	"          S Bit: (%d,0x%x)",
+	"          C Bit: (%d,0x%x)",
+	"            UNI: (%d,0x%x)",
+	"  TOS/TC/GEMIDX: (%d,0x%x)",
+	"            DEI: (%d,0x%x)",
+	"ACLHitLatchIndex: (%d,0x%x)",
+	"  Inner Tag PRI: (%d,0x%x)",
+	"  Inner Tag CFI: (%d,0x%x)",
+	"  Inner Tag VID: (%d,0x%x)",
+	"           IGMP: (%d,0x%x)",
+	"            MLD: (%d,0x%x)",
+	"         IP4 MC: (%d,0x%x)",
+	"         IP6 MC: (%d,0x%x)",
+	"         WAN IF: (%d,0x%x)",
+	"       IP Range: (%d,0x%x)",
+	"      PortRange: (%d,0x%x)",
+	"  CFACLHitIndex: (%d,0x%x)",
+	"    IntVidTagIf: (%d,0x%x)",
+	"       IGMP/MLD: (%d,0x%x)",
+	"           IPMC: (%d,0x%x)",
+	"           IPv6: (%d,0x%x)",
+	"           IPv4: (%d,0x%x)",
+	"          PPPOE: (%d,0x%x)",
+	"      EtherType: (0x%x,0x%x)",
+	"      STPID Sel: (0x%x,0x%x)",
+	"            DEI: (0x%x,0x%x)",
+	" EtherType/Ctag: (0x%x,0x%x)",
+	"======== OMCI CF Rule Priority ============",
+	"cfRule[%d] rule_pri %d, level %d",
+};
+static const char *const dump_aggr[] = {
+	"",
+	"dsFlowId=%d, id=%d, uniMask=%x, cfIdx=%d, outerVID=%d",
+	"dsFlowId=%d, id=%d, uniMask=%x, cfIdx=%d, outerVID=UNTAG",
+	"DS UNI port:   %c",
+	"               %c",
+	"Translate Mode: %c",
+	"Translate VID: %c",
+	"LUT CF IDX   : %c",
+};
+static const char *const dump_act[] = {
+	"No operation",
+	"VS_TPID",
+	"TPID_8100",
+	"Tagging",
+	"C2S translate",
+	"SP2C translate",
+	"Delete",
+	"Transparent",
+	"Assign",
+	"Copy from 1st tag",
+	"Copy from 2nd tag",
+	"Assign from internal VID",
+	"Assign from internal priority",
+	"Assign from destination MAC",
+	"ASSIGN to SID",
+	"Follow switch core",
+	"Forward",
+	"Force forward",
+	"DISABLE",
+	"ENABLE",
+	/* the 2C3's */
+	"Stag_TPID",
+	"VS_TPID2",
+	"Action disable",
+	"LUT learning",
+	"Assign from DSCP priority",
+	"ASSIGN to QID",
+};
+static const char dump_col[][7] = { "      ", "----- ", "  N/A ", "  LUT ",
+				    " SP2C ", "  ERR ", "UNTAG " };
+
+/* What follows the port column s starts with, a word of dump_col or a
+ * "%5d "; NULL when it is none. */
+static const char *column(const char *s)
+{
+	size_t k, d;
+
+	for (k = 0; k < sizeof(dump_col) / sizeof(dump_col[0]); k++)
+		if (!strncmp(s, dump_col[k], strlen(dump_col[k])))
+			return s + strlen(dump_col[k]);
+	k = strspn(s, " ");
+	k += s[k] == '-';
+	d = strspn(s + k, "0123456789");
+	return d && k + d >= 5 && s[k + d] == ' ' ? s + k + d + 1 : NULL;
+}
+
+/* What follows the text fmt describes at the start of s; NULL when s does
+ * not start with it. */
+static const char *match(const char *s, const char *fmt)
+{
+	const char *p;
+	size_t k;
+
+	for (; *fmt; fmt++) {
+		if (*fmt != '%') {
+			if (*s++ != *fmt)
+				return NULL;
+			continue;
+		}
+		switch (*++fmt) {
+		case 'a': /* the rest of the line */
+			for (k = 0; k < sizeof(dump_act) / sizeof(dump_act[0]); k++)
+				if (!strcmp(s, dump_act[k]))
+					return s + strlen(s);
+			return NULL;
+		case 'p':
+			s += strspn(s, "0123456789,"); /* none: no port */
+			break;
+		case 'c':
+			while ((p = column(s)))
+				s = p;
+			break;
+		default:
+			if (*fmt == 'd' && *s == '-')
+				s++;
+			if (!(k = strspn(s, *fmt == 'x' ? "0123456789abcdef" : "0123456789")))
+				return NULL;
+			s += k;
+		}
+	}
+	return s;
+}
+
+/* s is, to its last character, one of the n lines of fmt */
+static int is_line(const char *s, const char *const *fmt, size_t n)
+{
+	const char *p;
+
+	for (; n; n--, fmt++)
+		if ((p = match(s, *fmt)) && !*p)
+			return 1;
+	return 0;
+}
+
+/* s is an "Application ID" line */
+static int app_line(const char *s)
+{
+	const char *p, *q;
+	size_t i;
+
+	for (i = 0; i < sizeof(dump_app) / sizeof(dump_app[0]); i++) {
+		for (p = match(s, dump_app[i]); p && (q = match(p, dump_uscf));)
+			p = q;
+		if (p && !*p)
+			return 1;
+	}
+	return 0;
+}
+
+/* Whether line, not a first one, is of the dump the scan asked for: the
+ * first in the scan. */
+static int own_dump(const char *line)
+{
+	switch (sc.dump) {
+	case D_RULES:
+		if (strcmp(line, dump_end))
+			return is_line(line, dump_fmt, sizeof(dump_fmt) / sizeof(dump_fmt[0])) ||
+			       app_line(line);
+		sc.dump = D_END;
+		return 1;
+	case D_END:
+		if (strcmp(line, dump_aggr_first))
+			return 0;
+		sc.dump = D_AGGR;
+		return 1;
+	case D_AGGR: return is_line(line, dump_aggr, sizeof(dump_aggr) / sizeof(dump_aggr[0]));
+	default: return 0;
+	}
+}
+
+static void parse(const char *line)
 {
 	const char *p;
 	long v;
 
-	if (!sc.on)
-		return;
 	if ((p = after(line, "uniMask: "))) {
 		commit();
 		sc.app_uni0 = (int)(lead_num(p) & 1);
@@ -118,6 +348,24 @@ void l2_kmsg(const char *line)
 		sc.ponvid = vid_ok(v) ? (int)v : -1;
 		sc.assign = 0;
 	}
+}
+
+int l2_kmsg(const char *line)
+{
+	if (!sc.on)
+		return 0;
+	if (!strcmp(line, dump_first)) {
+		if (sc.dump != D_NONE) { /* someone else's read */
+			sc.dump = D_OVER; /* l2_scan_end keeps an open rule */
+			return 0;
+		}
+		l2_scan_start(); /* drop what the end of an earlier dump gave */
+		sc.dump = D_RULES;
+		return 1;
+	}
+	if (sc.dump <= D_RULES) /* D_NONE: the first line may be lost */
+		parse(line);
+	return own_dump(line);
 }
 
 int l2_scan_end(struct l2rule *r)

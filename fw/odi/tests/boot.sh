@@ -19,7 +19,7 @@ run() {
 	# each init here follows a boot that was healthy, unless a test counts
 	# boots (safe mode): KEEP_BOOTS=1
 	[ "$1" != init ] || [ -n "${KEEP_BOOTS:-}" ] || rm -f "$ODI_CONFIG_DIR/odi.boots"
-	"$ODI" "$@" >"$T/out" 2>&1 </dev/null
+	"$ODI" "$@" >"$T/out" 2>&1 </dev/null 9>&-
 	rc=$?
 	if [ "$rc" = "$want" ]; then ok; else bad "odi $* -> rc $rc, want $want"; cat "$T/out" >&2; fi
 }
@@ -372,7 +372,7 @@ has "^/bin/dropbear -F -E -s -p 22 -r $T/cfg/dropbear_ed25519_host_key\$" "$T/ou
 
 # -- the flash shim (omci_app's `flash get`)
 ln -s "$ODI" "$T/flash"
-fl() { "$T/flash" "$@" >"$T/out" 2>&1; echo $? >"$T/rc"; }
+fl() { "$T/flash" "$@" >"$T/out" 2>&1 9>&-; echo $? >"$T/rc"; }
 fl get GPON_SN
 has '^GPON_SN=WXYZ00000001$' "$T/out"
 fl get PON_VENDOR_ID
@@ -719,13 +719,14 @@ run 0 init
 # 120 s, then every 600 s, keeps the upstream rules for the LAN port
 # and says a change; show status and probe give one line. It changes
 # nothing.
-# pf_rg's layout, as a stick printed it (Calix, 2026-12-18): a "=" line
+# omcidrv's line, then pf_rg's layout, as a stick printed it: a "=" line
 # before and after "Index: N", a "#" line after a service's last rule,
 # then "End."; $L2_FIRST is the first rule's index (128)
 l2rules() { # <rule for the LAN port: "<cvid|-> <ponvid> [<Ctag VID action>]">...
 	{
 		sep='<4>==========================================\n'
 		i=${L2_FIRST:-128}
+		printf '<4>=======L2 Rule for UNI===========\n'
 		printf '<4>======== OMCI L2 Service Rule ============\n'
 		printf '<4>Application ID: 0, uniMask: 1, dsCf=129 usCf[0]=%d ' "$i"
 		printf 'usCf[1]=4294967295 \n'
@@ -772,6 +773,10 @@ l2rules() { # <rule for the LAN port: "<cvid|-> <ponvid> [<Ctag VID action>]">..
 	} >"$R/fake/omci-l2"
 }
 mkdir -p "$R/fake"
+# the kernel log: what the fake /proc/omci/l2 prints reaches the daemon here
+export ODI_PROCKMSG="$T/kmsg"
+mkfifo "$T/kmsg"
+exec 9<>"$T/kmsg" # held open for the daemon; odi itself runs without it
 run 0 show status
 has '^vlan        auto: OLT rules not read yet (odi daemon reads /proc/omci/l2 in O5)$' "$T/out"
 # a single translation: C-VID 10 on the LAN -> 66 on the PON
@@ -793,6 +798,51 @@ has '^vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagg
 lacks '^pvid ' "$T/out"
 run 0 probe
 has '^vlan: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)$' "$T/out"
+# the dump the daemon asked for is not logged, only the change; the ring
+# (odi log) holds everything else
+kern() { # <want>: the kernel lines in the ring
+	run 0 log
+	k=$(grep -c ' kern\.' "$T/out")
+	if [ "$k" = "$1" ]; then ok; else bad "want $1 kernel lines in the ring, got $k"; cat "$T/out" >&2; fi
+}
+l2lines=$(grep -c '' "$R/fake/omci-l2")
+rm -f "$T/run/log" "$T/run/omci-l2-rules"
+run 0 daemon --passes 50 # two scans
+kern 0
+if [ "$(grep -c 'vlan auto: OLT expects C-VID 10 on LAN' "$T/out")" = 1 ]; then ok; else bad "want the rules logged once"; fi
+# other changed rules: said, once
+l2rules '20 77'
+run 0 daemon --passes 20
+kern 0
+if [ "$(grep -c 'vlan auto: OLT expects C-VID 20 on LAN (rule 128 -> PON 77)' "$T/out")" = 1 ]; then ok
+else bad "want the change logged once"; fi
+l2rules '10 66'
+cp "$R/fake/omci-l2" "$T/l2"
+# other kernel lines in mid-dump: one of its own, and one glued to the end
+# or the start of a dump line
+rm -f "$T/run/log"
+sed -e '/Stag action/i <6>eth0: link up' -e 's/^<4>Ctag PRI: 0$/&usb 1-1: reset/' \
+	-e 's/^<4>Assign ID/<4>br0: portAssign ID/' "$T/l2" >"$R/fake/omci-l2"
+run 0 daemon --passes 20
+run 0 log
+has ' kern\.info .*eth0: link up$' "$T/out"
+has 'Ctag PRI: 0usb 1-1: reset$' "$T/out"
+has 'br0: portAssign ID: 0$' "$T/out"
+kern $(($(grep -c 'eth0: link up' "$R/fake/omci-l2") + 2))
+# someone else's dump in the scan's window: logged, the scan's own is not
+rm -f "$T/run/log"
+cat "$T/l2" "$T/l2" >"$R/fake/omci-l2"
+run 0 daemon --passes 20
+lacks 'odi daemon: vlan auto:' "$T/out" # its rules are not counted again
+kern "$l2lines"
+run 0 show status
+has '^vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66)' "$T/out"
+# and one with no scan running
+rm -f "$T/run/log"
+cat "$T/l2" >&9
+run 0 daemon --passes 5
+kern "$l2lines"
+rm -f "$T/run/omci-l2-rules"
 # several rules for the LAN port: listed, no suggestion
 l2rules '10 66' '20 77'
 run 0 daemon --passes 20
@@ -1069,7 +1119,7 @@ has '(3 since boot): eth0.2 brport=yes promisc=no$' "$T/out"
 has '^odi daemon: eth0.2 is back in br0 but not promiscuous (flags 0x1003)$' "$T/out"
 # omci_app's delif while the daemon runs: added back within a pass
 : >"$T/log"
-ODI_DAEMON_TICK_MS=20 "$ODI" daemon --passes 100 >"$T/out" 2>&1 </dev/null &
+ODI_DAEMON_TICK_MS=20 "$ODI" daemon --passes 100 >"$T/out" 2>&1 </dev/null 9>&- &
 dpid=$!
 i=0
 while ! grep -q 'odi daemon: started' "$T/out" 2>/dev/null && [ $i -lt 100 ]; do
@@ -1426,7 +1476,7 @@ FAKE_TRYACTIVE=1 run 1 system firmware install --manifest "$T/img.manifest" "$T/
 has 'already armed' "$T/out"
 # stdin, as in `ssh root@stick odi system firmware install --manifest M < img`
 : >"$T/log"
-if "$ODI" system firmware install --manifest "$T/img.manifest" <"$T/img" >"$T/out" 2>&1; then ok
+if "$ODI" system firmware install --manifest "$T/img.manifest" <"$T/img" >"$T/out" 2>&1 9>&-; then ok
 else bad "firmware install failed"; cat "$T/out" >&2; fi
 has '^image v1.2-3-gabcdef0 (commit 0123456789ab), built 2025-12-06 05:46:40 UTC, for dfp-34x-2iy3$' "$T/out"
 has 'writing bank 1 (mtd6 kernel, mtd7 rootfs)' "$T/out"
@@ -1456,7 +1506,7 @@ FAKE_RUN_RC=1 run 1 system firmware install --commit
 has 'failed' "$T/out"
 # the OLT's own bank changes go nowhere
 ln -s "$ODI" "$T/nv"
-"$T/nv" setenv sw_tryactive 0 >"$T/out" 2>&1
+"$T/nv" setenv sw_tryactive 0 >"$T/out" 2>&1 9>&-
 if [ $? = 1 ]; then ok; else bad "nv setenv sw_tryactive not refused"; fi
 
 # -- boot-loop safe mode: three boots in a row that were not healthy
@@ -1588,7 +1638,7 @@ has '^file lastgood_hs.xml ' "$T/bk"
 has '^end [0-9a-f]\{32\}$' "$T/bk"
 if [ "$(stat -c %a "$T/bk")" = 600 ]; then ok; else bad "backup not mode 600"; fi
 # the same clock: the same bytes (the created line and the end checksum too)
-if FAKE_CLOCK_FIXED=1797408000 "$ODI" system backup >"$T/bk2" 2>"$T/out" &&
+if FAKE_CLOCK_FIXED=1797408000 "$ODI" system backup >"$T/bk2" 2>"$T/out" 9>&- &&
 	cmp -s "$T/bk" "$T/bk2"; then ok
 else bad "backup on stdout differs"; fi
 # the same files: nothing to change
@@ -1606,7 +1656,7 @@ lacks 'level = "err"' "$T/cfg/odi.toml"
 lacks 'level = "err"' "$T/run/applied.toml"
 absent "$T/run/restore"
 # stdin needs --force; a damaged backup restores nothing
-if "$ODI" system restore <"$T/bk" >"$T/out" 2>&1; then bad "restore from stdin without --force"
+if "$ODI" system restore <"$T/bk" >"$T/out" 2>&1 9>&-; then bad "restore from stdin without --force"
 else ok; fi
 has 'add --force' "$T/out"
 sed 's/ABCD12345678/ABCD12345679/' "$T/bk" >"$T/bad"
