@@ -833,7 +833,10 @@ kern $(($(grep -c 'eth0: link up' "$R/fake/omci-l2") + 2))
 rm -f "$T/run/log"
 cat "$T/l2" "$T/l2" >"$R/fake/omci-l2"
 run 0 daemon --passes 20
+lacks 'odi daemon: vlan auto:' "$T/out" # its rules are not counted again
 kern "$l2lines"
+run 0 show status
+has '^vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66)' "$T/out"
 # and one with no scan running
 rm -f "$T/run/log"
 cat "$T/l2" >&9

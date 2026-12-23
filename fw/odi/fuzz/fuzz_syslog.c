@@ -6,8 +6,8 @@
  * output form (RFC 5424, RFC 3164, the local `odi log` line) inside the
  * datagram bound. A kmsg input also goes, split at its newlines, through
  * the scan of the OLT's VLAN rules (l2hint.h): a count of 0 or more,
- * every kept rule's VIDs -1 or 0..4095, and no line taken for the scan's
- * dump after its last one, or with no scan running. */
+ * every kept rule's VIDs -1 or 0..4095, at most one first line taken for the
+ * scan's own dump, and none with no scan running. */
 #include "fuzz.h"
 
 #include "../src/l2hint.h"
@@ -20,13 +20,14 @@ static void bounded(const char *s, size_t cap)
 
 static void scan(const char *text)
 {
+	static const char first[] = "=======L2 Rule for UNI===========";
 	static char one[LOG_LINE_MAX + 1];
 	struct l2rule r[L2_MAX];
 	struct lrec rec;
 	const char *p = text, *nl;
 	long long kts;
 	size_t k;
-	int n, i, over = 0;
+	int n, i, begun = 0;
 
 	l2_scan_start();
 	do {
@@ -35,16 +36,14 @@ static void scan(const char *text)
 		memcpy(one, p, k);
 		one[k] = 0;
 		log_parse_kmsg(one, &rec, &kts);
-		if (l2_kmsg(rec.msg)) {
-			FUZZ_ASSERT(!over);
-			over = strstr(rec.msg, "End.") != NULL;
-		}
+		if (l2_kmsg(rec.msg) && !strcmp(rec.msg, first))
+			FUZZ_ASSERT(!begun++);
 		if (nl)
 			p = nl + 1;
 	} while (nl);
 	n = l2_scan_end(r);
 	FUZZ_ASSERT(n >= 0);
-	FUZZ_ASSERT(!l2_kmsg("=======L2 Rule for UNI==========="));
+	FUZZ_ASSERT(!l2_kmsg(first));
 	for (i = 0; i < n && i < L2_MAX; i++) {
 		FUZZ_ASSERT(r[i].cvid >= -1 && r[i].cvid <= 4095);
 		FUZZ_ASSERT(r[i].ponvid >= -1 && r[i].ponvid <= 4095);

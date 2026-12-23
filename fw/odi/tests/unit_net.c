@@ -373,7 +373,8 @@ static void test_fmt(void)
 }
 
 /* Which kernel lines are a VLAN rule scan's own dump: every line
- * omcidrv.ko and pf_rg.ko can print for /proc/omci/l2, whole. */
+ * omcidrv.ko with pf_rg.ko (2IY3) or pf_rtk.ko (2C3) can print for
+ * /proc/omci/l2, whole. */
 static void test_l2_dump(void)
 {
 	static const char first[] = "=======L2 Rule for UNI===========",
@@ -418,9 +419,64 @@ static void test_l2_dump(void)
 		"logging action: ENABLE",
 		"logging index: 31",
 		"###################################",
+		/* the 2C3's */
+		"Application ID: 0, uniMask: 1, dsCf=129, dsACL=-1 usCf[0]=128 ",
+		"Not: disable",
+		"Direction: Upstream",
+		"         TagVID: (7,0x7)",
+		"         TagPri: (7,0x7)",
+		"        IntrPri: (7,0x7)",
+		"          S Bit: (7,0x7)",
+		"          C Bit: (7,0x7)",
+		"            UNI: (7,0x7)",
+		"  TOS/TC/GEMIDX: (7,0x7)",
+		"            DEI: (7,0x7)",
+		"ACLHitLatchIndex: (7,0x7)",
+		"  Inner Tag PRI: (7,0x7)",
+		"  Inner Tag CFI: (7,0x7)",
+		"  Inner Tag VID: (7,0x7)",
+		"           IGMP: (7,0x7)",
+		"            MLD: (7,0x7)",
+		"         IP4 MC: (7,0x7)",
+		"         IP6 MC: (7,0x7)",
+		"         WAN IF: (7,0x7)",
+		"       IP Range: (7,0x7)",
+		"      PortRange: (7,0x7)",
+		"  CFACLHitIndex: (7,0x7)",
+		"    IntVidTagIf: (7,0x7)",
+		"       IGMP/MLD: (7,0x7)",
+		"           IPMC: (7,0x7)",
+		"           IPv6: (7,0x7)",
+		"           IPv4: (7,0x7)",
+		"          PPPOE: (7,0x7)",
+		"      EtherType: (0x7,0x7)",
+		"      STPID Sel: (0x7,0x7)",
+		"            DEI: (0x7,0x7)",
+		" EtherType/Ctag: (0x7,0x7)",
+		"Stag action: Stag_TPID",
+		"Stag action: VS_TPID2",
+		"Ctag action: Action disable",
+		"Ctag VID action: LUT learning",
+		"Ctag PRI action: Assign from DSCP priority",
+		"SID action: ASSIGN to QID",
+		"======== OMCI CF Rule Priority ============",
+		"",
+		"cfRule[128] rule_pri 3, level 1",
+	};
+	static const char *const aggr[] = {
+		"======== OMCI L2 Aggregated Rule ============",
+		"",
+		"",
+		"dsFlowId=1, id=0, uniMask=1f, cfIdx=129, outerVID=UNTAG",
+		"DS UNI port:       0     1     2 ",
+		"               ----- ----- ----- ",
+		"Translate Mode:   N/A   LUT  SP2C   ERR ",
+		"Translate VID: UNTAG    66       ",
+		"LUT CF IDX   :   129             ",
+		"",
+		"dsFlowId=1, id=0, uniMask=1f, cfIdx=129, outerVID=66",
 	};
 	static const char *const other[] = {
-		"",
 		"eth0: link up",
 		"Index: ",
 		"Index: 128 ",
@@ -446,8 +502,15 @@ static void test_l2_dump(void)
 		CHECK_STR(l2_kmsg(own[i]) ? "dump" : own[i], "dump");
 	for (i = 0; i < sizeof(other) / sizeof(other[0]); i++)
 		CHECK_STR(l2_kmsg(other[i]) ? "dump" : other[i], other[i]);
+	CHECK(!l2_kmsg(aggr[0]));
 	CHECK(l2_kmsg(last));
-	CHECK(!l2_kmsg(own[0])); /* over */
+	CHECK(!l2_kmsg(own[0])); /* over, but for the 2C3's list */
+	CHECK(!l2_kmsg(aggr[1]));
+	for (i = 0; i < sizeof(aggr) / sizeof(aggr[0]); i++)
+		CHECK_STR(l2_kmsg(aggr[i]) ? "dump" : aggr[i], "dump");
+	CHECK(!l2_kmsg("Translate VID:    66 eth0: link up"));
+	CHECK(!l2_kmsg("DS UNI port:   0 "));
+	CHECK(!l2_kmsg(own[0]));
 	CHECK(!l2_kmsg(first));
 	CHECK(!l2_kmsg(own[0]));
 	(void)l2_scan_end(r);
@@ -458,6 +521,54 @@ static void test_l2_dump(void)
 	CHECK(!l2_kmsg(own[0]));
 	(void)l2_scan_end(r);
 	CHECK(!l2_kmsg(own[0]));
+}
+
+static void l2_feed(const char *const *l)
+{
+	for (; *l; l++)
+		(void)l2_kmsg(*l);
+}
+
+/* A scan reads one dump's rules, whatever else is in the window. */
+static void test_l2_one_dump(void)
+{
+	static const char *const first[] = { "=======L2 Rule for UNI===========", NULL };
+	static const char *const rule[] = { "Index: 128",          "      direction: Upstream",
+					    "         TagVID: 10", "Ctag VID action: Assign",
+					    "Ctag VID: 66",        NULL };
+	static const char *const end[] = { "=======================================End.", NULL };
+	struct l2rule r[L2_MAX];
+
+	/* two dumps */
+	l2_scan_start();
+	l2_feed(first);
+	l2_feed(rule);
+	l2_feed(end);
+	l2_feed(first);
+	l2_feed(rule);
+	l2_feed(end);
+	CHECK(l2_scan_end(r) == 1 && r[0].index == 128 && r[0].cvid == 10 && r[0].ponvid == 66);
+	/* the first one's last line lost: its last rule still counts, once */
+	l2_scan_start();
+	l2_feed(first);
+	l2_feed(rule);
+	l2_feed(first);
+	l2_feed(rule);
+	l2_feed(end);
+	CHECK(l2_scan_end(r) == 1 && r[0].index == 128 && r[0].ponvid == 66);
+	/* the first line lost */
+	l2_scan_start();
+	l2_feed(rule);
+	l2_feed(end);
+	CHECK(l2_scan_end(r) == 1 && r[0].index == 128);
+	/* the end of an earlier dump, then the scan's own */
+	l2_scan_start();
+	l2_feed(rule);
+	l2_feed(end);
+	l2_feed(first);
+	l2_feed(rule);
+	l2_feed(end);
+	CHECK(l2_scan_end(r) == 1 && r[0].index == 128);
 }
 
 static void test_parse(void)
@@ -618,6 +729,7 @@ void test_log(void)
 	test_fmt();
 	test_parse();
 	test_l2_dump();
+	test_l2_one_dump();
 	test_odi_log();
 }
 
