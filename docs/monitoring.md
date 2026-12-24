@@ -79,7 +79,8 @@ assigned range, chosen so that a collision is practically impossible. It is
 below 2^31 because net-snmp's MIB parser (5.9.4) sign-extends larger
 sub-identifiers, so `snmpwalk`, `snmptrapd` and tools built on net-snmp
 could not resolve YMOD-MIB names. One constant, `ODI_PEN` in
-`fw/odi/src/snmp_mib.h`, and the MIB. Below, `YMOD` = `1.3.6.1.4.1.1187710599`.
+`fw/odi/src/snmp_mib.h`, the MIB, and the [LibreNMS](#librenms) files, which
+`tools/check-librenms.py` holds to the MIB. Below, `YMOD` = `1.3.6.1.4.1.1187710599`.
 Every object is a scalar (`.0`).
 
 SNMPv2-MIB system group:
@@ -200,6 +201,51 @@ that moment is sent as NULL.
   it resolves again. A failed send makes the name be looked up again.
 - No traps without `snmp.enable` and a community; the events are still
   logged.
+
+### LibreNMS
+
+An OS definition, `ymod`, checked with LibreNMS 26.12.2. Three files,
+under LibreNMS' own directory (`/opt/librenms`):
+
+| From | To |
+|---|---|
+| [`fw/odi/mib/YMOD-MIB.txt`](../fw/odi/mib/YMOD-MIB.txt) | `mibs/ymod/YMOD-MIB` |
+| [`fw/odi/mib/librenms/os_detection/ymod.yaml`](../fw/odi/mib/librenms/os_detection/ymod.yaml) | `resources/definitions/os_detection/ymod.yaml` |
+| [`fw/odi/mib/librenms/os_discovery/ymod.yaml`](../fw/odi/mib/librenms/os_discovery/ymod.yaml) | `resources/definitions/os_discovery/ymod.yaml` |
+
+Then `lnms device:add -2 -c <community> <stick>`. The stick is found by
+`sysObjectID`. Shown: hardware, version, stock base; optics; the ONU state,
+alarms, recovery, VLAN fault, `omci_app`, trial, safe mode and reboot as
+states; counts, load and run times; memory, and that of odi, `omci_app` and
+the SSH server, as memory pools; the config partition as storage. The GPON
+serial is left out: it is an identity.
+
+- PON octets and CPU time are sensors (bit/s, percent), as there is no
+  IF-MIB for a port and LibreNMS' processors need a ready percentage. Their
+  graphs are the rate, from the second poll on; a reboot of the stick
+  leaves one negative spike. The number beside the graph is LibreNMS'
+  estimate from the last two different readings: wrong until the counter
+  has moved between two polls.
+- No limits are set. LibreNMS makes its own for temperature and voltage from
+  the first value it reads (`sensors.guess_limits`), and warns for memory at
+  90 % and storage at 80 %.
+- Memory "used" is without buffers and cache, so it leaves out the files in
+  `/var`, which can't be freed.
+- LibreNMS records a sensor whose object has no instance as 0, and a memory
+  pool then keeps its last value. The VLAN fault exists in `vlan.mode =
+  "pvid"` only; run `lnms device:discover` after changing the mode.
+- LibreNMS' device uptime is `sysUpTime`, the daemon's.
+
+Traps need the MIB in `snmptrapd`, and the stick's `snmp.trap_receivers` to
+name LibreNMS:
+
+```sh
+snmptrapd -f -m IF-MIB:YMOD-MIB -M /opt/librenms/mibs:/opt/librenms/mibs/ymod
+```
+
+There are no trap handlers: a trap is a line of type `trap` in the device's
+event log, `YMOD-MIB::ymodGponDown`, with its objects when
+`snmptraps.eventlog_detailed` is on.
 
 ## Prometheus metrics
 
