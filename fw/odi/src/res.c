@@ -44,7 +44,7 @@ static long long hundredths(const char **s)
 	if (p[0] < '0' || p[0] > '9' || p[1] < '0' || p[1] > '9' || p[2] != ' ')
 		return -1;
 	*s = p + 2;
-	return a * 100 + (p[0] - '0') * 10 + (p[1] - '0');
+	return a * 100 + 10LL * (p[0] - '0') + (p[1] - '0');
 }
 
 void res_meminfo(const char *t, long long mem[RM_N])
