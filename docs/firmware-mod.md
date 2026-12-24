@@ -91,12 +91,18 @@ tools/stick-ssh.sh 'sh -s <expected-padded-md5>' < tools/flash-inactive-bank.sh
 What it does:
 
 1. Works out the running bank from `/proc/cmdline` and targets the other one
-2. `flash_eraseall` + write the rootfs, then compare the partition MD5 with the
+2. Set `sw_commit` to the running bank if it is not (after a `sw_tryactive`
+   boot that was never committed), and read it back: the bank it erases next
+   must not be the one a power cycle boots
+3. `flash_eraseall` + write the rootfs, then compare the partition MD5 with the
    expected padded MD5
-3. Erase and copy the running kernel into the target kernel partition, then verify
-4. Set `sw_tryactive` to the target bank
+4. Erase and copy the running kernel into the target kernel partition, then verify
+5. Set `sw_tryactive` to the target bank
 
-It stops on any mismatch before touching the boot settings.
+If step 2 fails, nothing is written. On any later mismatch it stops before
+arming the trial. A `sw_tryactive` still armed for the target bank from
+earlier stays armed until step 5: a power cut before that costs one failed
+boot, then `sw_commit` applies.
 
 ## 4. Try-boot and commit
 

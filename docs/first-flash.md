@@ -129,9 +129,9 @@ Then the boot settings:
 old 'nv getenv sw_active; nv getenv sw_commit; nv getenv sw_tryactive'
 ```
 
-`sw_commit` should name the running bank and `sw_tryactive` should be `2` (no
-trial armed). If `sw_tryactive` is 0 or 1, a trial is already armed: stop and
-report.
+`sw_commit` should name the running bank (if it doesn't, the script in stage 5
+sets it) and `sw_tryactive` should be `2` (no trial armed). If `sw_tryactive`
+is 0 or 1, a trial is already armed: stop and report.
 
 Write down: the firmware type, the running bank, the three variables.
 
@@ -277,8 +277,11 @@ Note the padded MD5 (`expected padded md5:` in `build.log`): stage 5 needs it.
 `tools/flash-inactive-bank.sh` runs on the stick: it writes the image to the
 bank that is not running, copies the running kernel next to it, checks both
 against their MD5s, and arms a one-time trial boot (`sw_tryactive`). It never
-touches the running bank or `sw_commit`; if anything fails before the last
-step, the boot settings stay as they are.
+touches the running bank. If `sw_commit` is not the running bank, it sets it
+to that before erasing anything (`sw_commit was not the running bank: set to
+N`), or stops with nothing written: a power cut or a failed trial then always
+ends on the running bank. If anything fails before the last step, no other
+boot setting changes.
 
 The stick has about 2 MB of free RAM; the image (about 1.5 MB) is in `/var/tmp`
 only until the script has written it.
