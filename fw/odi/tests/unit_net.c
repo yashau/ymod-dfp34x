@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/timex.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -1219,6 +1221,42 @@ void test_clock(void)
 	CHECK(clock_restore(h, o) == 0 && fake.steps == 0);
 	tstate_load(&t);
 	CHECK(t.st == TS_RESTORED);
+	/* the learned rate is saved with the time, and back at the boot */
+	t.rate_s = 1800;
+	tstate_save(&t);
+	fake.rate = -121649;
+	fake.clock_off += 5000000;
+	CHECK(clock_save(h, 0) == 1);
+	fake.rate = 0;
+	CHECK(clock_restore(h, o) == 0 && fake.rate == -121649);
+	tstate_load(&t);
+	CHECK(t.st == TS_RESTORED && t.rate_s == 1800 && t.span_mono == 0);
+	fake.rate = 0;
+	setenv("FAKE_RATE_FAIL", "1", 1);
+	CHECK(clock_restore(h, o) == 1 && fake.rate == 0);
+	unsetenv("FAKE_RATE_FAIL");
+	tstate_load(&t);
+	CHECK(t.st == TS_RESTORED && t.rate_s == 0);
+	/* a time without one, and nonsense for one */
+	{
+		static const char *const bad[] = { "",
+						   "rate ",
+						   "rate 500001 1800\n",
+						   "rate -5 0\n",
+						   "rate -5 14401\n",
+						   "rate -5\n",
+						   "rate -5 1800x\n",
+						   "rat -5 1800\n" };
+		size_t k;
+
+		for (k = 0; k < sizeof(bad) / sizeof(bad[0]); k++) {
+			snprintf(b, sizeof(b), "%lld\n%s", now, bad[k]);
+			write_file(odi_path(P_CLOCK), b);
+			fake.rate_sets = 0;
+			CHECK(clock_saved() == now);
+			CHECK(clock_restore(h, o) == 0 && fake.rate_sets == 0);
+		}
+	}
 	/* nonsense in the file */
 	write_file(odi_path(P_CLOCK), "12345\n");
 	CHECK(clock_saved() < 0);
@@ -1237,11 +1275,15 @@ void test_clock(void)
 	t.sync_real = 1765879200;
 	t.fails = 2;
 	strcpy(t.err, "no reply");
+	t.span_mono = 1234;
+	t.span_us = -567;
+	t.rate_s = 7200;
 	CHECK(tstate_save(&t) == 0);
 	memset(&t, 0, sizeof(t));
 	tstate_load(&t);
 	CHECK(t.st == TS_SYNCED && t.offset_us == -1234 && t.stepped && t.fails == 2 &&
-	      t.sync_real == 1765879200);
+	      t.sync_real == 1765879200 && t.span_mono == 1234 && t.span_us == -567 &&
+	      t.rate_s == 7200);
 	CHECK_STR(t.server, "time.example:123");
 	CHECK_STR(t.err, "no reply");
 	fake_reset();
@@ -1250,6 +1292,244 @@ void test_clock(void)
 	odi_path_reset();
 	rmtree(dir);
 	fclose(o);
+}
+
+/* One sync of the clock against a server with the right time, s seconds
+ * after the last one, the clock running ppb fast on its own. The fake's
+ * clock_off is the clock's error. Returns the offset measured, us. */
+static long long sim_sync(struct sntpc *c, struct tstate *t, long long *mono, int s, long ppb)
+{
+	long long off;
+
+	fake_clock_run(s, ppb);
+	*mono += s;
+	off = -fake.clock_off;
+	CHECK(sntp_set(c, fake_hw(), t, off, *mono) == 0);
+	c->synced = 1;
+	return off;
+}
+
+static void sim_boot(struct sntpc *c, struct tstate *t, long long *mono)
+{
+	fake_reset();
+	memset(t, 0, sizeof(*t));
+	sntp_init(c);
+	strcpy(c->server, "a.example");
+	c->step_us = 1000000; /* the default */
+	*mono = 100;
+	fake.clock_off = -1765879200000000LL;
+	sim_sync(c, t, mono, 0, 0); /* the first sync of the boot */
+	CHECK(fake.steps == 1 && fake.rate_sets == 0 && fake.clock_off == 0);
+}
+
+/* Learning the clock's rate, on a simulated clock. */
+void test_rate(void)
+{
+	/* a stick's own rate over seven intervals of 30 min, ppb fast */
+	static const long own[] = { 150556, 166667, 117222, 95000, 110556, 131667, 79444 };
+	struct sntpc c;
+	struct tstate t;
+	long long mono, off, last;
+	long ppb;
+	char b[24];
+	int k;
+
+	fmt_ppm(-121649, b, sizeof(b));
+	CHECK_STR(b, "-121.6");
+	fmt_ppm(50, b, sizeof(b));
+	CHECK_STR(b, "+0.1");
+	fmt_ppm(-49, b, sizeof(b));
+	CHECK_STR(b, "0.0");
+
+	/* a clock 122 ppm fast: 0.22 s ahead once, then right; the kernel
+	 * slews nothing away that is taken for drift */
+	sim_boot(&c, &t, &mono);
+	off = sim_sync(&c, &t, &mono, 1800, 122000);
+	CHECK(off == -219600);
+	CHECK(fake.rate == -122000);
+	for (k = 0; k < 20; k++) {
+		off = sim_sync(&c, &t, &mono, 1800, 122000);
+		CHECK(off >= -10 && off <= 10);
+	}
+	/* 60 ppm warmer: every offset is smaller than the last, none past 0 */
+	last = -200000;
+	for (k = 0; k < 40; k++) {
+		off = sim_sync(&c, &t, &mono, 1800, 182000);
+		CHECK(off > last && off <= 10);
+		last = off;
+	}
+	CHECK(last > -2000);
+
+	/* the noise of a real one: small offsets of both signs, no growth */
+	sim_boot(&c, &t, &mono);
+	sim_sync(&c, &t, &mono, 1800, own[0]);
+	for (k = 1; k < 700; k++) {
+		off = sim_sync(&c, &t, &mono, 1800, own[k % 7]);
+		CHECK(off > -100000 && off < 100000);
+		CHECK(fake.rate < -79444 && fake.rate > -166667);
+	}
+	/* the boot's step only: time never went back */
+	CHECK(fake.steps == 1 && fake.slews == 700);
+
+	/* a correction adds to the one in force */
+	sim_boot(&c, &t, &mono);
+	fake.rate = -100000;
+	sim_sync(&c, &t, &mono, 1800, 122000);
+	CHECK(fake.rate == -122000);
+	/* and is limited */
+	sim_boot(&c, &t, &mono);
+	sim_sync(&c, &t, &mono, 1800, 700000);
+	CHECK(fake.rate == -500000);
+	memset(&t, 0, sizeof(t));
+	ppb = 400000;
+	CHECK(sntp_rate(&t, 360000, 1800, &ppb) == SR_SET && ppb == RATE_MAX);
+
+	/* a slew that is not done at the next sync: what is left of it is
+	 * not drift */
+	sim_boot(&c, &t, &mono);
+	fake.clock_off = 100000;
+	t.span_mono = 0;
+	sim_sync(&c, &t, &mono, 1, 0); /* a new span, 100 ms to slew */
+	CHECK(fake.slews == 1 && fake.slew_left == -100000);
+	for (k = 0; k < 15; k++)
+		sim_sync(&c, &t, &mono, 60, 0);
+	CHECK(fake.rate_sets == 1 && fake.rate == 0 && fake.clock_off == 0);
+
+	/* the same with the clock drifting: 0.9 s to slew, 30 min of it, over
+	 * syncs 10 min apart; what is done and what is left both count right */
+	sim_boot(&c, &t, &mono);
+	fake.clock_off = 900000;
+	t.span_mono = 0;
+	sim_sync(&c, &t, &mono, 1, 122000);
+	for (k = 0; k < 2; k++) {
+		sim_sync(&c, &t, &mono, 600, 122000);
+		CHECK(fake.slew_left < -300000);
+	}
+	CHECK(fake.steps == 1 && fake.rate_sets == 1 && fake.rate == -122000);
+	/* a slew that ended between two syncs */
+	sim_boot(&c, &t, &mono);
+	fake.clock_off = 300000;
+	t.span_mono = 0;
+	sim_sync(&c, &t, &mono, 1, 122000);
+	sim_sync(&c, &t, &mono, 1800, 122000);
+	CHECK(fake.steps == 1 && fake.rate_sets == 1 && fake.rate == -122000);
+
+	/* short intervals are measured together */
+	sim_boot(&c, &t, &mono);
+	for (k = 0; k < 14; k++)
+		sim_sync(&c, &t, &mono, 60, 122000);
+	CHECK(fake.rate_sets == 0);
+	sim_sync(&c, &t, &mono, 60, 122000);
+	CHECK(fake.rate == -122000);
+
+	/* a wrong server: its error is no drift, there or back */
+	fake.clock_off = 5000000;
+	sim_sync(&c, &t, &mono, 1800, 122000);
+	CHECK(fake.rate == -122000 && fake.rate_sets == 1);
+	CHECK(t.span_mono == mono && t.span_us == 0);
+	/* another server: a new span, then learning goes on */
+	strcpy(c.server, "b.example");
+	fake.clock_off = 50000;
+	sim_sync(&c, &t, &mono, 1800, 122000);
+	CHECK(fake.rate == -122000 && fake.rate_sets == 1 && t.span_mono == mono);
+	sim_sync(&c, &t, &mono, 1800, 122000);
+	CHECK(fake.rate_sets == 2);
+	/* the clock's own error is the drift less the correction in force:
+	 * with -300 ppm, 1000 ppm too fast is 1300 (dropped), 1222 too slow 922 */
+	memset(&t, 0, sizeof(t));
+	ppb = -300000;
+	CHECK(sntp_rate(&t, -900000, 900, &ppb) == SR_BAD && ppb == -300000);
+	CHECK(sntp_rate(&t, 1100000, 1800, &ppb) == SR_SET && ppb == RATE_MAX);
+	/* far out of range: no overflow */
+	memset(&t, 0, sizeof(t));
+	ppb = 5;
+	CHECK(sntp_rate(&t, 4000000000000000LL, 1800, &ppb) == SR_BAD && ppb == 5);
+	CHECK(sntp_rate(&t, -4000000000000000LL, 3600, &ppb) == SR_BAD && ppb == 5);
+
+	/* the kernel refuses: the clock is set all the same, nothing learned */
+	sim_boot(&c, &t, &mono);
+	setenv("FAKE_RATE_FAIL", "1", 1);
+	sim_sync(&c, &t, &mono, 1800, 122000);
+	unsetenv("FAKE_RATE_FAIL");
+	CHECK(fake.rate == 0 && t.rate_s == 0 && t.st == TS_SYNCED && fake.slew_left == -219600);
+	fake_reset();
+}
+
+/* adjtimex() and adjtime() of the stick, in place of the host's, which
+ * would touch the host's clock: Linux 2.6.30's do_adjtimex() for the modes
+ * odi uses, and musl's adjtime() on top. */
+static struct {
+	long adjust; /* what a slew has left, us */
+	long freq; /* 2^-16 ppm */
+	unsigned modes;
+} kernel;
+
+int adjtimex(struct timex *tx)
+{
+	long left = kernel.adjust;
+
+	kernel.modes = tx->modes;
+	if (tx->modes & 0x8000) {
+		if (!(tx->modes & ADJ_OFFSET)) {
+			errno = EINVAL;
+			return -1;
+		}
+		if (!(tx->modes & 0x2000)) /* else ADJ_OFFSET_SS_READ */
+			kernel.adjust = tx->offset;
+	} else {
+		if (tx->modes & ADJ_FREQUENCY)
+			kernel.freq = tx->freq > 500L << 16      ? 500L << 16
+				      : tx->freq < -500L * 65536 ? -500L * 65536
+								 : tx->freq;
+		left = 0; /* the PLL's offset, not the slew's */
+	}
+	tx->offset = left;
+	tx->freq = kernel.freq;
+	return 5; /* TIME_ERROR: STA_UNSYNC is set. Not a failure */
+}
+
+/* NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): glibc's are reserved */
+int adjtime(const struct timeval *in, struct timeval *out)
+{
+	struct timex tx;
+
+	memset(&tx, 0, sizeof(tx));
+	if (in) {
+		tx.offset = in->tv_sec * 1000000 + in->tv_usec;
+		tx.modes = ADJ_OFFSET_SINGLESHOT;
+	}
+	if (adjtimex(&tx) < 0)
+		return -1;
+	if (out) {
+		out->tv_sec = tx.offset / 1000000;
+		out->tv_usec = tx.offset % 1000000;
+	}
+	return 0;
+}
+
+/* hw_linux.c's clock calls, on that kernel. */
+void test_hw_clock(void)
+{
+	static const long rates[] = { -121649, 121649, 1, -1, 0, 500000, -500000 };
+	const struct hw *h = hw_linux();
+	long long left = 1;
+	long ppb;
+	size_t k;
+
+	memset(&kernel, 0, sizeof(kernel));
+	CHECK(h->clock_slew_left(h->ctx, &left) == 0 && left == 0);
+	CHECK(h->clock_slew(h->ctx, -1300000) == 0 && kernel.adjust == -1300000);
+	kernel.adjust = -1250000; /* 100 s later */
+	left = 0;
+	CHECK(h->clock_slew_left(h->ctx, &left) == 0 && left == -1250000);
+	CHECK(kernel.adjust == -1250000); /* read, not ended */
+	for (k = 0; k < sizeof(rates) / sizeof(rates[0]); k++) {
+		CHECK(h->clock_rate_set(h->ctx, rates[k]) == 0);
+		CHECK(kernel.modes == ADJ_FREQUENCY);
+		CHECK(h->clock_rate(h->ctx, &ppb) == 0 && ppb == rates[k]);
+	}
+	/* -500 ppm is the kernel's -500 << 16; a rate leaves the slew alone */
+	CHECK(kernel.modes == 0 && kernel.freq == -32768000 && kernel.adjust == -1250000);
 }
 
 /* Boot-loop safe mode: the counter, the threshold, what clears it, and
