@@ -109,6 +109,26 @@ partition, before the watchdog flag). The guard checks every 5 seconds:
 A reboot from the guard lands on the committed bank: U-Boot already reset
 `sw_tryactive` to 2 before booting the trial.
 
+### Reporting a failed trial
+
+After the boot that goes back, `odi daemon` reports the version that failed
+and why (`trialFailed`, [monitoring.md](monitoring.md#what-is-not-fine)), until
+the next install or `--commit`.
+
+- `odi system firmware install` writes `/var/config/odi.trial` once, right
+  after `sw_tryactive`: bank, version, the bank to go back to. The trial guard
+  adds its reason just before it reboots; nothing else is written during a
+  trial.
+- No reason in it means the guard did not reboot the stick: a power cut, a
+  reboot before `--commit`, or a hang the watchdog ended. The report says only
+  that the guard recorded none.
+- A power cut between `sw_tryactive` and the file, or an image armed by
+  `tools/flash-inactive-bank.sh`, leaves no file: the armed image and the
+  running trial are reported (`image`, `version not recorded`; `trial`), the
+  return to the old bank is not.
+- The first boot back moves the file to `/var/run/odi/trial-failed` (RAM), so
+  one more reboot ends the report.
+
 The host link is required because a trial that never links to the host
 carries no traffic and cannot be reached to commit it, which is no better
 than a broken userland ([decision 31](ymod-decisions.md)). The `auto` search

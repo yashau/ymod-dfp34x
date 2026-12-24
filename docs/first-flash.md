@@ -706,7 +706,7 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
   are noted here from now`, then `daemon: check: the management trap is there
   (or off)`, `daemon: check: storm control as configured, nothing to
   restore` or `... not enforced ...`, `daemon: storm control: <n> settings
-  changed (OMCI?); re-asserted`, `daemon: eth0.2 had left br0; added it back (<n>
+  changed; re-asserted`, `daemon: eth0.2 had left br0; added it back (<n>
   since boot): eth0.2 brport=yes promisc=yes`). A result is noted when it changes; the same
   result again at most every 5 minutes, the same action at most every
   minute. The limit holds back lines, not checks: every line after a
@@ -1043,8 +1043,8 @@ owner first: it drops their internet.
    comes back, record `new 'odi show pon; odi show status; odi log | grep
    "ladder\|br0"'`: the `br0 port` line says `br0 port    eth0.2 ok
    (re-added <n> times)`, and `odi log` has `odi daemon: uptime <s> s:
-   eth0.2 had left br0 (OMCI set the UNI to bridged?); added it back`
-   with the time it happened.
+   eth0.2 had left br0, so the stick's address did not answer; added it
+   back` with the time it happened (the 1st, 2nd, 4th, 8th... time).
 6. Then, whether it stayed or not: unplug the fibre and power-cycle the
    stick (it is not committed, so it comes back on the old firmware), and
    [read the logs](#read-the-logs-after-a-fallback). Send `ping.txt` and
