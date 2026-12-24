@@ -917,8 +917,7 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 	pcall(h, RT_VLAN_EN_GET, b, "", "enable @0x2c", verbose, out);
 	rt_enc(b, RT_RG_CVLAN_GET);
 	rt_put32(b, 4009);
-	pcall(h, RT_RG_CVLAN_GET, b, "vid 4009",
-	      "ivl @0x4, member @0x8, untag @0xc, customer @0x18", verbose, out);
+	pcall(h, RT_RG_CVLAN_GET, b, "vid 4009", "ivl @0x4, member @0x8, untag @0xc", verbose, out);
 	rt_enc(b, RT_RG_STORM_FIND);
 	if (!pcall(h, RT_RG_STORM_FIND, b, "index 0 @0x10", NULL, verbose, out))
 		fprintf(out,
@@ -1154,7 +1153,7 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 	uint8_t b[RT_BUF_MAX], mac[6];
 	uint32_t vids[4] = { 4009, 4001, 66, 0 }, meters[64], lanpvid = 0;
 	unsigned nv = 3, nm = 0, k, j, p;
-	char s[4][16];
+	char s[3][16];
 	int rc, r2;
 
 	fprintf(out, "pvid");
@@ -1185,11 +1184,10 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 		rc = get_at(h, RT_VLAN_FID_GET, b, 0, vids[k]);
 		fprintf(out, " fid=%s", u32s(rc, rt_be32(b + 8), s[0], sizeof(s[0])));
 		rc = get_at(h, RT_RG_CVLAN_GET, b, 0, vids[k]);
-		fprintf(out, " rg ivl=%s member=%s untag=%s customer=%s\n",
+		fprintf(out, " rg ivl=%s member=%s untag=%s\n",
 			u32s(rc, rt_be32(b + 4), s[0], sizeof(s[0])),
 			u32s(rc, rt_be32(b + 8), s[1], sizeof(s[1])),
-			u32s(rc, rt_be32(b + 12), s[2], sizeof(s[2])),
-			u32s(rc, rt_be32(b + 24), s[3], sizeof(s[3])));
+			u32s(rc, rt_be32(b + 12), s[2], sizeof(s[2])));
 	}
 	if (br0_mac(h, mac)) {
 		fprintf(out, "l2 br0: no MAC\n");

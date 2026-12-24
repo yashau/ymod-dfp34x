@@ -94,7 +94,8 @@ are in it):
 
 VLAN 4009 is not private to RG: in bridge mode `pf_rg`'s
 `omci_MaintainVlanTable` walks VIDs 0..4094 and adds the PON port to every
-VLAN RG has, 4009 included; it skips only 4002 and 4008.
+VLAN, 4009 included. It skips 4002 and 4008, and RG refuses the add on the
+VIDs it reserves (4001, 4005, 4012-4017).
 
 Stock adds one interface, for `LAN_IP_ADDR`. `odi` adds one for
 `management.address` (tagged with `management.vlan` on the host port if

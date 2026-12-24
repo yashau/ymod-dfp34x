@@ -812,8 +812,8 @@ static void probe_pon(const struct hw_ro *h)
 		if ((rc = get1(rt, RT_RG_CVLAN_GET, b, 0, k)))
 			snprintf(line, sizeof(line), "?(%s)", rterr(rc));
 		else
-			snprintf(line, sizeof(line), "ivl=%u member=0x%x untag=0x%x customer=%u",
-				 rt_be32(b + 4), rt_be32(b + 8), rt_be32(b + 12), rt_be32(b + 24));
+			snprintf(line, sizeof(line), "ivl=%u member=0x%x untag=0x%x",
+				 rt_be32(b + 4), rt_be32(b + 8), rt_be32(b + 12));
 		run_add(&r, k, line);
 	}
 	run_flush(&r);

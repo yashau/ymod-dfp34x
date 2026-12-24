@@ -20,13 +20,24 @@
 # rtk_rg_cvlan_add replaces the whole VLAN entry with the struct's masks.
 # The 2C3's pf_rtk writes both masks (rtk_vlan_port_set).
 #
-# Nothing goes stale in the VLANs pf_rg makes: each run starts with a loop
-# (0xbc..0x148) that gets every VID and rtk_rg_cvlan_del's those whose
-# addedAsCustomerVLAN (struct +24, sp+48) is set, which RG sets when
-# rtk_rg_cvlan_add creates a VLAN (SDK RG core; the 2IY3's is not in the
-# dumps). The write loop then finds no VLAN and starts from the zeroed
-# struct: untag = untag[vid] alone. Only RG's own VLANs (LAN interfaces)
-# keep an OR'd bit after the OLT drops the rule.
+# The LAN port's bit is replaced, not added: the VLANs are never rebuilt.
+# Each run starts with a loop (0xbc..0x148) meant to delete the VLANs
+# rtk_rg_cvlan_add made, those whose addedAsCustomerVLAN (struct +24, sp+48)
+# a get returns set; but RG's get (2IY3 kernel 801dd820, its writes
+# 801dd8e0..801dd950) never writes that field, and the struct is zeroed
+# before each get. So nothing is deleted, the masks a get returns are the
+# last run's, and an OR'd bit would outlive the OLT's rule until reboot.
+# The members do grow that way, as in stock.
+#
+# VID 4009 keeps what RG has: the untagged LAN interface, the one VLAN RG
+# itself leaves untagged on the LAN port and lets rtk_rg_cvlan_add write.
+# The others: VLAN 1 is destroyed by RG's init (8020bd68) and made again
+# by this loop, with no untagged port; 4001 (CPU, 8020bd98) and 4005 (bind
+# internet, made by rtk_rg_lanInterface_add, 801fdf30) are refused by the
+# add (801f62d0..801f63a0), as are 4012..4017; 4000 RG makes only for an
+# IPv4-only or IPv6-only LAN interface (80206730), which odi never adds; the
+# loop skips 4002; and on management.vlan odi untags no port.
+# rtk_rg_wanInterface_add, the other maker of VLANs, is never called.
 #
 # In the loop (section offsets), stock:
 #   740 00561004  sllv  v0,s6,v0           1 << PON port
@@ -45,20 +56,24 @@
 #   b6c 8d080000  lw    t0,0(t0)           untag[vid]
 #   b70 8fa90024  lw    t1,36(sp)          the untag cvlan_get returned
 #   b74 afa30020  sw    v1,32(sp)          the struct's member (moved)
-#   b78 01284825  or    t1,t1,t0           untag |= untag[vid]
-#   b7c 03e00008  jr    ra
-#   b80 afa90024  sw    t1,36(sp)          the struct's untag (delay slot)
-# Only t0 and t1, dead here (the next call is rtk_rg_cvlan_add's jalr).
-# member is unchanged; a VID whose untag[vid] is 0 (no rule that tags
-# untagged frames with it) gets exactly the untag cvlan_get returned, so
-# the CPU port stays untagged wherever it was.
+#   b78 24020fa9  li    v0,4009
+#   b7c 12020002  beq   s0,v0,b88          RG's untagged LAN VLAN: keep it all
+#   b80 2402fffe  li    v0,-2              ~(1 << 0), the LAN port
+#   b84 01224824  and   t1,t1,v0           drop the last run's LAN bit
+#   b88 01284825  or    t1,t1,t0           untag |= untag[vid]
+#   b8c 03e00008  jr    ra
+#   b90 afa90024  sw    t1,36(sp)          the struct's untag (delay slot)
+# Only t0, t1 and v0, dead here (the next call is rtk_rg_cvlan_add's jalr;
+# v0, 1 << PON, is last read in bal's delay slot). member is unchanged, and
+# so is every other port's untag bit: the CPU port's, which the function's
+# last loop (0x9fc..0xa34) sets, stays.
 #
 # Room for it: the section ends at file offset 0xca70 where the next one
 # starts, and no word of the loop is free once the relocated ones are
 # kept. So the section moves: a copy of it goes at the end of the file
 # (0x27204, 4-aligned after 0x27202), the code above after it, and the
 # section header's sh_offset and sh_size (0x17c00) become 0x27204 and
-# 0xb84. Its relocations are section-relative (all below 0xb64) and its
+# 0xb94. Its relocations are section-relative (all below 0xb64) and its
 # symbols too; the module loader copies each SHF_ALLOC section from
 # sh_offset, sh_size bytes (Linux 2.6.30 kernel/module.c, load_module).
 # The stock bytes at 0xbf0c stay in the file, unused.
@@ -68,21 +83,21 @@
 in        lib/modules/pf_rg.ko
 out       lib/odi/pf_rg.ko
 md5       560c59700174af40cefe89eca64a02db
-size      0x27d88
+size      0x27d98
 copy      0xbf0c:0xb64:0x27204
 # section [287]'s sh_offset and sh_size
 offset    0x17c00
 old       0000bf0c00000b64
-new       0002720400000b84
+new       0002720400000b94
 # the loop, at section offset 0x744
 offset    0x27948
 old       00621825afa30020
 new       0411010700621825
 # the code, at section offset 0xb64
 offset    0x27d68
-old       0000000000000000000000000000000000000000000000000000000000000000
-new       00104080022840218d0800008fa90024afa300200128482503e00008afa90024
-md5_out   8c903cf26395199213d4f2dc97a4eca3
+old       000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+new       00104080022840218d0800008fa90024afa3002024020fa9120200022402fffe012248240128482503e00008afa90024
+md5_out   7d92a95673fd8d9bcb5ddbd35c1ff38a
 # the function, stock and patched (fw/scripts/patch-proof.sh)
 proof_section .text.omci_MaintainVlanTable
 # the functional test (fw/scripts/patch-emu.py)
