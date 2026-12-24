@@ -330,6 +330,27 @@ lacks '^reboot' "$T/log"
 has '^run /bin/nv.real setenv sw_commit 1$' "$T/log"
 rm "$R/fake/sw_commit"
 
+# -- the same when the guard sees the new sw_commit first and stops by
+# itself, before --commit gets to it
+boot
+FAKE_OMCI=1 run 0 init
+has '^state=armed$' "$T/run/trial-guard"
+FAKE_NV_GUARD=1 run 0 system firmware install --commit
+has '^committed: bank 1 boots from now on$' "$T/out"
+has '^trial guard stopped$' "$T/out"
+has '^state=committed$' "$T/run/trial-guard"
+lacks '^reboot' "$T/log"
+# no guard was armed, or it was stopped by an earlier commit: not said again
+echo 0 >"$R/fake/sw_commit"
+run 0 system firmware install --commit
+has '^committed: bank 1 boots from now on$' "$T/out"
+lacks 'guard' "$T/out"
+rm "$R/fake/sw_commit" "$T/run/trial-guard"
+run 0 system firmware install --commit
+has '^committed: bank 1 boots from now on$' "$T/out"
+lacks 'guard' "$T/out"
+rm "$R/fake/sw_commit"
+
 # -- installing commits the running bank: refused while the guard has not
 # passed it, done once it has
 mkdir -p "$R/dev"

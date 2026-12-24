@@ -532,6 +532,7 @@ int fw_commit(const struct hw *h, FILE *o)
 	const char *c;
 	struct banks b;
 	char err[128];
+	int guard;
 
 	if (fw_banks(&ro, &b, err, sizeof(err)))
 		return fail(o, "%s", err);
@@ -541,12 +542,13 @@ int fw_commit(const struct hw *h, FILE *o)
 		fprintf(o, "bank %d is already committed\n", b.running);
 		return 0;
 	}
+	guard = guard_active(); /* before sw_commit changes: the guard acts on it */
 	if (nv_set(h, "sw_commit", b.running, o))
 		return 1;
 	unlink(odi_path(P_TRIALMARK));
 	unlink(odi_path(P_TRIALLOST));
 	fprintf(o, "committed: bank %d boots from now on\n", b.running);
-	if (guard_stop())
+	if (guard_stop() && guard)
 		fprintf(o, "trial guard stopped\n");
 	return 0;
 }

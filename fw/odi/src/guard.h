@@ -94,7 +94,11 @@ void guard_configure(unsigned timeout, int omci, int port);
 void guard_init_done(int fails, const char *steps);
 /* Of x, init_done, init_fails and init_steps. */
 void guard_init_read(struct ghealth *x);
-/* `--commit`: stop an armed guard. 1 if one was stopped. */
+/* This boot has a trial guard, armed or stood down, that no commit has
+ * stopped yet. */
+int guard_active(void);
+/* The running bank is committed: stop the guard. 1 if it is stopped, by
+ * this call or by its own check, which sees the new sw_commit too. */
 int guard_stop(void);
 
 /* Lines for `odi system firmware status`. */

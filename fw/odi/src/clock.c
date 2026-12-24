@@ -57,6 +57,12 @@ void tstate_load(struct tstate *t)
 			t->fails = (int)str_num(v, 0, INT_MAX);
 		} else if (!strcmp(line, "err")) {
 			snprintf(t->err, sizeof(t->err), "%s", v);
+		} else if (!strcmp(line, "span_mono")) {
+			t->span_mono = str_num(v, LLONG_MIN, LLONG_MAX);
+		} else if (!strcmp(line, "span_us")) {
+			t->span_us = str_num(v, LLONG_MIN, LLONG_MAX);
+		} else if (!strcmp(line, "rate_s")) {
+			t->rate_s = (int)str_num(v, 0, RATE_MEMORY);
 		}
 	}
 	fclose(f);
@@ -64,12 +70,14 @@ void tstate_load(struct tstate *t)
 
 int tstate_save(const struct tstate *t)
 {
-	char b[512];
+	char b[640];
 	int n = snprintf(b, sizeof(b),
 			 "state=%s\nrestored=%lld\nserver=%s\naddr=%s\noffset_us=%lld\nstepped=%d\n"
-			 "sync_real=%lld\nsync_mono=%lld\nnext_mono=%lld\nfails=%d\nerr=%s\n",
+			 "sync_real=%lld\nsync_mono=%lld\nnext_mono=%lld\nfails=%d\nerr=%s\n"
+			 "span_mono=%lld\nspan_us=%lld\nrate_s=%d\n",
 			 tstate_name(t->st), t->restored, t->server, t->addr, t->offset_us,
-			 t->stepped, t->sync_real, t->sync_mono, t->next_mono, t->fails, t->err);
+			 t->stepped, t->sync_real, t->sync_mono, t->next_mono, t->fails, t->err,
+			 t->span_mono, t->span_us, t->rate_s);
 
 	if (ensure_dir(odi_path(P_RUNDIR)))
 		return -1;
@@ -88,18 +96,46 @@ int clock_should_save(int st, long long now, long long saved, int periodic)
 	return st == TS_SYNCED && now < saved;
 }
 
-long long clock_saved(void)
+/* The file: the time, and on a second line, once a rate was learned,
+ * "rate <ppb> <the seconds of drift it stands for>". */
+static int saved_read(char *b, size_t cap)
 {
-	char b[32], *end;
 	FILE *f = fopen(odi_path(P_CLOCK), "r");
-	long long v;
-	size_t n;
 
 	if (!f)
 		return -1;
-	n = fread(b, 1, sizeof(b) - 1, f);
+	b[fread(b, 1, cap - 1, f)] = 0;
 	fclose(f);
-	b[n] = 0;
+	return 0;
+}
+
+/* The saved rate: 1, or 0 (none, or not a plausible one). */
+static int rate_saved(long *ppb, int *secs)
+{
+	char b[64], *p, *end;
+	long r, s;
+
+	if (saved_read(b, sizeof(b)) || !(p = strchr(b, '\n')) || strncmp(p, "\nrate ", 6) != 0)
+		return 0;
+	r = strtol(p + 6, &end, 10);
+	if (end == p + 6 || *end != ' ' || r < -RATE_MAX || r > RATE_MAX)
+		return 0;
+	p = end + 1;
+	s = strtol(p, &end, 10);
+	if (end == p || *end != '\n' || s < 1 || s > RATE_MEMORY)
+		return 0;
+	*ppb = r;
+	*secs = (int)s;
+	return 1;
+}
+
+long long clock_saved(void)
+{
+	char b[64], *end;
+	long long v;
+
+	if (saved_read(b, sizeof(b)))
+		return -1;
 	v = strtoll(b, &end, 10);
 	if (end == b || (*end && *end != '\n') || v < CLOCK_MIN || v > CLOCK_MAX)
 		return -1;
@@ -110,7 +146,8 @@ int clock_save(const struct hw *h, int periodic)
 {
 	struct tstate t;
 	long long now = h->clock_now(h->ctx) / 1000000;
-	char b[24];
+	char b[64];
+	long ppb;
 	int n;
 
 	tstate_load(&t);
@@ -119,7 +156,16 @@ int clock_save(const struct hw *h, int periodic)
 	if (access(odi_path(P_CFGFAIL), F_OK) == 0)
 		return 0; /* /var/config is not mounted: it is a RAM directory */
 	n = snprintf(b, sizeof(b), "%lld\n", now);
+	if (t.rate_s && !h->clock_rate(h->ctx, &ppb))
+		n += snprintf(b + n, sizeof(b) - (size_t)n, "rate %ld %d\n", ppb, t.rate_s);
 	return atomic_write(odi_path(P_CLOCK), b, (size_t)n) < 0 ? -1 : 1;
+}
+
+void fmt_ppm(long ppb, char *buf, size_t cap)
+{
+	long a = ((ppb < 0 ? -ppb : ppb) + 50) / 100;
+
+	snprintf(buf, cap, "%s%ld.%ld", !a ? "" : ppb < 0 ? "-" : "+", a / 10, a % 10);
 }
 
 void fmt_utc(long long sec, char *buf, size_t cap)
@@ -131,14 +177,26 @@ int clock_restore(const struct hw *h, FILE *o)
 {
 	struct tstate t;
 	long long saved = clock_saved(), now = h->clock_now(h->ctx);
-	char d[32];
-	int rc;
+	char d[32], r[24];
+	int rc, bad = 0;
+	long ppb;
 
 	memset(&t, 0, sizeof(t));
+	if (rate_saved(&ppb, &t.rate_s)) {
+		fmt_ppm(ppb, r, sizeof(r));
+		if ((rc = h->clock_rate_set(h->ctx, ppb))) {
+			fprintf(o, "odi init:   correcting the clock's rate by %s ppm failed: %s\n",
+				r, strerror(-rc));
+			t.rate_s = 0;
+			bad = 1;
+		} else {
+			fprintf(o, "odi init:   clock rate corrected by %s ppm, as learned\n", r);
+		}
+	}
 	if (saved < 0) {
 		fprintf(o, "odi init:   no saved time: the clock starts at 1970 until NTP syncs\n");
 		tstate_save(&t);
-		return 0;
+		return bad;
 	}
 	fmt_utc(saved, d, sizeof(d));
 	if (saved * 1000000 > now) {
@@ -155,7 +213,7 @@ int clock_restore(const struct hw *h, FILE *o)
 	t.st = TS_RESTORED;
 	t.restored = saved;
 	tstate_save(&t);
-	return 0;
+	return bad;
 }
 
 int sys_reboot(const struct hw *h)
@@ -180,6 +238,7 @@ int show_time(const struct hw *h, const struct cfg *c, FILE *o)
 	struct tstate t;
 	long long now = h->clock_now(h->ctx) / 1000000, mono = mono_now();
 	char d[32], a[24], off[32];
+	long ppb;
 
 	tstate_load(&t);
 	fmt_utc(now, d, sizeof(d));
@@ -206,6 +265,10 @@ int show_time(const struct hw *h, const struct cfg *c, FILE *o)
 		fprintf(o, "%-12s%s UTC, %s ago\n", "last sync", d, a);
 	} else {
 		fprintf(o, "%-12snever\n", "last sync");
+	}
+	if (!h->clock_rate(h->ctx, &ppb)) {
+		fmt_ppm(ppb, off, sizeof(off));
+		fprintf(o, "%-12s%s ppm\n", "rate", off);
 	}
 	if (t.fails || t.err[0])
 		fprintf(o, "%-12s%s (%d failed round%s)\n", "error", t.err[0] ? t.err : "?",

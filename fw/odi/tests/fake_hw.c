@@ -14,6 +14,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../src/clock.h"
+#include "../src/guard.h"
 #include "../src/omci.h"
 #include "../src/ubootenv.h"
 #include "../src/util.h"
@@ -1396,6 +1398,22 @@ static int fk_insmod(void *ctx, const char *path)
 	return 0;
 }
 
+/* Wait for an armed trial guard to change its state: 1, or 0 when it has
+ * not within 10 s (100 of the suite's ticks). */
+static int guard_gone(void)
+{
+	const struct timespec ms = { 0, 1000000 };
+	long long end = mono_ms() + 10000;
+	struct gstate g;
+
+	while (guard_load(&g) == 0 && g.st == G_ARMED) {
+		if (mono_ms() > end)
+			return 0;
+		nanosleep(&ms, NULL);
+	}
+	return 1;
+}
+
 static int fk_run(void *ctx, char *const argv[])
 {
 	const char *root = getenv("ODI_FAKE_ROOT");
@@ -1423,6 +1441,10 @@ static int fk_run(void *ctx, char *const argv[])
 			return 5; /* nv's own status when it can't store */
 		fprintf(f, "%s\n", argv[3]);
 		if (fclose(f))
+			return 5;
+		/* $FAKE_NV_GUARD: nv returns only once the trial guard has
+		 * seen the new value and stopped by itself */
+		if (getenv("FAKE_NV_GUARD") && !guard_gone())
 			return 5;
 	}
 	/* sw_tryactive only where the test keeps that file */
@@ -1554,6 +1576,7 @@ static int fk_clock_step(void *ctx, long long delta_us)
 		return -EPERM;
 	if (!root) {
 		fake.clock_off += delta_us;
+		fake.slew_left = 0; /* the kernel's ntp_clear(); the rate stays */
 		return 0;
 	}
 	snprintf(a, sizeof(a), "%lld\n", clock_off() + delta_us);
@@ -1575,7 +1598,64 @@ static int fk_clock_slew(void *ctx, long long delta_us)
 	snprintf(a, sizeof(a), "%lld", delta_us);
 	logf_("clock slew %s%s", a, "");
 	fake.slews++;
+	fake.slew_left = delta_us; /* replaces what the last one had left */
 	return 0;
+}
+
+static int fk_clock_slew_left(void *ctx, long long *us)
+{
+	(void)ctx;
+	*us = fake.slew_left;
+	return 0;
+}
+
+/* The rate is in ODI_FAKE_ROOT/fake/rate, for it outlives odi's processes. */
+static int fk_clock_rate(void *ctx, long *ppb)
+{
+	char b[32];
+	long n = root_file("/fake/rate", b, sizeof(b) - 1);
+
+	(void)ctx;
+	*ppb = fake.rate;
+	if (n > 0) {
+		b[n] = 0;
+		*ppb = (long)str_num(b, -RATE_MAX, RATE_MAX);
+	}
+	return 0;
+}
+
+static int fk_clock_rate_set(void *ctx, long ppb)
+{
+	const char *root = getenv("ODI_FAKE_ROOT");
+	char p[512], a[32];
+	FILE *f;
+
+	(void)ctx;
+	snprintf(a, sizeof(a), "%ld", ppb);
+	logf_("clock rate %s%s", a, "");
+	fake.rate_sets++;
+	if (getenv("FAKE_RATE_FAIL"))
+		return -EPERM;
+	fake.rate = ppb > RATE_MAX ? RATE_MAX : ppb < -RATE_MAX ? -RATE_MAX : ppb;
+	if (!root)
+		return 0;
+	snprintf(p, sizeof(p), "%s/fake/rate", root);
+	if (!(f = fopen(p, "w")))
+		return -errno;
+	fprintf(f, "%ld\n", fake.rate);
+	fclose(f);
+	return 0;
+}
+
+/* s seconds go by for a clock that runs ppb fast on its own: the kernel
+ * adds the rate correction and at most 500 us of a slew per second. */
+void fake_clock_run(long long s, long ppb)
+{
+	long long max = s * 500, a = fake.slew_left;
+
+	a = a > max ? max : a < -max ? -max : a;
+	fake.slew_left -= a;
+	fake.clock_off += a + s * (ppb + fake.rate) / 1000;
 }
 
 /* Frames on any interface: ODI_FAKE_ROOT/fake/frames, one per line,
@@ -1741,6 +1821,9 @@ struct hw *fake_hw(void)
 	h.clock_now = fk_clock_now;
 	h.clock_step = fk_clock_step;
 	h.clock_slew = fk_clock_slew;
+	h.clock_slew_left = fk_clock_slew_left;
+	h.clock_rate = fk_clock_rate;
+	h.clock_rate_set = fk_clock_rate_set;
 	h.frame_recv = fk_frame_recv;
 	h.sfp_app_recv = fk_sfp_app_recv;
 	return &h;

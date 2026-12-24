@@ -244,6 +244,8 @@ jobs:
       # when the binaries were built: it shows what works.
       - name: SFTP and scp (OpenSSH client, dropbear and sftp-server under qemu)
         if: ${{ !cancelled() && hashFiles('fw/out/sftp-server') != '' }}
+        # the tests take under a minute; apt-get has taken over 10
+        timeout-minutes: 25
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-user-static python3-seccomp > /dev/null

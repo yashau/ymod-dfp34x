@@ -384,9 +384,9 @@ Only a stick can show these, and why:
 - **How often `omci_app` flushes stdout** (check 2). That depends on where
   its code calls `fflush`, which takes a disassembly to find; on a stick
   the timing shows it at once.
-- **Kernel time keeping and the network**: `adjtime` slewing on this
-  kernel, real NTP servers and syslog collectors (checks 3 to 5), and a
-  JFFS2 write finishing during shutdown (check 6).
+- **Kernel time keeping and the network**: `adjtime` slewing and the
+  `adjtimex` rate correction on this kernel, real NTP servers and syslog
+  collectors (checks 3 to 5), and a JFFS2 write finishing during shutdown (check 6).
 
 **1. The ring.** `odi log -n 30` replaces stock `logread`. Expected: the
 kernel's boot lines (`kern.*`, uptime in brackets), `odi init`'s lines
@@ -435,7 +435,8 @@ sleep 10; odi show time
 Expected: `state synced`, the server with its address, `offset ... s,
 stepped`, `last sync` a few seconds ago, and `date -u` right to the second.
 `odi log | grep ntp` has `first sync: clock stepped by ...`. Leave it for an
-hour and run `odi show time` again: the offset now small and `slewed`, the
+hour and run `odi show time` again: `rate` no longer `0.0 ppm`. From the
+sync after that on, the offset is small and `slewed`, the
 next sync in under 30 min. Report both outputs. Then set
 `ntp.servers 192.0.2.99` (no NTP server there) and apply: within a few
 minutes `error no reply (N failed rounds)` and the retry interval growing;
@@ -453,8 +454,8 @@ reboot runs `odi clock save` at shutdown) and after the boot:
 cat /var/config/odi.clock; date -u; odi show time; odi log | head -20
 ```
 
-Expected: `odi.clock` holds the time of the reboot in seconds,
-`date -u` is that time plus the boot (not 1970), `odi show time` says
+Expected: `odi.clock` holds the time of the reboot in seconds (and the
+learned `rate`), `date -u` is that time plus the boot (not 1970), `odi show time` says
 `restored, not synced` until NTP answers, `odi init: clock restored to ...`
 is among the first lines, and lines from before the sync are marked `~` in
 `odi log` and carry `-` as the time at the collector. Then power-cycle the

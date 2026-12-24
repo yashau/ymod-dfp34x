@@ -2,7 +2,8 @@
  * time, ntp.servers in turn. The first sync of a boot steps the clock
  * (there is no RTC: it starts at 1970, or at the fake-hwclock time);
  * after that, every ntp.interval minutes, an offset above ntp.step_ms is
- * stepped and a smaller one slewed with adjtime(). A failed round backs
+ * stepped and a smaller one slewed with adjtime(), and what the clock
+ * drifted between syncs corrects its rate (sntp_rate()). A failed round backs
  * off from 16 s up to the interval (5 minutes at most until the first
  * sync). A reply must come from the server queried, to the source port
  * and with the transmit timestamp we sent, from a synchronised server;
@@ -68,6 +69,19 @@ int sntp_action(int first, long long offset_us, long long step_us);
 /* The wait after the fails-th failed round (fails >= 1). */
 long long sntp_retry_ms(int fails, long long interval_ms, int synced);
 
+/* Learning the clock's rate. The clock's own drift, drift_us since the
+ * last sync (what the correction in force, *ppb, leaves), is added to the
+ * span being measured, and once that is RATE_SPAN long the rate it shows
+ * corrects *ppb: all of it at first, later by the span's share of the
+ * drift the rate stands for (t->rate_s, up to RATE_MEMORY), so that one
+ * noisy sync counts less. now: monotonic s. SR_SET: *ppb is the new
+ * correction; SR_BAD: a drift no clock has (over RATE_ODD in all), the
+ * server's error: dropped, *ppb stays. */
+#define RATE_SPAN 900     /* s: the 10 ms tick is up to 11 ppm of it */
+#define RATE_ODD 1000000L /* ppb */
+enum { SR_WAIT, SR_SET, SR_BAD };
+int sntp_rate(struct tstate *t, long long drift_us, long long now, long *ppb);
+
 struct sntpc {
 	int fd;
 	int cur;               /* the server being tried */
@@ -93,6 +107,10 @@ void sntp_config(struct sntpc *c, const struct cfg *cfg);
 void sntp_tick(struct sntpc *c, const struct hw *h, struct dnsc *d, long long now);
 /* The socket is readable. 1 if the clock was synced (stepped or slewed). */
 int sntp_input(struct sntpc *c, const struct hw *h, long long now);
+/* Set the clock by the offset measured with c->server, learn its rate and
+ * put both in t. now: monotonic s. 0, or -errno when it can't be set. */
+int sntp_set(const struct sntpc *c, const struct hw *h, struct tstate *t, long long off_us,
+	     long long now);
 void sntp_close(struct sntpc *c);
 
 #endif
