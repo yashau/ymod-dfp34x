@@ -77,7 +77,6 @@ int at_num(int id);            /* odiEventReason */
 const char *at_title(int id);  /* FAULT, TRIAL, REBOOT REQUIRED... */
 const char *at_need(int id);   /* required, advised, pending; "" a problem */
 int at_reboot(int id);         /* a reason for a reboot */
-int at_own(int id);            /* it has an event of its own */
 int at_sev(int id);            /* LS_*, of its event */
 
 /* The events for the changes since the last call, and the repeats due

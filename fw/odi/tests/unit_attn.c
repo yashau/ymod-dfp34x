@@ -257,7 +257,7 @@ static void test_attnd(void)
 	CHECK(at_on(AT_CLOCK) == 0);
 	/* never synced: 300 s from the start on, with the last error */
 	n.nsrv = 1;
-	n.interval_ms = 1800 * 1000;
+	n.interval_ms = 1800000;
 	t.st = TS_UNSYNCED;
 	snprintf(t.err, sizeof(t.err), "no answer");
 	attnd_clock(&n, &t, 100, 399);

@@ -94,11 +94,6 @@ int at_reboot(int id)
 	return at_tab[id].reboot;
 }
 
-int at_own(int id)
-{
-	return at_tab[id].own;
-}
-
 int at_sev(int id)
 {
 	return at_tab[id].sev;
@@ -317,7 +312,7 @@ int at_load(struct at_head *h, long long now)
 
 /* Printable ASCII only: a name from the config or a reply must not reach
  * the terminal as a control sequence. */
-static char clean(char c)
+static int clean(char c)
 {
 	return c >= 0x20 && c < 0x7f ? c : '?';
 }

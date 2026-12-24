@@ -375,7 +375,8 @@ void attnd_used(int v)
 /* A daemon started again in the same boot. */
 static void old_load(void)
 {
-	char b[80], *s, *save = NULL;
+	char b[80], *save = NULL;
+	const char *s;
 	FILE *f = fopen(odi_path(P_OLDVID), "r");
 
 	nold = vid_now = 0;
