@@ -1,0 +1,12 @@
+os: ymod
+text: yMod
+type: network
+mib_dir: ymod
+over:
+    - { graph: device_dbm, text: 'Optical Power' }
+    - { graph: device_mempool, text: 'Memory Usage' }
+    - { graph: device_state, text: 'States' }
+discovery:
+    -
+        sysObjectID:
+            - .1.3.6.1.4.1.1187710599

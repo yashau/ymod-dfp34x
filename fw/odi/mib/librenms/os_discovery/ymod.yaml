@@ -1,0 +1,499 @@
+# LibreNMS records a sensor as 0 while its object has no instance; the
+# TruthValue states name that 0.
+modules:
+    os:
+        sysDescr_regex: '/^(?<hardware>\S+) GPON ONU stick/'
+        version: YMOD-MIB::ymodVersion.0
+        features: YMOD-MIB::ymodStockBase.0
+        features_template: 'stock base {{ YMOD-MIB::ymodStockBase.0 }}'
+    mempools:
+        additional_oids:
+            oids: YMOD-MIB::ymodMemTotal
+        data:
+            -
+                oid: YMOD-MIB::ymodMemFree
+                free: YMOD-MIB::ymodMemFree
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: free
+                descr: Memory
+                class: system
+            -
+                oid: YMOD-MIB::ymodMemBuffers
+                used: YMOD-MIB::ymodMemBuffers
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: buffers
+                descr: Buffers
+                class: buffers
+            -
+                oid: YMOD-MIB::ymodMemCached
+                used: YMOD-MIB::ymodMemCached
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: cached
+                descr: Cached
+                class: cached
+            -
+                oid: YMOD-MIB::ymodMemSlabReclaimable
+                used: YMOD-MIB::ymodMemSlabReclaimable
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: reclaimable
+                descr: Slab reclaimable
+                class: slab
+            -
+                oid: YMOD-MIB::ymodMemSlabUnreclaimable
+                used: YMOD-MIB::ymodMemSlabUnreclaimable
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: unreclaimable
+                descr: Slab unreclaimable
+                class: slab
+            -
+                oid: YMOD-MIB::ymodDaemonRss
+                used: YMOD-MIB::ymodDaemonRss
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: daemonRss
+                descr: odi daemon
+                class: process
+            -
+                oid: YMOD-MIB::ymodOmciAppRss
+                used: YMOD-MIB::ymodOmciAppRss
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: omciAppRss
+                descr: omci_app
+                class: process
+            -
+                oid: YMOD-MIB::ymodSshRss
+                used: YMOD-MIB::ymodSshRss
+                total: YMOD-MIB::ymodMemTotal
+                precision: 1024
+                index: sshRss
+                descr: SSH server
+                class: process
+    storage:
+        data:
+            -
+                size: YMOD-MIB::ymodConfigFsSize
+                free: YMOD-MIB::ymodConfigFsFree
+                units: 1024
+                index: ymodConfigFs
+                type: flash
+                descr: /var/config
+    sensors:
+        temperature:
+            data:
+                -
+                    oid: YMOD-MIB::ymodOpticsTemperature
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.2.1.{{ $index }}'
+                    index: ymodOpticsTemperature
+                    descr: Transceiver
+                    group: Optics
+                    divisor: 10
+        voltage:
+            data:
+                -
+                    oid: YMOD-MIB::ymodOpticsVoltage
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.2.2.{{ $index }}'
+                    index: ymodOpticsVoltage
+                    descr: Transceiver supply
+                    group: Optics
+                    divisor: 1000
+        current:
+            data:
+                -
+                    oid: YMOD-MIB::ymodOpticsBias
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.2.3.{{ $index }}'
+                    index: ymodOpticsBias
+                    descr: Laser bias
+                    group: Optics
+                    divisor: 1000000
+        dbm:
+            data:
+                -
+                    oid: YMOD-MIB::ymodOpticsTxPower
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.2.4.{{ $index }}'
+                    index: ymodOpticsTxPower
+                    descr: TX power
+                    group: Optics
+                    divisor: 100
+                -
+                    oid: YMOD-MIB::ymodOpticsRxPower
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.2.5.{{ $index }}'
+                    index: ymodOpticsRxPower
+                    descr: RX power
+                    group: Optics
+                    divisor: 100
+        state:
+            data:
+                -
+                    oid: YMOD-MIB::ymodGponState
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.1.{{ $index }}'
+                    index: ymodGponState
+                    descr: ONU state
+                    group: GPON
+                    state_name: ymodGponState
+                    states:
+                        - { value: 0, generic: 3, descr: unknown }
+                        - { value: 1, generic: 2, descr: O1 initial }
+                        - { value: 2, generic: 2, descr: O2 standby }
+                        - { value: 3, generic: 2, descr: O3 serial number }
+                        - { value: 4, generic: 2, descr: O4 ranging }
+                        - { value: 5, generic: 0, descr: O5 operation }
+                        - { value: 6, generic: 2, descr: O6 popup }
+                        - { value: 7, generic: 2, descr: O7 emergency stop }
+                -
+                    oid: YMOD-MIB::ymodGponAlarmLos
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.4.{{ $index }}'
+                    index: ymodGponAlarmLos
+                    descr: Loss of signal
+                    group: GPON alarms
+                    state_name: ymodGponAlarmLos
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: raised }
+                        - { value: 2, generic: 0, descr: clear }
+                -
+                    oid: YMOD-MIB::ymodGponAlarmLof
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.5.{{ $index }}'
+                    index: ymodGponAlarmLof
+                    descr: Loss of frame
+                    group: GPON alarms
+                    state_name: ymodGponAlarmLof
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: raised }
+                        - { value: 2, generic: 0, descr: clear }
+                -
+                    oid: YMOD-MIB::ymodGponAlarmLom
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.6.{{ $index }}'
+                    index: ymodGponAlarmLom
+                    descr: Loss of PLOAM sync
+                    group: GPON alarms
+                    state_name: ymodGponAlarmLom
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: raised }
+                        - { value: 2, generic: 0, descr: clear }
+                -
+                    oid: YMOD-MIB::ymodGponAlarmSf
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.7.{{ $index }}'
+                    index: ymodGponAlarmSf
+                    descr: Signal fail
+                    group: GPON alarms
+                    state_name: ymodGponAlarmSf
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: raised }
+                        - { value: 2, generic: 0, descr: clear }
+                -
+                    oid: YMOD-MIB::ymodGponAlarmSd
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.8.{{ $index }}'
+                    index: ymodGponAlarmSd
+                    descr: Signal degrade
+                    group: GPON alarms
+                    state_name: ymodGponAlarmSd
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 1, descr: raised }
+                        - { value: 2, generic: 0, descr: clear }
+                -
+                    oid: YMOD-MIB::ymodGponAlarmTxTooLong
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.9.{{ $index }}'
+                    index: ymodGponAlarmTxTooLong
+                    descr: TX too long
+                    group: GPON alarms
+                    state_name: ymodGponAlarmTxTooLong
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: raised }
+                        - { value: 2, generic: 0, descr: clear }
+                -
+                    oid: YMOD-MIB::ymodGponAlarmTxMismatch
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.10.{{ $index }}'
+                    index: ymodGponAlarmTxMismatch
+                    descr: TX mismatch
+                    group: GPON alarms
+                    state_name: ymodGponAlarmTxMismatch
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: raised }
+                        - { value: 2, generic: 0, descr: clear }
+                -
+                    oid: YMOD-MIB::ymodGponSignalDetect
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.13.{{ $index }}'
+                    index: ymodGponSignalDetect
+                    descr: Signal detect
+                    group: GPON
+                    state_name: ymodGponSignalDetect
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 0, descr: light }
+                        - { value: 2, generic: 2, descr: no light }
+                -
+                    oid: YMOD-MIB::ymodGponSync
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.14.{{ $index }}'
+                    index: ymodGponSync
+                    descr: Downstream sync
+                    group: GPON
+                    state_name: ymodGponSync
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 0, descr: in sync }
+                        - { value: 2, generic: 2, descr: no sync }
+                -
+                    oid: YMOD-MIB::ymodGponRecoveryState
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.17.{{ $index }}'
+                    index: ymodGponRecoveryState
+                    descr: PON stall recovery
+                    group: GPON
+                    state_name: ymodGponRecoveryState
+                    states:
+                        - { value: 1, generic: 0, descr: idle }
+                        - { value: 2, generic: 1, descr: stalled }
+                        - { value: 3, generic: 1, descr: recovering }
+                        - { value: 4, generic: 2, descr: blocked }
+                        - { value: 5, generic: 0, descr: disabled }
+                -
+                    oid: YMOD-MIB::ymodGponVlanFault
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.21.{{ $index }}'
+                    index: ymodGponVlanFault
+                    descr: VLAN fault
+                    group: GPON
+                    state_name: ymodGponVlanFault
+                    states:
+                        - { value: 0, generic: 0, descr: none }
+                        - { value: 2, generic: 2, descr: mismatch }
+                        - { value: 3, generic: 2, descr: unresolved }
+                        - { value: 4, generic: 2, descr: not applied }
+                        - { value: 6, generic: 2, descr: waiting }
+                -
+                    oid: YMOD-MIB::ymodFirmwareTrial
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.3.5.{{ $index }}'
+                    index: ymodFirmwareTrial
+                    descr: Firmware trial
+                    group: yMod
+                    state_name: ymodFirmwareTrial
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 1, descr: trial }
+                        - { value: 2, generic: 0, descr: committed }
+                -
+                    oid: YMOD-MIB::ymodOmciAppRunning
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.3.7.{{ $index }}'
+                    index: ymodOmciAppRunning
+                    descr: omci_app
+                    group: yMod
+                    state_name: ymodOmciAppRunning
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 0, descr: running }
+                        - { value: 2, generic: 2, descr: not running }
+                -
+                    oid: YMOD-MIB::ymodConfigState
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.3.9.{{ $index }}'
+                    index: ymodConfigState
+                    descr: Config apply
+                    group: yMod
+                    state_name: ymodConfigState
+                    states:
+                        - { value: 0, generic: 0, descr: idle }
+                        - { value: 1, generic: 1, descr: waits for confirm }
+                        - { value: 2, generic: 1, descr: trial }
+                -
+                    oid: YMOD-MIB::ymodHostLinkDropped
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.3.12.{{ $index }}'
+                    index: ymodHostLinkDropped
+                    descr: Host link
+                    group: yMod
+                    state_name: ymodHostLinkDropped
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: dropped }
+                        - { value: 2, generic: 0, descr: not dropped }
+                -
+                    oid: YMOD-MIB::ymodSafeModeActive
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.3.13.{{ $index }}'
+                    index: ymodSafeModeActive
+                    descr: Safe mode
+                    group: yMod
+                    state_name: ymodSafeModeActive
+                    states:
+                        - { value: 0, generic: 3, descr: not read }
+                        - { value: 1, generic: 2, descr: active }
+                        - { value: 2, generic: 0, descr: inactive }
+                -
+                    oid: YMOD-MIB::ymodRebootState
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.3.14.{{ $index }}'
+                    index: ymodRebootState
+                    descr: Reboot
+                    group: yMod
+                    state_name: ymodRebootState
+                    states:
+                        - { value: 0, generic: 0, descr: not needed }
+                        - { value: 1, generic: 1, descr: waiting }
+                        - { value: 2, generic: 2, descr: required }
+        runtime:
+            data:
+                -
+                    oid: YMOD-MIB::ymodGponStateDuration
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.2.{{ $index }}'
+                    index: ymodGponStateDuration
+                    descr: In ONU state
+                    group: GPON
+                    divisor: 60
+                -
+                    oid: YMOD-MIB::ymodKernelUptime
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.17.{{ $index }}'
+                    index: ymodKernelUptime
+                    descr: Kernel uptime
+                    group: yMod
+                    divisor: 6000
+        count:
+            data:
+                -
+                    oid: YMOD-MIB::ymodGponRecoveryActions
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.18.{{ $index }}'
+                    index: ymodGponRecoveryActions
+                    descr: PON recovery actions
+                    group: GPON
+                -
+                    oid: YMOD-MIB::ymodGponVlanChanges
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.23.{{ $index }}'
+                    index: ymodGponVlanChanges
+                    descr: VLAN changes by the OLT
+                    group: GPON
+                -
+                    oid: YMOD-MIB::ymodOmciAppRestarts
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.3.8.{{ $index }}'
+                    index: ymodOmciAppRestarts
+                    descr: omci_app restarts
+                    group: yMod
+                -
+                    oid: YMOD-MIB::ymodLoad1
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.7.{{ $index }}'
+                    index: ymodLoad1
+                    descr: Load average 1 min
+                    group: System
+                    divisor: 100
+                -
+                    oid: YMOD-MIB::ymodLoad5
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.8.{{ $index }}'
+                    index: ymodLoad5
+                    descr: Load average 5 min
+                    group: System
+                    divisor: 100
+                -
+                    oid: YMOD-MIB::ymodLoad15
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.9.{{ $index }}'
+                    index: ymodLoad15
+                    descr: Load average 15 min
+                    group: System
+                    divisor: 100
+                -
+                    oid: YMOD-MIB::ymodProcesses
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.20.{{ $index }}'
+                    index: ymodProcesses
+                    descr: Processes
+                    group: System
+                -
+                    oid: YMOD-MIB::ymodDaemonOpenFiles
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.23.{{ $index }}'
+                    index: ymodDaemonOpenFiles
+                    descr: odi daemon open files
+                    group: System
+        bitrate:
+            data:
+                # Counters: LibreNMS stores and shows their rate per second.
+                -
+                    oid: YMOD-MIB::ymodGponInOctets
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.15.{{ $index }}'
+                    index: ymodGponInOctets
+                    descr: PON in
+                    group: GPON
+                    multiplier: 8
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodGponOutOctets
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.1.16.{{ $index }}'
+                    index: ymodGponOutOctets
+                    descr: PON out
+                    group: GPON
+                    multiplier: 8
+                    rrd_type: DERIVE
+        percent:
+            data:
+                # Centiseconds of CPU time: their rate per second is percent.
+                -
+                    oid: YMOD-MIB::ymodCpuUser
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.10.{{ $index }}'
+                    index: ymodCpuUser
+                    descr: CPU user
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodCpuNice
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.11.{{ $index }}'
+                    index: ymodCpuNice
+                    descr: CPU nice
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodCpuSystem
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.12.{{ $index }}'
+                    index: ymodCpuSystem
+                    descr: CPU system
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodCpuIdle
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.13.{{ $index }}'
+                    index: ymodCpuIdle
+                    descr: CPU idle
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodCpuIoWait
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.14.{{ $index }}'
+                    index: ymodCpuIoWait
+                    descr: CPU I/O wait
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodCpuIrq
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.15.{{ $index }}'
+                    index: ymodCpuIrq
+                    descr: CPU interrupts
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodCpuSoftIrq
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.16.{{ $index }}'
+                    index: ymodCpuSoftIrq
+                    descr: CPU soft interrupts
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodDaemonCpu
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.22.{{ $index }}'
+                    index: ymodDaemonCpu
+                    descr: CPU odi daemon
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodOmciAppCpu
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.25.{{ $index }}'
+                    index: ymodOmciAppCpu
+                    descr: CPU omci_app
+                    group: CPU
+                    rrd_type: DERIVE
+                -
+                    oid: YMOD-MIB::ymodSshCpu
+                    num_oid: '.1.3.6.1.4.1.1187710599.1.5.27.{{ $index }}'
+                    index: ymodSshCpu
+                    descr: CPU SSH server
+                    group: CPU
+                    rrd_type: DERIVE
