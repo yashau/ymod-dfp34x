@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612241651Z"
+    LAST-UPDATED "202612241734Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -30,6 +30,9 @@ ymodMIB MODULE-IDENTITY
         Values read through the Realtek RTDRV interface are unverified
         until checked on a stick (docs/ymod-stick-tests.md, Testing on a
         stick)."
+    REVISION "202612241734Z"
+    DESCRIPTION
+        "Resource use: ymodResources and ymodResourceGroup."
     REVISION "202612241651Z"
     DESCRIPTION
         "The module's name and every descriptor start with ymod where
@@ -82,6 +85,7 @@ ymodGpon   OBJECT IDENTIFIER ::= { ymodObjects 1 }
 ymodOptics OBJECT IDENTIFIER ::= { ymodObjects 2 }
 ymodSystem OBJECT IDENTIFIER ::= { ymodObjects 3 }
 ymodEvent  OBJECT IDENTIFIER ::= { ymodObjects 4 }
+ymodResources OBJECT IDENTIFIER ::= { ymodObjects 5 }
 
 -- GPON
 
@@ -500,6 +504,261 @@ ymodProblems OBJECT-TYPE
         when there is nothing."
     ::= { ymodSystem 16 }
 
+-- Resource use
+
+-- One reading serves all of them, made when one is asked for and kept for
+-- a second. A value that can not be read has no instance.
+
+ymodMemTotal OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Memory the kernel manages (MemTotal of /proc/meminfo)."
+    ::= { ymodResources 1 }
+
+ymodMemFree OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Memory not used at all (MemFree)."
+    ::= { ymodResources 2 }
+
+ymodMemBuffers OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Block device cache (Buffers)."
+    ::= { ymodResources 3 }
+
+ymodMemCached OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Page cache (Cached). The files in /var, a ramfs, are in it and
+        can not be freed."
+    ::= { ymodResources 4 }
+
+ymodMemSlabReclaimable OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Kernel slab memory that can be freed (SReclaimable)."
+    ::= { ymodResources 5 }
+
+ymodMemSlabUnreclaimable OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Kernel slab memory that can not be freed (SUnreclaim)."
+    ::= { ymodResources 6 }
+
+ymodLoad1 OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "0.01"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Load average over 1 minute, in hundredths."
+    ::= { ymodResources 7 }
+
+ymodLoad5 OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "0.01"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Load average over 5 minutes, in hundredths."
+    ::= { ymodResources 8 }
+
+ymodLoad15 OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "0.01"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Load average over 15 minutes, in hundredths."
+    ::= { ymodResources 9 }
+
+ymodCpuUser OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time in user mode since the kernel started. The kernel
+        counts all of the ymodCpu objects by ticks of 10 ms, in 64
+        bits."
+    ::= { ymodResources 10 }
+
+ymodCpuNice OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time in user mode at low priority."
+    ::= { ymodResources 11 }
+
+ymodCpuSystem OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time in the kernel."
+    ::= { ymodResources 12 }
+
+ymodCpuIdle OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time idle."
+    ::= { ymodResources 13 }
+
+ymodCpuIoWait OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time idle while a process waited for I/O."
+    ::= { ymodResources 14 }
+
+ymodCpuIrq OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time in interrupts."
+    ::= { ymodResources 15 }
+
+ymodCpuSoftIrq OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time in soft interrupts, where the kernel handles frames."
+    ::= { ymodResources 16 }
+
+ymodKernelUptime OBJECT-TYPE
+    SYNTAX      TimeTicks
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Time since the kernel started; sysUpTime is the time since odi
+        daemon started."
+    ::= { ymodResources 17 }
+
+ymodConfigFsSize OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Size of the config partition, /var/config. No instance while it
+        is not mounted."
+    ::= { ymodResources 18 }
+
+ymodConfigFsFree OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Free space of the config partition."
+    ::= { ymodResources 19 }
+
+ymodProcesses OBJECT-TYPE
+    SYNTAX      Gauge32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Processes, kernel threads included."
+    ::= { ymodResources 20 }
+
+ymodDaemonRss OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Resident memory of odi daemon."
+    ::= { ymodResources 21 }
+
+ymodDaemonCpu OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time odi daemon used. Starts again at 0 with it, as
+        sysUpTime does."
+    ::= { ymodResources 22 }
+
+ymodDaemonOpenFiles OBJECT-TYPE
+    SYNTAX      Gauge32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Open file descriptors of odi daemon."
+    ::= { ymodResources 23 }
+
+ymodOmciAppRss OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Resident memory of omci_app. No instance while it does not
+        run."
+    ::= { ymodResources 24 }
+
+ymodOmciAppCpu OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time omci_app used. Starts again at 0 when omci_app starts
+        again."
+    ::= { ymodResources 25 }
+
+ymodSshRss OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "kB"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Resident memory of the SSH server (dropbear) that listens; its
+        sessions are processes of their own."
+    ::= { ymodResources 26 }
+
+ymodSshCpu OBJECT-TYPE
+    SYNTAX      Counter64
+    UNITS       "centiseconds"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "CPU time that SSH server used. Starts again at 0 when it starts
+        again."
+    ::= { ymodResources 27 }
+
 -- Objects sent in notifications only
 
 ymodEventAlarm OBJECT-TYPE
@@ -822,7 +1081,7 @@ ymodCompliance MODULE-COMPLIANCE
         "What odi implements."
     MODULE
         MANDATORY-GROUPS { ymodStatusGroup, ymodEventGroup,
-                           ymodNotificationGroup }
+                           ymodNotificationGroup, ymodResourceGroup }
     ::= { ymodCompliances 1 }
 
 ymodStatusGroup OBJECT-GROUP
@@ -872,5 +1131,20 @@ ymodNotificationGroup NOTIFICATION-GROUP
     DESCRIPTION
         "The notifications."
     ::= { ymodGroups 3 }
+
+ymodResourceGroup OBJECT-GROUP
+    OBJECTS {
+        ymodMemTotal, ymodMemFree, ymodMemBuffers, ymodMemCached,
+        ymodMemSlabReclaimable, ymodMemSlabUnreclaimable, ymodLoad1,
+        ymodLoad5, ymodLoad15, ymodCpuUser, ymodCpuNice, ymodCpuSystem,
+        ymodCpuIdle, ymodCpuIoWait, ymodCpuIrq, ymodCpuSoftIrq,
+        ymodKernelUptime, ymodConfigFsSize, ymodConfigFsFree, ymodProcesses,
+        ymodDaemonRss, ymodDaemonCpu, ymodDaemonOpenFiles, ymodOmciAppRss,
+        ymodOmciAppCpu, ymodSshRss, ymodSshCpu
+    }
+    STATUS      current
+    DESCRIPTION
+        "Resource use."
+    ::= { ymodGroups 4 }
 
 END

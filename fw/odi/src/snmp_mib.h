@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "events.h"
+#include "res.h"
 #include "snmp_ber.h"
 
 /* The enterprise arc: 1187710599 is an unregistered private number, not
@@ -31,6 +32,7 @@ struct mib_ctx {
 	/* PON port octets (0 in, 1 out), read when asked; 0 or rc. */
 	int (*octets)(void *ctx, int dir, uint64_t *v);
 	void *octx;
+	const struct res *(*res)(void); /* read when asked */
 };
 
 /* Answer one request datagram into out. Returns the response length,

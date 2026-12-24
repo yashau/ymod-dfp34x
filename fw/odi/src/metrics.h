@@ -14,11 +14,12 @@
 #include <poll.h>
 
 #include "events.h"
+#include "res.h"
 
 /* The whole request (line and headers) must fit. */
 #define HTTP_REQ_MAX 1024
 /* The response, headers included. */
-#define METRICS_OUT_MAX 10240
+#define METRICS_OUT_MAX 14336
 /* Room for the response headers in front of the body (one buffer). */
 #define HTTP_HEAD_MAX 192
 /* A connection gets this long for its request and our answer. */
@@ -45,6 +46,7 @@ struct metrics_in {
 	/* PON octets: dir 0 in, 1 out; 0 or -1 */
 	int (*octets)(void *ctx, int dir, uint64_t *v);
 	void *octx;
+	const struct res *(*res)(void); /* read when asked */
 };
 
 /* The exposition text (format 0.0.4); its length, or 0 if it did not

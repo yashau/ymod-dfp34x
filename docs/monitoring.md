@@ -147,6 +147,27 @@ read every 5 s:
 | `YMOD.1.3.15.0` | `ymodRebootReasons` | DisplayString | why: `<reason>: <text>; ...` ([What is not fine](#what-is-not-fine)); empty when none |
 | `YMOD.1.3.16.0` | `ymodProblems` | DisplayString | everything else that is not fine, the same way |
 
+`ymodResources` (`YMOD.1.5`), [resource use](#resource-use):
+
+| OID | Object | Syntax | Value |
+|---|---|---|---|
+| `YMOD.1.5.1.0` | `ymodMemTotal` | Gauge32, kB | `MemTotal` of `/proc/meminfo` |
+| `YMOD.1.5.2.0` | `ymodMemFree` | Gauge32, kB | `MemFree` |
+| `YMOD.1.5.3.0` | `ymodMemBuffers` | Gauge32, kB | `Buffers` |
+| `YMOD.1.5.4.0` | `ymodMemCached` | Gauge32, kB | `Cached`, the files in `/var` (a ramfs, never freed) included |
+| `YMOD.1.5.5.0` | `ymodMemSlabReclaimable` | Gauge32, kB | `SReclaimable` |
+| `YMOD.1.5.6.0` | `ymodMemSlabUnreclaimable` | Gauge32, kB | `SUnreclaim` |
+| `YMOD.1.5.7.0` .. `YMOD.1.5.9.0` | `ymodLoad1`, `ymodLoad5`, `ymodLoad15` | Gauge32, 0.01 | load average, 1, 5 and 15 min |
+| `YMOD.1.5.10.0` .. `YMOD.1.5.16.0` | `ymodCpuUser`, `Nice`, `System`, `Idle`, `IoWait`, `Irq`, `SoftIrq` | Counter64, 0.01 s | CPU time by mode since the kernel started |
+| `YMOD.1.5.17.0` | `ymodKernelUptime` | TimeTicks | since the kernel started |
+| `YMOD.1.5.18.0`, `YMOD.1.5.19.0` | `ymodConfigFsSize`, `ymodConfigFsFree` | Gauge32, kB | the config partition; no instance while it is not mounted |
+| `YMOD.1.5.20.0` | `ymodProcesses` | Gauge32 | processes, kernel threads included |
+| `YMOD.1.5.21.0` | `ymodDaemonRss` | Gauge32, kB | `odi daemon`'s resident memory (`VmRSS`) |
+| `YMOD.1.5.22.0` | `ymodDaemonCpu` | Counter64, 0.01 s | its CPU time |
+| `YMOD.1.5.23.0` | `ymodDaemonOpenFiles` | Gauge32 | its open file descriptors |
+| `YMOD.1.5.24.0`, `YMOD.1.5.25.0` | `ymodOmciAppRss`, `ymodOmciAppCpu` | as above | `omci_app`'s; no instance while it does not run |
+| `YMOD.1.5.26.0`, `YMOD.1.5.27.0` | `ymodSshRss`, `ymodSshCpu` | as above | the listening dropbear's; a session is a process of its own |
+
 `ymodEvent` (`YMOD.1.4`), accessible-for-notify (in traps only):
 
 | OID | Object | Value |
@@ -241,6 +262,20 @@ Every metric, in output order:
 | `ymod_reboot` | gauge | `reason`, `need`: `required`, `advised`, `pending` | 1 while a reboot is needed for that [reason](#what-is-not-fine) | per reason, when known |
 | `ymod_problem` | gauge | `reason` | 1 while that [state](#what-is-not-fine) holds | per reason, when known |
 | `ymod_reasserts_total` | counter | `what`: `storm_control`, `mac_table`, `br0_port`, `mgmt_trap` | what something else on the stick changed and odi put back | always |
+| `ymod_memory_total_bytes` | gauge | | `MemTotal` of `/proc/meminfo` | value read |
+| `ymod_memory_free_bytes` | gauge | | `MemFree` | value read |
+| `ymod_memory_buffers_bytes` | gauge | | `Buffers` | value read |
+| `ymod_memory_cached_bytes` | gauge | | `Cached`, the files in `/var` included | value read |
+| `ymod_memory_slab_reclaimable_bytes` | gauge | | `SReclaimable` | value read |
+| `ymod_memory_slab_unreclaimable_bytes` | gauge | | `SUnreclaim` | value read |
+| `ymod_load1`, `ymod_load5`, `ymod_load15` | gauge | | load average | value read |
+| `ymod_cpu_seconds_total` | counter | `mode`: `user`, `nice`, `system`, `idle`, `iowait`, `irq`, `softirq` | CPU time since the kernel started | value read |
+| `ymod_uptime_seconds` | gauge | | seconds since the kernel started | value read |
+| `ymod_filesystem_size_bytes`, `ymod_filesystem_free_bytes` | gauge | `mount`: `/var/config` | the config partition | mounted |
+| `ymod_processes` | gauge | | processes, kernel threads included | value read |
+| `ymod_process_resident_memory_bytes` | gauge | `process`: `odi` (the daemon), `omci_app`, `dropbear` (the listener) | `VmRSS` | per process, while it runs |
+| `ymod_process_cpu_seconds_total` | counter | `process` | CPU time; from 0 again when the process restarts | per process, while it runs |
+| `ymod_process_open_fds` | gauge | `process`: `odi` | open file descriptors | value read |
 
 The daemon's own counters restart at 0 with it; the PON byte counters are
 the switch's and do not. Label values are printable ASCII
@@ -253,9 +288,27 @@ ymod_optics_rx_power_dbm < -27                        # weak signal
 increase(ymod_vlan_changes_total[1h]) > 0             # the OLT changed the VLAN
 max by (instance) (ymod_vlan_fault) == 1              # VLAN fault: no or doubtful service
 max by (instance) (ymod_reboot{need="required"}) == 1 # down or wrong until a reboot
+ymod_memory_free_bytes + ymod_memory_buffers_bytes + ymod_memory_cached_bytes < 8e6   # memory runs out
+deriv(ymod_process_resident_memory_bytes{process="odi"}[6h]) > 1   # odi grows: over 3.6 kB an hour
+1 - rate(ymod_cpu_seconds_total{mode="idle"}[5m])     # CPU in use, 0 to 1
 ymod_problem == 1                                     # everything else that is not fine
 ymod_firmware_bank{bank="running"} != ignoring(bank) ymod_firmware_bank{bank="committed"}   # trial boot
 ```
+
+### Resource use
+
+`ymodResources` and the metrics from `ymod_memory_total_bytes` on come from
+one reader (`fw/odi/src/res.c`), so they agree. It reads when a poll asks for
+one of them, at most once a second: 8 files in `/proc` and `/var/run`, two
+directory listings and one `statfs`. None of them touches the flash.
+
+- The kernel counts CPU time by its 10 ms tick: work that is over between
+  two ticks is not seen, so a process that wakes briefly and often may show
+  less than it uses.
+- `omci_app` is the one `odi daemon` last saw (every 5 s), so there is none
+  without `identity.gpon_sn`.
+- `/var` has no size: it is a ramfs. What it holds is in `Cached`. This
+  kernel has no `MemAvailable`; its steal and guest times are always 0.
 
 ## Syslog
 

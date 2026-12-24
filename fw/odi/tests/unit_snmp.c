@@ -348,6 +348,14 @@ static int fake_octets(void *ctx, int dir, uint64_t *v)
 	return 0;
 }
 
+/* every value known */
+static const struct res *fake_res(void)
+{
+	static struct res r;
+
+	return &r;
+}
+
 static void ctx_init(struct mib_ctx *c)
 {
 	memset(&tst, 0, sizeof(tst));
@@ -381,6 +389,7 @@ static void ctx_init(struct mib_ctx *c)
 	c->gpon_sn = "ABCD00000001";
 	c->olt_mode = 1;
 	c->octets = fake_octets;
+	c->res = fake_res;
 }
 
 /* A request: pdu, e1, e2, OIDs ended by OIDS_END: typed, because the
@@ -523,7 +532,7 @@ static void test_mib(void)
 	CHECK(sm.reqid == 0x6A486C86);
 	/* GetBulk past the end: endOfMibView, and it stops repeating */
 	n = req(in, sizeof(in), "public", SNMP_PDU_GETBULK, 0, 10,
-		"1.3.6.1.4.1.1187710599.1.3.15.0", OIDS_END);
+		"1.3.6.1.4.1.1187710599.1.5.26.0", OIDS_END);
 	r = snmp_answer(in, n, out, sizeof(out), &c);
 	CHECK(r > 0 && snmp_parse(out, r, &sm) == 0 && sm.nvb == 2);
 	CHECK(sm.vb[1].v.type == SNMP_ENDOFMIBVIEW);
