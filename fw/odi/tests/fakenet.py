@@ -11,8 +11,10 @@
            agent: test suites run in parallel, so no fixed port
 
 The ports go to DIR/ports as name=port lines once all are bound. Each
-NTP or DNS query is logged to DIR/ntp.log or DIR/dns.log. Exits on
-SIGTERM or after --timeout seconds.
+NTP or DNS query is logged to DIR/ntp.log or DIR/dns.log. DIR/ntp-late,
+when there, holds two times in seconds: how late an NTP request is read
+(before its receive stamp) and the reply sent (after its transmit stamp),
+as on a loaded host. Exits on SIGTERM or after --timeout seconds.
 
 usage: fakenet.py --dir DIR [--name host=ip]... [--timeout S]
 """
@@ -32,6 +34,15 @@ def ntp_ts(t):
     t += NTP_DELTA
     sec = int(t)
     return struct.pack("!II", sec & 0xFFFFFFFF, int((t - sec) * 2**32) & 0xFFFFFFFF)
+
+
+def ntp_late(d):
+    try:
+        with open(os.path.join(d, "ntp-late")) as f:
+            read, send = f.read().split()
+            return float(read), float(send)
+    except FileNotFoundError:
+        return 0.0, 0.0
 
 
 def ntp_reply(req, kod):
@@ -100,7 +111,10 @@ def main():
             if kind in ("ntp", "kod"):
                 with open(os.path.join(a.dir, "ntp.log"), "a") as f:
                     f.write("%s %d\n" % (kind, peer[1]))
+                read, send = ntp_late(a.dir)
+                time.sleep(read)
                 r = ntp_reply(data, kind == "kod")
+                time.sleep(send)
                 if r:
                     s.sendto(r, peer)
             elif kind == "dns":
