@@ -4,12 +4,16 @@
 ---
 >  744:	04110107 	bal	b64 <omci_MaintainVlanTable+0xb64>
 >  748:	00621825 	or	v1,v1,v0
-860a861,868
+860a861,872
 >  b64:	00104080 	sll	t0,s0,0x2
 >  b68:	02284021 	addu	t0,s1,t0
 >  b6c:	8d080000 	lw	t0,0(t0)
 >  b70:	8fa90024 	lw	t1,36(sp)
 >  b74:	afa30020 	sw	v1,32(sp)
->  b78:	01284825 	or	t1,t1,t0
->  b7c:	03e00008 	jr	ra
->  b80:	afa90024 	sw	t1,36(sp)
+>  b78:	24020fa9 	li	v0,4009
+>  b7c:	12020002 	beq	s0,v0,b88 <omci_MaintainVlanTable+0xb88>
+>  b80:	2402fffe 	li	v0,-2
+>  b84:	01224824 	and	t1,t1,v0
+>  b88:	01284825 	or	t1,t1,t0
+>  b8c:	03e00008 	jr	ra
+>  b90:	afa90024 	sw	t1,36(sp)

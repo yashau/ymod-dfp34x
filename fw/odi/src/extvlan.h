@@ -67,10 +67,11 @@ void rl_state(const struct hw_ro *h, FILE *out);
  * rtk_rg_cvlan_add: the members only. The untag set stays what RG had
  * (the CPU port), so with vlan.mode pvid the service VLAN reaches the LAN
  * port tagged and an untagged router never sees it. The 2C3's pf_rtk
- * writes both. The image carries a copy of pf_rg.ko patched to add the
- * untag set to the one RG had (fw/image/patches/pf-rg-untag.patch); odi
- * init bind-mounts it over the stock module before it loads pf_rg.ko
- * (not in safe mode, which loads the stock one). */
+ * writes both. The image carries a copy of pf_rg.ko patched to write the
+ * LAN port's untag bit as the rules give it
+ * (fw/image/patches/pf-rg-untag.patch); odi init bind-mounts it over the
+ * stock module before it loads pf_rg.ko (not in safe mode, which loads the
+ * stock one). */
 #define RG_STOCK "/lib/modules/pf_rg.ko"
 #define RG_PATCHED "/lib/odi/pf_rg.ko"
 

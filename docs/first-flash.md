@@ -657,7 +657,7 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
     its meters and the MIB counters; the bridge-mode reads below; the switch's
     whole VLAN table and RG's, as runs of VLANs that read the same (`vlan
     2-4095: member=0x9 untag=0x0 fid=1`, `rg-vlan 1: ivl=0 member=0x9
-    untag=0x9 customer=0`); every switch and RG share meter, as runs (`meter
+    untag=0x9`); every switch and RG share meter, as runs (`meter
     0-7: rate=1000 ifg=0 mode=pps`, `rg-meter 0-7: rate=2000 ifg=1`; RG's
     only as many as the switch has, as RG logs a
     `RT_ERR_RG_SHAREMETER_GET_FAILED` line for each meter it lacks, and
@@ -757,7 +757,7 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
   and from RG and whether VLANs are on (`pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1
   vlan-function=1`); for VLANs 4009, 4001, 66 and the LAN PVID, the
   member and untagged ports and FID in the switch and in RG (`vlan 4009
-  member=9 untag=0 fid=1 rg ivl=0 member=9 untag=0 customer=0`, port masks);
+  member=9 untag=0 fid=1 rg ivl=0 member=9 untag=0`, port masks);
   `br0`'s MAC in the L2 table, looked up in the FID of the LAN PVID and of
   VLAN 4009, where RG keeps it (`l2 br0 vid 1 fid 1: port=3 flags=0x4
   index=37`, or `miss`; port 3 is the CPU, flag 0x4 static); RG's storm control entries and

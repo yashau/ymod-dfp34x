@@ -25,7 +25,7 @@ patch passes four checks or the build fails:
 | `ext-vlan-off` | `lib/omci/mib_ExtVlanTagOperCfgData.so` | ME 171 never attached ([The ME 171 attach](ymod-vlan.md)) | pvid mode |
 | `rate-limiter-pir` | `lib/omci/mib_Dot1RateLimiter.so` | the OLT's rate limits as max(CIR,PIR), bursts as max(CBS,PBS), or 0x3fff when both are 0; stock reads CIR and CBS alone, so an OLT that sets only PIR gets a 0-kbps meter ([calix-axos.md](calix-axos.md#storm-control)) | every mode, not safe mode |
 | `libomci-mib` | `lib/libomci_mib.so` | the same for the meters' second writer ([The second rate writer](#patched-stock-binaries)), and the pvid downstream untag ([pvid downstream](ymod-vlan.md)) | every mode, not safe mode |
-| `pf-rg-untag` | `lib/modules/pf_rg.ko` | the VLAN untag sets written ([The untag sets](ymod-vlan.md)); the function's section moves to the end of the file and grows by 32 bytes for the code | every mode, not safe mode |
+| `pf-rg-untag` | `lib/modules/pf_rg.ko` | the VLAN untag sets written ([The untag sets](ymod-vlan.md)); the function's section moves to the end of the file and grows by 48 bytes for the code | every mode, not safe mode |
 | `omci-no-settime` | `bin/omci_app` | the OLT's Synchronize time never sets the clock ([The OLT's time](#patched-stock-binaries)) | every mode, not safe mode |
 
 **The second rate writer.** `mib_Dot1RateLimiter.so`'s handler sets nothing
