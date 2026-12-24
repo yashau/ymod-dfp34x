@@ -1449,7 +1449,7 @@ void test_rate(void)
 	setenv("FAKE_RATE_FAIL", "1", 1);
 	sim_sync(&c, &t, &mono, 1800, 122000);
 	unsetenv("FAKE_RATE_FAIL");
-	CHECK(fake.rate == 0 && t.rate_s == 0 && t.st == TS_SYNCED && fake.clock_off == 0);
+	CHECK(fake.rate == 0 && t.rate_s == 0 && t.st == TS_SYNCED && fake.slew_left == -219600);
 	fake_reset();
 }
 
