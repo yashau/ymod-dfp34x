@@ -157,7 +157,8 @@ All `show` commands are read-only, except `counters --clear`.
 | `pf_rg` | whether the `pf_rg` untag-write patch is loaded |
 | `sfp app` | odi daemon's hold on the kernel's SFP user app |
 | `omci_app` | `running (pid N)` or `not running` |
-| `banks` | U-Boot bank variables |
+| `banks` | the firmware on each bank, and which one runs, is committed or is on trial at the next boot ([status](#system-firmware)) |
+| `olt version` | the software version the OLT is told for the running bank |
 | `confirm` | only while an `apply --confirm` waits: `armed` or `trial boot`, seconds left |
 | `reboot` | only when a reboot changes something: `needed for: <keys>`, the reboot keys whose `odi.toml` value differs from what this boot runs (none in safe mode) |
 | `safe mode`, `fault`, `reboot`, `trial` | last, one line for each other thing on `odi daemon`'s [list of what is not fine](monitoring.md#what-is-not-fine), a fault with how long it has lasted; none when all is well |
@@ -648,20 +649,29 @@ trial guard stopped
 
 `bank N is already committed` when it is.
 
-**status**: running bank, the U-Boot variables, trial and guard state.
+**status**: running bank, what each bank holds, the software version the OLT
+is told, trial and guard state.
 
 ```
 running     bank 0 (mtd4 kernel, mtd5 rootfs)
-sw_commit   1
-sw_tryactive-
-sw_active   ...
-sw_version0 ...
-sw_version1 ...
+banks       0: yMod 0.1.0+g411080a1b2c3 (running); 1: stock V1.1.4-250620 (committed)
+olt version V1.1.4-250620
 trial       yes: bank 0 runs once; a reboot returns to bank 1
 guard       armed: reboots in 141 s unless healthy (timeout 180 s)
   health    init ok, ssh ok, daemon ok, omci_app ok, host link ok, host unicast none yet
   keep it:  odi system firmware install --commit
 ```
+
+`banks`: the running bank's version comes from its own manifest, the other
+bank's from the image on it, whoever wrote that. Instead of a version it can
+say `no valid image` (empty, half written or damaged), `unknown firmware` (an
+image that is neither yMod nor stock) or `unknown (<reason>)`. An image has no
+overall checksum, so a version does not prove the rest of the bank intact.
+`trial at the next boot` marks an armed bank.
+
+`olt version` is what `flash get OMCI_SW_VER1` (bank 0) or `OMCI_SW_VER2`
+(bank 1) answers `omci_app` ([versions](ymod-omci.md)); it says nothing about
+the firmware on the bank.
 
 Guard states: `armed`, `stood down: the boot was healthy`, `stopped:
 committed`, `rebooting: <reason>`, `not armed (no <file>)`; `trial       no

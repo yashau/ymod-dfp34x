@@ -650,6 +650,19 @@ static int lx_mtd_erase(void *ctx, int fd, unsigned long off, unsigned long len)
 	return ioctl(fd, (ioctl_req)MEMERASE, &ei) < 0 ? -errno : 0;
 }
 
+static long lx_mtd_read(void *ctx, int num, unsigned long off, void *buf, unsigned long len)
+{
+	int fd = lx_mtd_open(ctx, num, 0);
+	long n;
+
+	if (fd < 0)
+		return fd;
+	if ((n = pread(fd, buf, len, (off_t)off)) < 0)
+		n = -errno;
+	close(fd);
+	return n;
+}
+
 static int lx_reboot(void *ctx)
 {
 	(void)ctx;
@@ -873,6 +886,7 @@ struct hw *hw_linux(void)
 	h.mtd_open = lx_mtd_open;
 	h.mtd_info = lx_mtd_info;
 	h.mtd_erase = lx_mtd_erase;
+	h.mtd_read = lx_mtd_read;
 	h.clock_now = lx_clock_now;
 	h.clock_step = lx_clock_step;
 	h.clock_slew = lx_clock_slew;

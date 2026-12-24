@@ -161,14 +161,14 @@ fw/lint.sh fuzz FUZZER=xml FUZZ_TIME=3600   # one long fuzzing run
 
 | Target | What it does |
 | --- | --- |
-| `test` | unit and the shell suites (`SUITES`: `tests/cli.sh`, `boot.sh`, `guard.sh`, `lognet.sh`, `attn.sh`, `debug.sh`) with GCC ASan+UBSan (no recovery), `_FORTIFY_SOURCE=3`, `-fstack-protector-strong`; replays every fuzz seed; checks `coverage.tsv` (`tests/coverage.sh`). `fw/build.sh` runs it too. |
+| `test` | unit and the shell suites (`SUITES`: `tests/cli.sh`, `banks.sh`, `boot.sh`, `guard.sh`, `lognet.sh`, `attn.sh`, `debug.sh`) with GCC ASan+UBSan (no recovery), `_FORTIFY_SOURCE=3`, `-fstack-protector-strong`; replays every fuzz seed; checks `coverage.tsv` (`tests/coverage.sh`). `fw/build.sh` runs it too. |
 | `analyze` | GCC `-fanalyzer` on every file, built both with fake and with real hardware. |
 | `tidy` | clang-tidy with `fw/odi/.clang-tidy`. Each disabled check has a comment saying why. |
 | `scan` | clang's scan-build with the security, unix and nullability checkers. |
 | `cppcheck` | `--enable=all --inconclusive`; `fw/odi/cppcheck.supp` gives the reason for each suppression. |
 | `format-check` / `format` | clang-format with `fw/odi/.clang-format`. These run on the host with mise's clang-format, not in the lint image: `mise exec -- make -C fw/odi format`. |
 | `test-clang`, `test-msan`, `test-valgrind` | the suites under clang ASan+UBSan (with implicit-conversion, local-bounds, nullability), MSan, and Valgrind memcheck (leaks, fds, origins). `sanitize` runs all three. |
-| `fuzz-ci`, `fuzz`, `afl` | libFuzzer harnesses `fuzz/fuzz_*.c`, one per untrusted-input parser: TOML config, vendor XML import, U-Boot env, the RTDRV and procfs decoders, CLI argv, SNMP request datagrams, image manifests, `/metrics` HTTP requests, resource files in `/proc`. `fuzz_apply` runs the config life cycle: `odi init` on an arbitrary `odi.toml`, then `config apply` of an arbitrary `pending.toml` (and `applied.toml`); it checks that an invalid config changes nothing, that `applied.toml` ends equal to what was applied, and that a second apply writes no hardware. `fuzz` runs one for as long as you like, `afl` runs it under AFL++. |
+| `fuzz-ci`, `fuzz`, `afl` | libFuzzer harnesses `fuzz/fuzz_*.c`, one per untrusted-input parser: TOML config, vendor XML import, U-Boot env, the RTDRV and procfs decoders, CLI argv, SNMP request datagrams, image manifests, the image on a firmware bank, `/metrics` HTTP requests, resource files in `/proc`. `fuzz_apply` runs the config life cycle: `odi init` on an arbitrary `odi.toml`, then `config apply` of an arbitrary `pending.toml` (and `applied.toml`); it checks that an invalid config changes nothing, that `applied.toml` ends equal to what was applied, and that a second apply writes no hardware. `fuzz` runs one for as long as you like, `afl` runs it under AFL++. |
 | `cov` | llvm-cov over the host suites: `build/cov/report.txt`, `build/cov/html/`. Fails when the lines of `src/` covered fall below `COV_MIN` (80 %). |
 | `DEBUG=1 <target>` | any of the above on the debug build (`-DODI_DEBUG`, `src/dbg.c`). `test` also runs every suite on a debug `odi-host` (`test-debug`), and `lint` runs the analysers on the debug build too (`lint-debug`). |
 

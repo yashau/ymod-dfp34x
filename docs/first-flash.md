@@ -392,9 +392,8 @@ Expected within the first minute or so: `root=31:<trial bank>` and
 
 ```
 running     bank 0 (mtd4 kernel, mtd5 rootfs)
-sw_commit   1
-sw_tryactive-
-...
+banks       0: yMod <version> (running); 1: stock V1.1.4-250620 (committed)
+olt version V1.1.4-250620
 trial       yes: bank 0 runs once; a reboot returns to bank 1
 guard       armed: reboots in 141 s unless healthy (timeout 180 s)
   health    init ok, ssh ok, daemon ok, omci_app ok, host link ok, host unicast ok
@@ -402,9 +401,8 @@ guard       armed: reboots in 141 s unless healthy (timeout 180 s)
 ```
 
 and, a few seconds later, `guard       stood down: the boot was healthy`.
-`sw_tryactive` shows `-` or `2` (the value runs into the label:
-`sw_tryactive2`): U-Boot has already reset it. The `sw_version`
-lines keep stock's version string: odi leaves them alone, so the OLT sees
+No bank is marked `trial at the next boot`: U-Boot has already reset
+`sw_tryactive`. `olt version` stays stock's version string, so the OLT sees
 what it already accepted.
 
 **If SSH doesn't answer**, or the stick is reachable but `ssh root@` is

@@ -1537,6 +1537,19 @@ static int fk_mtd_erase(void *ctx, int fd, unsigned long off, unsigned long len)
 	return 0;
 }
 
+static long fk_mtd_read(void *ctx, int num, unsigned long off, void *buf, unsigned long len)
+{
+	int fd = fk_mtd_open(ctx, num, 0);
+	long n;
+
+	if (fd < 0)
+		return fd;
+	if ((n = pread(fd, buf, len, (off_t)off)) < 0)
+		n = -errno;
+	close(fd);
+	return n;
+}
+
 /* The fake wall clock: the host's plus an offset, kept in
  * ODI_FAKE_ROOT/fake/clock (so that it carries across processes; a test
  * writes it to start a "boot" in 1970) or, without a root, in fake. */
@@ -1818,6 +1831,7 @@ struct hw *fake_hw(void)
 	h.mtd_open = fk_mtd_open;
 	h.mtd_info = fk_mtd_info;
 	h.mtd_erase = fk_mtd_erase;
+	h.mtd_read = fk_mtd_read;
 	h.clock_now = fk_clock_now;
 	h.clock_step = fk_clock_step;
 	h.clock_slew = fk_clock_slew;

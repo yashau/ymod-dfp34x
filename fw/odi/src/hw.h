@@ -62,6 +62,9 @@ struct hw {
 	int (*mtd_open)(void *ctx, int num, int rw);
 	int (*mtd_info)(void *ctx, int fd, unsigned long *size, unsigned long *erase);
 	int (*mtd_erase)(void *ctx, int fd, unsigned long off, unsigned long len);
+	/* len bytes at off of /dev/mtd<num>, opened read-only for this one
+	 * read: the bytes read, or -errno. */
+	long (*mtd_read)(void *ctx, int num, unsigned long off, void *buf, unsigned long len);
 	/* The wall clock (there is no RTC): read it in microseconds since
 	 * the epoch, step it by delta, or slew it by delta with adjtime().
 	 * 0 or -errno. */
@@ -102,6 +105,7 @@ struct hw_ro {
 	void *ctx;
 	long (*read_file)(void *ctx, const char *path, char *buf, unsigned long cap);
 	int (*find_pid)(void *ctx, const char *comm);
+	long (*mtd_read)(void *ctx, int num, unsigned long off, void *buf, unsigned long len);
 };
 
 static inline struct hw_ro hw_readonly(const struct hw *h)
@@ -112,6 +116,7 @@ static inline struct hw_ro hw_readonly(const struct hw *h)
 	r.ctx = h->ctx;
 	r.read_file = h->read_file;
 	r.find_pid = h->find_pid;
+	r.mtd_read = h->mtd_read;
 	return r;
 }
 
