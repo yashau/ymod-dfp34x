@@ -1322,7 +1322,7 @@ both	rtdrv	rtk_rate_stormControlPortEnable_set	a	switch.storm_control.broadcast,
 2iy3	rtdrv	rtk_rg_cpuPortForceTrafficCtrl_get	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
 2iy3	rtdrv	rtk_rg_cpuPortForceTrafficCtrl_set	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
 2iy3	rtdrv	rtk_rg_cvlan_add	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
-2iy3	rtdrv	rtk_rg_cvlan_del	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
+2iy3	rtdrv	rtk_rg_cvlan_del	a	management.extra_addresses	-	-	-	-	-	-	pf_rg's VLAN 4009, before a live management.* change adds the first RG LAN interface there
 2iy3	rtdrv	rtk_rg_cvlan_get	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
 2iy3	rtdrv	rtk_rg_dhcpClientInfo_set	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
 2iy3	rtdrv	rtk_rg_dhcpRequest_set	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)

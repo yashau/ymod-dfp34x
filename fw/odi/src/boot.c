@@ -600,8 +600,17 @@ static int step_rg_acls(const struct hw *h, FILE *o, const unsigned char *macp)
 /* management.address and up to 4 extra addresses */
 #define RG_LAN_MAX 5
 
+/* Once the OLT has given it rules, pf_rg.ko has written nearly every VID
+ * with rtk_rg_cvlan_add, 4009 too, and lanInterface_add refuses a VLAN so
+ * written. An interface_del deletes its VLAN with it, so an address
+ * changes live on the VLAN it is on; with no interface on 4009 (the first
+ * extra address beside a management.vlan) pf_rg's 4009 is in the way.
+ * free4009: no LAN interface is on 4009, so what pf_rg wrote there can go
+ * first, as an interface_del there does. Never another VID: it may be the
+ * service's, which is why management.vlan waits for a boot, where the
+ * interface comes before pf_rg's rules. */
 static int rg_lan_add(const struct hw *h, FILE *o, const char *pfx, const unsigned char mac[6],
-		      const char *cidr, int vlan, int32_t *idx, int *n)
+		      const char *cidr, int vlan, int free4009, int32_t *idx, int *n)
 {
 	struct rt_rg_lan c;
 	uint8_t buf[RT_BUF_MAX];
@@ -627,7 +636,18 @@ static int rg_lan_add(const struct hw *h, FILE *o, const char *pfx, const unsign
 	c.vlan_pri = -1;
 	c.mtu = 1500;
 	rt_enc_rg_lan(buf, &c, -1);
-	if ((rc = rt_do_rg(&h->rt, RT_RG_LAN_ADD, buf))) {
+	rc = rt_do_rg(&h->rt, RT_RG_LAN_ADD, buf);
+	if (rc == RT_RG_ERR_USED_BY_CVLAN && !vlan && free4009) {
+		rt_enc_rg_cvlan_del(buf, RG_LAN_VLAN);
+		if ((rc = rt_do_set(&h->rt, RT_RG_CVLAN_DEL, buf))) {
+			fprintf(o, "%srtk_rg_cvlan_del %d failed: %s\n", pfx, RG_LAN_VLAN,
+				rt_strerr(rc, e, sizeof(e)));
+			return 1;
+		}
+		rt_enc_rg_lan(buf, &c, -1);
+		rc = rt_do_rg(&h->rt, RT_RG_LAN_ADD, buf);
+	}
+	if (rc) {
 		fprintf(o, "%srtk_rg_lanInterface_add %s vlan %u failed: %s\n", pfx, cidr, c.vlan,
 			rt_strerr(rc, e, sizeof(e)));
 		return 1;
@@ -691,8 +711,8 @@ static int rg_lan_save(const int32_t *idx, int n)
  * once (a second delete of an index answers RT_ERR_RG_INVALID_PARAM).
  * An interface whose delete fails stays recorded, so the next call
  * tries it again. */
-int rg_lan_set(const struct hw *h, const struct cfg *c, const unsigned char *macp, const char *pfx,
-	       FILE *o)
+int rg_lan_set(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp,
+	       const char *pfx, FILE *o)
 {
 	/* now[i] is written before it is read: n counts what is set */
 	int32_t old[RG_LAN_MAX * 2], now[RG_LAN_MAX * 2] = { 0 };
@@ -700,7 +720,7 @@ int rg_lan_set(const struct hw *h, const struct cfg *c, const unsigned char *mac
 	unsigned char mac[6];
 	char e[48];
 	int k = K("management.extra_addresses"), nold = rg_lan_load(old, RG_LAN_MAX * 2), n = 0;
-	int fails = 0, i, rc;
+	int fails = 0, i, rc, free4009;
 	unsigned x;
 
 	for (i = 0; i < nold; i++) {
@@ -715,14 +735,16 @@ int rg_lan_set(const struct hw *h, const struct cfg *c, const unsigned char *mac
 			fprintf(o, "%sRG LAN interface %d deleted\n", pfx, (int)old[i]);
 		}
 	}
+	free4009 = !fails;
 	if (dev_mac(h, macp, "/sys/class/net/br0/address", mac)) {
 		fprintf(o, "%sbr0's MAC unknown: RG LAN interface not added; failed\n", pfx);
 		fails++;
 	} else {
-		fails += rg_lan_add(h, o, pfx, mac, cfg_str(c, K("management.address")),
-				    (int)cfg_int(c, K("management.vlan")), now, &n);
+		fails += rg_lan_add(h, o, pfx, mac, cfg_str(c, K("management.address")), vlan,
+				    free4009, now, &n);
 		for (x = 0; x < cfg_list_n(c, k); x++)
-			fails += rg_lan_add(h, o, pfx, mac, cfg_list_item(c, k, x), 0, now, &n);
+			fails += rg_lan_add(h, o, pfx, mac, cfg_list_item(c, k, x), 0,
+					    free4009 && vlan && !x, now, &n);
 	}
 	if (rg_lan_save(now, n)) {
 		fprintf(o, "%s%s: %s\n", pfx, odi_path(P_RGLAN), strerror(errno));
@@ -901,7 +923,7 @@ static int init_steps(const struct hw *h, FILE *o)
 	struct omci_argv av;
 	char e[200], why[128];
 	unsigned char mac[6], *macp = NULL;
-	int fails = 0, cfg_ok, safe = 0, r;
+	int fails = 0, cfg_ok, safe = 0, r, vlan;
 #ifdef ODI_DEBUG
 	int skip_rg;
 #endif
@@ -1017,6 +1039,7 @@ rg_done:
 	 * interface (402420), the gateway service ports (40243c), then the
 	 * address on br0 (4024a0). */
 	STEP(o, "management");
+	vlan = (int)cfg_int(c, K("management.vlan"));
 	/* br0's MAC onto eth0.2 first, before it joins br0. Linux 2.6.30's
 	 * bridge passes a unicast frame up to br0 only when its forwarding
 	 * database has a local entry for the destination, and local entries
@@ -1050,11 +1073,11 @@ rg_done:
 		if (!skip_rg)
 #endif
 		{
-			fails += rg_lan_set(h, c, macp, "odi init:   ", o);
+			fails += rg_lan_set(h, c, vlan, macp, "odi init:   ", o);
 			fails += step_rg_gwsvc(h, o);
 			fails += step_mgmt_trap(h, o, macp);
 		}
-		fails += apply_mgmt(cfg_defaults(), c, h, o) != 0;
+		fails += apply_mgmt(cfg_defaults(), c, vlan, h, o) != 0;
 	}
 	/* stock startup 402e94..402ecc writes "0" here; boa's "echo 3 >
 	 * /proc/power_flag" is the first thing its firmware upload handler

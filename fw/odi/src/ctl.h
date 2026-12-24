@@ -32,6 +32,9 @@ int load_applied(struct cfg *c);
  * shim, odi sshd, show) reads this. Without P_BOOTED (no odi init this
  * boot) the applied config. 0 or -1. */
 int load_running(struct cfg *c);
+/* Of that, one reboot-class integer: *v is k as odi init booted with it,
+ * or c's without P_BOOTED. 0 or -1 (printed). */
+int running_int(const struct cfg *c, int k, long long *v);
 /* odi init: c's reboot-class keys become P_BOOTED. 0 or 1 (printed). */
 int write_booted(const struct cfg *c);
 /* The reboot-class keys whose startup value differs from the running

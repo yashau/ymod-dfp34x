@@ -352,8 +352,8 @@ it per key):
 
 | Class | `config apply` does | Keys |
 |---|---|---|
-| `live` | applies it to the running stick at once; daemon keys on the daemon's next pass (1 s) | `[management]`, `[switch]`, `[pon]`, `[snmp]`, `[log]`, `[ntp]`, `[metrics]`, `host.speed`, `host.duplex`, `host.flow_control`, `ssh.authorized_keys` |
-| `reboot` | writes that key into the startup config at once (no other key); used from the next boot. Until then everything runs on the boot's value: `omci_app` (also when `odi daemon` restarts it), the `flash` shim, `odi sshd`, `show` | `[identity]`, `[omci]` (including `omci.debug`), `[vlan]`, `host.sds_mode`, `ssh.port`, `[system]` |
+| `live` | applies it to the running stick at once; daemon keys on the daemon's next pass (1 s) | `[management]` (but `management.vlan`), `[switch]`, `[pon]`, `[snmp]`, `[log]`, `[ntp]`, `[metrics]`, `host.speed`, `host.duplex`, `host.flow_control`, `ssh.authorized_keys` |
+| `reboot` | writes that key into the startup config at once (no other key); used from the next boot. Until then everything runs on the boot's value: `omci_app` (also when `odi daemon` restarts it), the `flash` shim, `odi sshd`, `show` | `[identity]`, `[omci]` (including `omci.debug`), `[vlan]`, `management.vlan`, `host.sds_mode`, `ssh.port`, `[system]` |
 | `+ confirm` | refused without `--confirm <time>`: the change can cut off management | `identity.mac`, `identity.mac_key`, `host.*`, `management.address`, `management.vlan`, `management.extra_addresses`, `ssh.*`, `switch.learning_limit` |
 
 `odi config apply` never restarts `omci_app`: as on the stock base,
@@ -500,8 +500,8 @@ covers the lockout traps in [AGENTS.md](../AGENTS.md#lockout-traps):
 | VLAN filtering enabled while port 0's PVID is 0 | `odi` never enables VLAN filtering on its own; in pvid mode with no VID known `omci_app` runs with its manual PVID off, as in auto, and `management.vlan` or an RG VLAN is never taken as the OLT's VID |
 | A `LAN_SDS_MODE` the host can't link with | the default is `auto`, which keeps searching; any change to `host.sds_mode` needs `--confirm <time>` and is reboot-class: the old mode comes back on the following boot if nobody confirms (replaces `sds_confirm` in `rc.local`). Forced 2.5G (4) is not offered on its own |
 | `ELAN_MAC_ADDR` without a matching `MAC_KEY` | `identity.mac` and `mac_key` are editable but must change together (both `auto` or both set), only with `--confirm`; in the trial boot, if `omci_app` is gone at three checks in a row (it exits on `mac_check fail`), `odi` restores the old startup config and reboots |
-| Management address or VLAN, SSH keys | live + confirm |
-| SSH port | reboot + confirm |
+| Management address, SSH keys | live + confirm |
+| Management VLAN, SSH port | reboot + confirm |
 
 During a trial after an `identity.mac` change, `omci_app` missing at three
 checks in a row (5 s apart; it exits on `mac_check fail`) rolls back at once.

@@ -961,6 +961,12 @@ static void test_rtdrv_rg(void)
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_intf_del(b, 3);
 	BUF_IS(b, RT_RG_INTF_DEL, { 0, 3 });
+	/* cvlan_del: a set, 13222, the VID alone */
+	CHECK(rt_calls[RT_RG_CVLAN_DEL].opt == 13222 && rt_calls[RT_RG_CVLAN_DEL].len == 4 &&
+	      rt_calls[RT_RG_CVLAN_DEL].dir == 's');
+	memset(b, 0xee, sizeof(b));
+	rt_enc_rg_cvlan_del(b, 4009);
+	BUF_IS(b, RT_RG_CVLAN_DEL, { 0, 4009 });
 
 	/* an 'r' call goes out as a getsockopt with the whole struct and
 	 * comes back with it; the get and set paths refuse it, and it
