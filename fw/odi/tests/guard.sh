@@ -322,6 +322,38 @@ sleep 0.5
 has '^state=committed$' "$T/run/trial-guard"
 lacks '^reboot' "$T/log"
 has '^run /bin/nv.real setenv sw_commit 1$' "$T/log"
+rm "$R/fake/sw_commit"
+
+# -- installing commits the running bank: refused while the guard has not
+# passed it, done once it has
+mkdir -p "$R/dev"
+for m in 4 6; do head -c 16384 /dev/zero >"$R/dev/mtd$m"; done
+for m in 5 7; do head -c 65536 /dev/zero >"$R/dev/mtd$m"; done
+head -c 65536 /dev/urandom >"$T/img"
+cat >"$T/img.manifest" <<EOF
+device = "dfp-34x-2iy3"
+version = "v1"
+commit = "0123456789abcdef0123456789abcdef01234567"
+build_time = 1765000000
+payload_sha256 = "$(printf '%064d' 0)"
+image_size = 65536
+image_sha256 = "$(sha256sum <"$T/img" | cut -d' ' -f1)"
+partition_size = 65536
+padded_md5 = "$(md5sum <"$T/img" | cut -d' ' -f1)"
+EOF
+boot
+FAKE_OMCI=1 run 0 init
+run 1 system firmware install --manifest "$T/img.manifest" "$T/img"
+has 'bank 1 is on trial and its guard has not passed it yet' "$T/out"
+has '^state=armed$' "$T/run/trial-guard"
+lacks 'nv.real' "$T/log"
+lacks '^erase ' "$T/log"
+daemon_up
+wait_state healthy
+run 0 system firmware install --manifest "$T/img.manifest" "$T/img"
+has '^sw_commit was not the running bank: set to 1$' "$T/out"
+has '^state=committed$' "$T/run/trial-guard"
+rm "$R/fake/sw_commit"
 
 # -- sw_commit changed under the guard (the environment is re-read each check)
 boot

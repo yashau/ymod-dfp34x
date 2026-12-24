@@ -2,15 +2,17 @@
  *
  *   install --manifest <rootfs.bin.manifest> [<file>]
  *       Check the build's sidecar manifest (this device, well-formed,
- *       built for this partition size), stream the rootfs image (stdin,
+ *       built for this partition size), make sw_commit the running bank
+ *       if it is not (or write nothing), stream the rootfs image (stdin,
  *       or file) into the inactive bank's rootfs MTD one erase block at a
  *       time (no copy in RAM), erase the rest of the partition, check the
  *       image's size and the partition's MD5 against the manifest's
  *       image_size and padded_md5, copy the running kernel to the
  *       inactive kernel MTD and check it, then set sw_tryactive: the next
  *       boot tries the new bank once, a power cycle after that returns to
- *       the committed bank. tools/flash-inactive-bank.sh, without the
- *       copy in /var/tmp.
+ *       the running bank. Refused while a trial is armed, or while the
+ *       guard has not passed the running one.
+ *       tools/flash-inactive-bank.sh, without the copy in /var/tmp.
  *   install --commit
  *       After a trial boot that works: sw_commit = the running bank.
  *   status

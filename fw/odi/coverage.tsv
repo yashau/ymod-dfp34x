@@ -488,7 +488,7 @@ both	proc	/proc/sys/net/ipv6/*	d	-	-	-	-	-	-	-	fixed: IPv6 off (design); router 
 both	proc	/proc/sys/net/{core,ipv4 tcp/conntrack}	d	-	-	-	-	-	-	-	router sysctls (rc10)
 both	proc	/proc/sys/kernel/hotplug	d	-	-	-	-	-	-	-	fixed mdev (rcS)
 both	uboot-env	sw_active	c	-	-	-	-	-	-	-	running bank (odi system firmware status)
-both	uboot-env	sw_commit	c	-	-	-	-	-	-	-	committed bank; set only by odi system firmware install --commit
+both	uboot-env	sw_commit	c	-	-	-	-	-	-	-	committed bank; set only by odi system firmware install
 both	uboot-env	sw_tryactive	c	-	-	-	-	-	-	-	one-shot trial bank; set only by odi system firmware install
 both	uboot-env	sw_version0	c	-	-	-	-	-	-	-	bank 0 version (OMCI software image ME); left alone (owner): the OLT keeps seeing stock's string; a 0 reads as stock 2IY3's V1.1.4-250620
 both	uboot-env	sw_version1	c	-	-	-	-	-	-	-	as sw_version0

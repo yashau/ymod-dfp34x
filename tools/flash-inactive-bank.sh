@@ -1,20 +1,30 @@
 #!/bin/sh
-# Run ON THE STICK. Writes /var/tmp/rootfs-mod.bin to the inactive bank, copies
-# the running kernel next to it, verifies both, and arms a one-time trial boot.
+# Run ON THE STICK, on a stock base (on yMod: odi system firmware install).
+# Writes /var/tmp/rootfs-mod.bin to the inactive bank, copies the running
+# kernel next to it, verifies both, and arms a one-time trial boot.
 #
 #   tools/stick-ssh.sh 'cat > /var/tmp/rootfs-mod.bin' < rootfs-mod.bin
 #   tools/stick-ssh.sh 'sh -s <expected-padded-md5>' < tools/flash-inactive-bank.sh
 #
 # <expected-padded-md5> is printed by tools/build-rootfs.sh (or tools/padded-md5.py).
-# Nothing is committed: a power cycle after the trial boot returns to the
-# current bank. Commit with `nv setenv sw_commit <bank>` once it works.
+# Before the first erase, sw_commit (the bank of every normal boot) is made the
+# running bank if it is not, or nothing is written. So a power cut while
+# writing, and a power cycle after the trial boot, return to the running bank;
+# with a trial of the other bank still armed from earlier (sw_tryactive), after
+# one failed boot of it. The new bank is not committed: do that with
+# `nv setenv sw_commit <bank>` once it works.
 
 IMG=/var/tmp/rootfs-mod.bin
 WANT=$1
 
 fail() { echo "ERROR: $*"; exit 1; }
+# nv_is <name> <value>: the whole line, as nv prints its errors (which also
+# hold a "=<n>") on stdout
+nv_is() { nv getenv "$1" | grep -q "^$1=$2\$"; }
+nv_set() { nv setenv "$1" "$2" && nv_is "$1" "$2"; }
 
 [ -n "$WANT" ] || fail "usage: sh -s <expected-padded-md5>"
+[ ! -f /bin/nv.real ] || fail "this is yMod, whose nv refuses bank variables: use odi system firmware install; nothing written"
 [ -f "$IMG" ] || fail "$IMG not found"
 
 if grep -q "root=31:5" /proc/cmdline; then
@@ -24,7 +34,15 @@ elif grep -q "root=31:7" /proc/cmdline; then
 else
 	fail "cannot tell which bank is running"
 fi
-echo "running bank $((1 - BANK)), writing bank $BANK (mtd$K_DST kernel, mtd$R_DST rootfs)"
+RUN=$((1 - BANK))
+echo "running bank $RUN, writing bank $BANK (mtd$K_DST kernel, mtd$R_DST rootfs)"
+
+KEPT="boot settings untouched"
+if ! nv_is sw_commit $RUN; then
+	nv_set sw_commit $RUN || fail "cannot set sw_commit to the running bank $RUN; nothing written"
+	echo "sw_commit was not the running bank: set to $RUN"
+	KEPT="only sw_commit changed"
+fi
 
 echo "erasing rootfs mtd$R_DST"
 flash_eraseall /dev/mtd$R_DST > /dev/null || fail "erase mtd$R_DST"
@@ -32,7 +50,7 @@ cat "$IMG" > /dev/mtd$R_DST || fail "write mtd$R_DST"
 rm -f "$IMG"   # free RAM before handling the kernel
 GOT=$(md5sum /dev/mtdblock$R_DST | cut -d" " -f1)
 echo "rootfs md5 $GOT (want $WANT)"
-[ "$GOT" = "$WANT" ] || fail "rootfs verify failed, boot settings untouched"
+[ "$GOT" = "$WANT" ] || fail "rootfs verify failed, $KEPT"
 
 echo "erasing kernel mtd$K_DST, copying $K_SRC"
 flash_eraseall /dev/mtd$K_DST > /dev/null || fail "erase mtd$K_DST"
@@ -40,8 +58,8 @@ cat $K_SRC > /dev/mtd$K_DST || fail "write mtd$K_DST"
 KS=$(md5sum $K_SRC | cut -d" " -f1)
 KD=$(md5sum /dev/mtdblock$K_DST | cut -d" " -f1)
 echo "kernel md5 $KD (want $KS)"
-[ "$KS" = "$KD" ] || fail "kernel verify failed, boot settings untouched"
+[ "$KS" = "$KD" ] || fail "kernel verify failed, $KEPT"
 
-nv setenv sw_tryactive $BANK
+nv_set sw_tryactive $BANK || fail "cannot set sw_tryactive"
 echo "armed: sw_tryactive=$(nv getenv sw_tryactive | cut -d= -f2), sw_commit=$(nv getenv sw_commit | cut -d= -f2)"
 echo "reboot to try bank $BANK; commit afterwards with: nv setenv sw_commit $BANK"
