@@ -1240,8 +1240,10 @@ static int fk_insmod(void *ctx, const char *path)
 
 static int fk_run(void *ctx, char *const argv[])
 {
-	char line[512];
+	const char *root = getenv("ODI_FAKE_ROOT");
+	char line[512], p[512];
 	const char *rc;
+	FILE *f;
 	size_t o = 0;
 	int i;
 
@@ -1250,8 +1252,22 @@ static int fk_run(void *ctx, char *const argv[])
 	for (i = 0; argv[i] && o < sizeof(line) - 1; i++)
 		o += (size_t)snprintf(line + o, sizeof(line) - o, "%s%s", i ? " " : "", argv[i]);
 	logf_("run %s", line);
-	rc = getenv("FAKE_RUN_RC");
-	return rc ? (int)str_num(rc, INT_MIN, INT_MAX) : 0;
+	if ((rc = getenv("FAKE_RUN_RC")))
+		return (int)str_num(rc, INT_MIN, INT_MAX);
+	/* sw_commit is stored where /dev/mtd1 reads it from ($FAKE_NV_LOST: nv
+	 * claims success, the environment keeps the old value) */
+	if (root && i == 4 && !strcmp(argv[1], "setenv") && !strcmp(argv[2], "sw_commit") &&
+	    !getenv("FAKE_NV_LOST")) {
+		snprintf(p, sizeof(p), "%s/fake", root);
+		(void)mkdir(p, 0755);
+		snprintf(p, sizeof(p), "%s/fake/sw_commit", root);
+		if (!(f = fopen(p, "w")))
+			return 5; /* nv's own status when it can't store */
+		fprintf(f, "%s\n", argv[3]);
+		if (fclose(f))
+			return 5;
+	}
+	return 0;
 }
 
 static int fk_bridge(void *ctx, const char *br, const char *port, const unsigned char *mac,
@@ -1322,6 +1338,7 @@ static int fk_mtd_erase(void *ctx, int fd, unsigned long off, unsigned long len)
 	unsigned long o;
 
 	(void)ctx;
+	logf_("erase 0x%lx", off);
 	memset(ff, 0xff, sizeof(ff));
 	if (off % sizeof(ff) || len % sizeof(ff))
 		return -EINVAL;

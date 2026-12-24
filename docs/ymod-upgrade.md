@@ -41,24 +41,31 @@ sidecar: an image without one, or for another device, is refused, so
    one from `root=31:<N>` on the kernel command line.
 3. If `sw_tryactive` is already 0 or 1 (a trial armed by `odi`, or by an
    OLT before `odi`), it refuses: reboot into that trial first.
-4. The image (stdin, or the file) is streamed into the inactive rootfs MTD
+4. If `sw_commit` is not the running bank (a trial boot not committed yet),
+   the bank about to be written is the one a power cycle boots. So
+   `nv.real setenv sw_commit <running bank>` comes before the first erase
+   and is read back; if that fails, nothing is written. This commits the
+   running trial, so it is refused while
+   [the trial guard](#the-trial-guard) has not passed it.
+5. The image (stdin, or the file) is streamed into the inactive rootfs MTD
    one erase block at a time, padded with `0xff`; the rest of the partition is
    erased; the image's size must equal `image_size` and the partition's MD5
    `padded_md5`, which binds the sidecar to these bytes. An image larger
    than the partition stops it.
-5. The running kernel is copied to the inactive kernel MTD and checked (the
+6. The running kernel is copied to the inactive kernel MTD and checked (the
    kernel must match the rootfs's modules).
-6. `nv.real setenv sw_tryactive <bank>`: the next boot tries the new bank
-   once; a power cycle after that returns to the committed bank.
+7. `nv.real setenv sw_tryactive <bank>`: the next boot tries the new bank
+   once; a power cycle after that returns to the bank that ran the install.
 
-Any failure before step 6 leaves the boot settings alone ("bank N is not
-usable now"). After the trial boot works, `odi system firmware install
---commit` sets `sw_commit` to the running bank (nothing to do if it already
-is). `odi system firmware status` prints the running bank, the variables,
-whether this boot is a trial and the guard's state. `sw_version0/1` are
-what the OLT is told ([decision 30](ymod-decisions.md)), not what runs: odi never updates
-them, so they can name an older stock release than the stock base.
-Nothing else may touch the bank variables: not the OLT, not `nv` from a shell.
+Any failure before step 7 arms nothing ("bank N is not usable now") and
+leaves the boot settings alone but for step 4's `sw_commit`. After the trial
+boot works, `odi system firmware install --commit` sets `sw_commit` to the
+running bank (nothing to do if it already is). `odi system firmware status`
+prints the running bank, the variables, whether this boot is a trial and the
+guard's state. `sw_version0/1` are what the OLT is told
+([decision 30](ymod-decisions.md)), not what runs: odi never updates them, so
+they can name an older stock release than the stock base. Nothing else may
+touch the bank variables: not the OLT, not `nv` from a shell.
 
 ## The trial guard
 
