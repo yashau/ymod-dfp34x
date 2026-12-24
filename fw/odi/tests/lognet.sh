@@ -126,7 +126,7 @@ wait_for 'omci says hi' "$S"
 hasE '^<30>1 20[^ ]+Z stick1 omci_app 1234 - - omci says hi$' "$S"
 # a PON state change: an event with structured data
 echo 2 >"$R/fake/pon_state"
-wait_for 'O2 standby' "$S"
+wait_for 'O5 operation -> O2 standby' "$S"
 hasE "^<29>1 20[^ ]+Z stick1 odi $dpid gpon \[gpon@1187710599 state=\"O2\" prev=\"O5\"\] PON state O5 operation -> O2 standby\$" "$S"
 echo 5 >"$R/fake/pon_state"
 wait_for 'O2 standby -> O5 operation' "$S"

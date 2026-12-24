@@ -72,7 +72,9 @@ allowed_sources = ["127.0.0.0/8"]
 sys_name = "stick"
 trap_receivers = ["127.0.0.1:$TPORT"]
 EOF
-echo 0 >"$T/run/init-done" # odi init ran, and nothing in it failed
+# as odi init leaves them: nothing in it failed, and what it ran with
+echo 0 >"$T/run/init-done"
+cp "$T/cfg/odi.toml" "$T/run/booted.toml"
 ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" ODI_DEVLOG="$T/devlog" \
 	"$ODI" daemon --foreground >"$T/daemon" 2>&1 &
 dpid=$!

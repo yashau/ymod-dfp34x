@@ -27,12 +27,14 @@ This:
 4. checks the toolchain and audit themselves (`fw/scripts/test-audit.sh`);
 5. runs the binaries under qemu-user (`fw/scripts/smoke.sh`);
 6. drives an interactive ash through a pty to test Tab completion of odi's
-   words, with BusyBox and odi built for the host
+   words and safe mode's login message, with BusyBox and odi built for the
+   host
    (`fw/scripts/test-busybox-complete.sh`);
 7. runs yash on a pseudo-terminal under qemu-user
    (`fw/scripts/test-yash.sh`, `test-yash.py`): line editing with each
-   compiled-in terminal type, history across sessions, and Tab completion
-   of yash's built-ins and of `odi` (the built `fw/out/odi`, under qemu);
+   compiled-in terminal type, history across sessions, Tab completion of
+   yash's built-ins and of `odi` (the built `fw/out/odi`, under qemu), and
+   the login message;
 8. tests the image assembler on a synthetic stock rootfs
    (`fw/scripts/test-image.sh`).
 
