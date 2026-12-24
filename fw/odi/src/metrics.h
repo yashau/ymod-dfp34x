@@ -19,7 +19,7 @@
 /* The whole request (line and headers) must fit. */
 #define HTTP_REQ_MAX 1024
 /* The response, headers included. */
-#define METRICS_OUT_MAX 14336
+#define METRICS_OUT_MAX 10240
 /* Room for the response headers in front of the body (one buffer). */
 #define HTTP_HEAD_MAX 192
 /* A connection gets this long for its request and our answer. */

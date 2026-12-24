@@ -146,7 +146,7 @@ in `odi show` have not been proven on a stick yet.
 #### Monitoring ([monitoring.md](docs/monitoring.md))
 
 - SNMPv2c agent, read-only, with YMOD-MIB (GPON state and alarms, optics,
-  firmware banks, `omci_app`, config state) and traps
+  firmware banks, `omci_app`, config state, memory, CPU) and traps
   ([SNMP](docs/monitoring.md#snmp)).
 - Prometheus `/metrics` on TCP 9100
   ([metrics](docs/monitoring.md#prometheus-metrics)).
