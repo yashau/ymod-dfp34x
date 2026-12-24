@@ -42,7 +42,7 @@ static int last_cfg_state = -1;
 static int rolled_before; /* a rollback in the boot before, to report */
 static int rolled_reload; /* the next reload is a rollback's */
 static const struct hw *hw;
-#define DESCR_FMT "DFP-34X-2IY3 GPON ONU stick, odi %s, stock base %s"
+#define DESCR_FMT "DFP-34X-2IY3 GPON ONU stick, yMod %s, stock base %s"
 static char base[40]; /* stock_base(): odi is the firmware; this is what it is built on */
 /* room for the format with both strings at their longest */
 static char descr[sizeof(DESCR_FMT) + sizeof(ODI_VERSION) + sizeof(base)];
@@ -446,7 +446,7 @@ static void send_trap(const struct ev *ev)
 			cold_pending |= 1u << k;
 }
 
-/* odiVlanVid (pvid.h): what the OLT's rule said, and what odi did; rep:
+/* ymodVlanVid (pvid.h): what the OLT's rule said, and what odi did; rep:
  * the repeat's suffix. */
 static void vlan_report(const struct ev *ev, const char *rep)
 {
@@ -525,7 +525,7 @@ static void vlan_report(const struct ev *ev, const char *rep)
 }
 
 /* Each event is one log line: the MSGID and the SD-ID are the event's
- * name (as the ODI-MIB notification), the SD-PARAMs its values. */
+ * name (as the YMOD-MIB notification), the SD-PARAMs its values. */
 static void report(const struct ev *ev, unsigned grace)
 {
 	const struct odi_stat *s = &ev_stat;

@@ -468,7 +468,7 @@ with net-snmp (`snmpwalk`, `snmptrapd`; the router itself, or a PC behind
 it), and for step 4 a moment where losing the internet connection is fine
 (ask the user first). `10.0.2.1` is the stick's management address and
 `10.0.2.2` the machine with net-snmp below; use your own. Copy
-[`fw/odi/mib/ODI-MIB.txt`](../fw/odi/mib/ODI-MIB.txt) to that machine.
+[`fw/odi/mib/YMOD-MIB.txt`](../fw/odi/mib/YMOD-MIB.txt) to that machine.
 
 **1. Enable the agent** (community and receiver are examples):
 
@@ -481,20 +481,20 @@ On `10.0.2.2`, start a trap receiver (it prints every trap):
 
 ```sh
 printf 'disableAuthorization yes\n' > trapd.conf
-snmptrapd -f -Lo -C -c trapd.conf -M +. -m +ODI-MIB udp:162
+snmptrapd -f -Lo -C -c trapd.conf -M +. -m +YMOD-MIB udp:162
 ```
 
 **2. Walk it:**
 
 ```sh
-snmpwalk -v2c -c s3cret -M +. -m +ODI-MIB 10.0.2.1 .1.3.6.1
+snmpwalk -v2c -c s3cret -M +. -m +YMOD-MIB 10.0.2.1 .1.3.6.1
 ```
 
 Expected: about 41 lines, `SNMPv2-MIB::sysDescr.0 = STRING: DFP-34X-2IY3
-GPON ONU stick, ...`, `ODI-MIB::odiGponState.0 = INTEGER: o5Operation(5)`,
+GPON ONU stick, ...`, `YMOD-MIB::ymodGponState.0 = INTEGER: o5Operation(5)`,
 every alarm `false(2)`, and the optics close to `odi show optics` (RX power
-in 0.01 dBm: `-2000` is -20.00 dBm). Compare `odiGponState`,
-`odiGponAlarm*` and `odiOptics*` with `odi show pon` and `odi show optics`
+in 0.01 dBm: `-2000` is -20.00 dBm). Compare `ymodGponState`,
+`ymodGponAlarm*` and `ymodOptics*` with `odi show pon` and `odi show optics`
 (they come from the same calls, so a mismatch is a bug, not a layout
 problem). `snmpbulkwalk` with the same arguments must print the same
 objects. A wrong community (`-c x`) gets `Timeout`.
@@ -502,7 +502,7 @@ objects. A wrong community (`-c x`) gets `Timeout`.
 **3. DOM to the host.** On the host (a MikroTik: `/interface ethernet
 monitor sfp1`; Linux: `ethtool -m <ifname>`), read the stick's optical
 readings twice, a minute apart, with the fibre in. Expected: RX and TX power
-present and close to `odiOpticsRxPower`/`odiOpticsTxPower`, and the values
+present and close to `ymodOpticsRxPower`/`ymodOpticsTxPower`, and the values
 move a little between reads (they are live). On the new image `sfpapp` is
 not running (`/proc/lan_sds/sfp_app` is 1, as stock), so this shows the
 kernel keeps A2h fresh by itself. If the host shows nothing or values that
@@ -510,10 +510,10 @@ never change, report `cat /proc/lan_sds/sfp_app; cat /proc/lan_sds/dump_mirror`
 next to the host's output.
 
 **4. Pull the fibre** for about 30 seconds, then put it back. Expected on
-the trap receiver, within a second or two of pulling it: `odiGponDown`
-(`odiGponState` not `o5Operation`), `odiAlarmRaised` with `odiEventAlarm =
-los(1)` (perhaps `lof` too) and `odiRxPowerLow`; after putting it back and
-ranging: `odiAlarmCleared`, `odiRxPowerNormal`, `odiGponUp`. On the stick,
+the trap receiver, within a second or two of pulling it: `ymodGponDown`
+(`ymodGponState` not `o5Operation`), `ymodAlarmRaised` with `ymodEventAlarm =
+los(1)` (perhaps `lof` too) and `ymodRxPowerLow`; after putting it back and
+ranging: `ymodAlarmCleared`, `ymodRxPowerNormal`, `ymodGponUp`. On the stick,
 `timeout 120 odi log -f` shows the same events as lines like
 `GPON down: the ONU is in O1, not O5` with `[gponDown@1187710599 state="1"
 since="0"]` (they go to the log ring, not the kernel log; don't read
@@ -529,11 +529,11 @@ fibre is out.
 timeout 10 tools/stick-ssh.sh 'odi set pon.link_drop.enable true; odi config apply'
 ```
 
-Pull the fibre. Expected: `odiHostLinkDown` on the trap receiver, and about
+Pull the fibre. Expected: `ymodHostLinkDown` on the trap receiver, and about
 10 s after the pull the **host's** SFP port goes link-down (the router shows
 the port down, not only without traffic). Put the fibre back: once the ONU
 is in O5 (and at least 30 s after the drop) the link comes up again and
-`odiHostLinkRestored` arrives about 5 s later. Report whether the host saw
+`ymodHostLinkRestored` arrives about 5 s later. Report whether the host saw
 the link go down, and how long each step took. If the host's port stays up
 with no traffic, `rtk_port_adminEnable_set` doesn't drop the SerDes on this
 chip: turn the feature off again (`odi set pon.link_drop.enable false; odi
@@ -550,7 +550,7 @@ timeout 20 tools/stick-ssh.sh 'odi set snmp.trap_receivers nms.lan nx.invalid;
 
 Expected: one `trapReceiver` warning, `trap receiver nx.invalid does not
 resolve (no such name)`, and none for `nms.lan`. Briefly pull the fibre:
-`odiGponDown` reaches `snmptrapd` as in step 4. Report the log lines and
+`ymodGponDown` reaches `snmptrapd` as in step 4. Report the log lines and
 whether the trap arrived. Set the receiver back to its address afterwards.
 
 ### PON stall recovery and /metrics
@@ -562,7 +562,7 @@ timeout 10 tools/stick-ssh.sh 'odi set metrics.enable true; odi config apply'
 ```
 
 From the management machine: `curl -s http://10.0.2.1:9100/metrics`.
-Expected: `odi_gpon_state 5`, every `odi_gpon_alarm` 0, and the optics
+Expected: `ymod_gpon_state 5`, every `ymod_gpon_alarm` 0, and the optics
 matching `odi show optics` in base units (RX power in dBm, bias in
 amperes). `curl -s -o /dev/null -w '%{http_code}' -X POST
 http://10.0.2.1:9100/metrics` prints 405. Report the scrape and
@@ -622,5 +622,5 @@ times, each within a minute of power-on (before the daemon has run 120 s).
 `SAFE MODE: 3 boots in a row were not healthy` on the console; then
 `odi show system` says SAFE MODE, `pidof omci_app` prints nothing, SSH
 works on 192.168.1.1 with the baked key, and a trap receiver or syslog
-server set up in `odi.toml` gets `odiSafeMode`. Then `odi system safe-mode
+server set up in `odi.toml` gets `ymodSafeMode`. Then `odi system safe-mode
 off; reboot`: a normal boot, the PON back in O5. Report each step.

@@ -1,5 +1,5 @@
 /* What is not simply fine, or waits for a reboot: one list, which the
- * log, the traps, SNMP (odiRebootState, odiRebootReasons, odiProblems),
+ * log, the traps, SNMP (ymodRebootState, ymodRebootReasons, ymodProblems),
  * /metrics, `odi show status` and the SSH login message all read, so
  * they cannot disagree.
  *
@@ -72,8 +72,8 @@ void at_reset(void);
 
 /* The items' names (SD and SNMP: "oldVlan"; metrics: "old_vlan"). */
 const char *at_name(int id);
-const char *at_label(int id);  /* odi_reboot's, odi_problem's reason */
-int at_num(int id);            /* odiEventReason */
+const char *at_label(int id);  /* ymod_reboot's, ymod_problem's reason */
+int at_num(int id);            /* ymodEventReason */
 const char *at_title(int id);  /* FAULT, TRIAL, REBOOT REQUIRED... */
 const char *at_need(int id);   /* required, advised, pending; "" a problem */
 int at_reboot(int id);         /* a reason for a reboot */
@@ -83,7 +83,7 @@ int at_sev(int id);            /* LS_*, of its event */
  * (repeat s; 0 never): TRAP_REBOOT.. with arg the item. */
 int at_events(long long now, unsigned repeat, struct ev *out, int n, int max);
 
-/* odiRebootState: 0 no, 1 yes (pending or advised), 2 required; -1 not
+/* ymodRebootState: 0 no, 1 yes (pending or advised), 2 required; -1 not
  * known. */
 int at_reboot_state(void);
 /* "config: ...; image: ..." of the reboot reasons (reboot 1) or the

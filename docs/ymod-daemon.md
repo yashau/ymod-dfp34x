@@ -88,8 +88,8 @@ host link.
   was reached since the daemon started: a stick that never gets to O5 (a
   wrong serial, a new install) stays reachable, and so does one that is
   power-cycled during an outage.
-- `odiHostLinkDown` is sent before the link goes down; recoveries during
-  the outage can't leave, so `odiHostLinkRestored` follows 5 s after the
+- `ymodHostLinkDown` is sent before the link goes down; recoveries during
+  the outage can't leave, so `ymodHostLinkRestored` follows 5 s after the
   link is back, with the current ONU state.
 - A daemon that stops brings the link up; a daemon that starts finds it
   down (it died while down) and brings it up.
@@ -103,7 +103,7 @@ else gets the ONU going again. With `pon.recovery.enable` (off by default until 
 been in O2..O4 for `stall` seconds without a break the daemon escalates:
 
 1. restart `omci_app` (the same restart as when it dies; its exit and
-   start are not reported as `odiOmciAppDown`/`odiOmciAppUp`, the
+   start are not reported as `ymodOmciAppDown`/`ymodOmciAppUp`, the
    recovery trap says it);
 2. if the ONU is still stuck after the wait, reset the PON the way the
    stock `boa` does when the serial or password changes (2IY3 `boa`
@@ -124,7 +124,7 @@ action an hour, not a storm. Only O5 ends an episode: it logs the recovery
 O7 are the fibre's or the OLT's problem (and the
 [link drop's](#host-link-drop)): no action is taken there, the stall timer
 starts again on the next O2..O4, and the backoff of an episode with
-actions carries on. Each action is an `odiPonRecovery` trap and an event in the log
+actions carries on. Each action is a `ymodPonRecovery` trap and an event in the log
 (`ponRecovery`, severity err, `[ponRecovery@1187710599 action attempt state next]`).
 
 Nothing is done while a recovery could hurt: not while `identity.gpon_sn`
@@ -135,10 +135,10 @@ handles that). `odi show pon` shows the state on its `recovery` line:
 `idle`, `stalled` (counting towards `stall`), `recovering` (actions taken,
 the attempt, the last action and the time to the next), `blocked` or
 `disabled`, and the action count since the daemon started; SNMP has the
-same as `odiGponRecoveryState` and `odiGponRecoveryActions`.
+same as `ymodGponRecoveryState` and `ymodGponRecoveryActions`.
 
 The default `stall` of 300 s is from the stock image: a stick goes from
-power-up to O5 in about 3 minutes (the 180 s grace of `odiGponDown`), and
+power-up to O5 in about 3 minutes (the 180 s grace of `ymodGponDown`), and
 an OLT that is ranging many ONUs at once can take longer, so 5 minutes in
 O2..O4 is well past a normal start. **Unverified**: that the PON reset
 gets a stuck ONU going again (the sequence is the vendor's, from `boa`;

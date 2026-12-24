@@ -118,7 +118,7 @@ in either mode; in `pvid` mode the new VID is then learned about 13 s later
 and confirmed in effect 13 s after that. A second change within 600 s of a
 learning cycle waits for the next cycle, and is reported as `waiting`.
 
-In `auto` mode a change is an `odiVlanRulesChanged` event
+In `auto` mode a change is a `ymodVlanRulesChanged` event
 ([monitoring.md](monitoring.md#events)) with the rules before and after. What
 counts is the set of C-VID to PON VID pairs, not the rules' indices, order or
 number, so a re-ranging that ends with the same service says nothing. Rules
@@ -136,7 +136,7 @@ cycle, the manual PVID goes back on with the VID known before.
 The VLAN the OLT moved away from is reported as `oldVlan`: the LAN port stays
 in it until a reboot (The untag sets, above).
 
-`pvid` mode reports through `odiVlanVid` ([Events](#the-vid-from-the-olt)
+`pvid` mode reports through `ymodVlanVid` ([Events](#the-vid-from-the-olt)
 below).
 
 ## The VID from the OLT
@@ -207,15 +207,15 @@ starts with it rather than with a cycle.
 
 **Pinned.** A non-zero `vlan.vid` is never changed. When its rule is missing,
 the same cycle reads the OLT's VID, and a different one is reported
-(`pinned; OLT now says 67`, `odiVlanVid` mismatch).
+(`pinned; OLT now says 67`, `ymodVlanVid` mismatch).
 
-**Events.** `odiVlanVid` ([monitoring.md](monitoring.md)), reason
+**Events.** `ymodVlanVid` ([monitoring.md](monitoring.md)), reason
 `learned`, `mismatch`, `unresolved`, `notApplied` or `waiting` (the rule is
 missing and the learning cycle is held back; the text says by what), with
 the VID in use, the OLT's, the one before and the rule. All but `learned` are
 faults: they
 repeat every `snmp.trap_repeat` s until the LAN port has the rule for the
-OLT's VID (`odiVlanVidNormal`). A VID learned in place of another is
+OLT's VID (`ymodVlanVidNormal`). A VID learned in place of another is
 reported again as `inEffect` once its rule is there: the first report may
 have been lost with the service. `odi show status`'s `pvid` line
 ([odi-cli.md](odi-cli.md#odi-show-status)) gives the state.

@@ -173,7 +173,7 @@ static void test_recovery_events(void)
 	s.rec_attempt = 3;
 	CHECK(detect(&d, &s, &c, 9) == 1 && evs[0].repeat == 3 && evs[0].arg == PR_PON);
 
-	/* odiPonRecovery: the action, the attempt, odiEventRepeat 0 */
+	/* ymodPonRecovery: the action, the attempt, ymodEventRepeat 0 */
 	ctx_init(&mc);
 	n = snmp_trap(out, sizeof(out), &mc, &ev, 7);
 	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 5);
@@ -189,7 +189,7 @@ static void test_recovery_events(void)
 	      sm.vb[3].v.u == 2);
 	CHECK(oid_is(&sm.vb[4].oid, pen(".1.4.2.0")) && sm.vb[4].v.u == 0);
 
-	/* odiGponRecoveryState/Actions: absent before the first recovery
+	/* ymodGponRecoveryState/Actions: absent before the first recovery
 	 * pass, then the state and the count */
 	tst.rec_actions = 4;
 	tst.rec_state = 0;
@@ -363,7 +363,7 @@ static int well_formed(const char *t)
 		if (!e)
 			return 0;
 		if (*t != '#') {
-			if (strncmp(t, "odi_", 4))
+			if (strncmp(t, "ymod_", 5))
 				return 0;
 			sp = memchr(t, ' ', (size_t)(e - t));
 			if (!sp || sp + 1 == e || memchr(sp + 1, ' ', (size_t)(e - sp - 1)))
@@ -397,41 +397,41 @@ static void test_metrics_render(void)
 	m.octets = fake_octets;
 	n = metrics_render(out, sizeof(out), &m);
 	CHECK(n > 0 && n == strlen(out) && well_formed(out));
-	CHECK(has_line(out, "odi_info{version=\"dev\",stock_base=\"V2\\\"x\\\\yz\"} 1"));
-	CHECK(has_line(out, "odi_daemon_uptime_seconds 61"));
-	CHECK(has_line(out, "odi_gpon_state 5"));
-	CHECK(has_line(out, "odi_gpon_state_seconds 60"));
-	CHECK(has_line(out, "odi_gpon_alarm{alarm=\"sd\"} 1"));
-	CHECK(has_line(out, "odi_gpon_alarm{alarm=\"los\"} 0"));
-	CHECK(has_line(out, "odi_gpon_signal_detect 0") && has_line(out, "odi_gpon_sync 0"));
-	CHECK(has_line(out, "odi_gpon_recovery_state{state=\"stalled\"} 1"));
-	CHECK(has_line(out, "odi_gpon_recovery_state{state=\"idle\"} 0"));
-	CHECK(has_line(out, "odi_gpon_recovery_actions_total 3"));
-	CHECK(has_line(out, "odi_optics_temperature_celsius 45.5"));
-	CHECK(has_line(out, "odi_optics_voltage_volts 3.300"));
-	CHECK(has_line(out, "odi_optics_bias_amperes 0.014000"));
-	CHECK(has_line(out, "odi_optics_tx_power_dbm 3.01"));
-	CHECK(has_line(out, "odi_optics_rx_power_dbm -20.00"));
-	CHECK(has_line(out, "odi_omci_app_up 1"));
-	CHECK(has_line(out, "odi_omci_app_restarts_total 2"));
-	CHECK(has_line(out, "odi_host_link_dropped 1"));
-	CHECK(has_line(out, "odi_firmware_bank{bank=\"running\"} 1"));
-	CHECK(has_line(out, "odi_firmware_bank{bank=\"committed\"} 0"));
-	CHECK(has_line(out, "# TYPE odi_gpon_receive_bytes_total counter"));
-	CHECK(has_line(out, "odi_vlan_vid 66") && has_line(out, "odi_vlan_olt_vid 67"));
-	CHECK(has_line(out, "odi_vlan_fault{reason=\"mismatch\"} 1"));
-	CHECK(has_line(out, "odi_vlan_fault{reason=\"unresolved\"} 0"));
-	CHECK(has_line(out, "odi_vlan_fault{reason=\"not_applied\"} 0"));
-	CHECK(has_line(out, "odi_vlan_changes_total 4"));
-	CHECK(has_line(out, "# TYPE odi_vlan_changes_total counter"));
+	CHECK(has_line(out, "ymod_info{version=\"dev\",stock_base=\"V2\\\"x\\\\yz\"} 1"));
+	CHECK(has_line(out, "ymod_daemon_uptime_seconds 61"));
+	CHECK(has_line(out, "ymod_gpon_state 5"));
+	CHECK(has_line(out, "ymod_gpon_state_seconds 60"));
+	CHECK(has_line(out, "ymod_gpon_alarm{alarm=\"sd\"} 1"));
+	CHECK(has_line(out, "ymod_gpon_alarm{alarm=\"los\"} 0"));
+	CHECK(has_line(out, "ymod_gpon_signal_detect 0") && has_line(out, "ymod_gpon_sync 0"));
+	CHECK(has_line(out, "ymod_gpon_recovery_state{state=\"stalled\"} 1"));
+	CHECK(has_line(out, "ymod_gpon_recovery_state{state=\"idle\"} 0"));
+	CHECK(has_line(out, "ymod_gpon_recovery_actions_total 3"));
+	CHECK(has_line(out, "ymod_optics_temperature_celsius 45.5"));
+	CHECK(has_line(out, "ymod_optics_voltage_volts 3.300"));
+	CHECK(has_line(out, "ymod_optics_bias_amperes 0.014000"));
+	CHECK(has_line(out, "ymod_optics_tx_power_dbm 3.01"));
+	CHECK(has_line(out, "ymod_optics_rx_power_dbm -20.00"));
+	CHECK(has_line(out, "ymod_omci_app_up 1"));
+	CHECK(has_line(out, "ymod_omci_app_restarts_total 2"));
+	CHECK(has_line(out, "ymod_host_link_dropped 1"));
+	CHECK(has_line(out, "ymod_firmware_bank{bank=\"running\"} 1"));
+	CHECK(has_line(out, "ymod_firmware_bank{bank=\"committed\"} 0"));
+	CHECK(has_line(out, "# TYPE ymod_gpon_receive_bytes_total counter"));
+	CHECK(has_line(out, "ymod_vlan_vid 66") && has_line(out, "ymod_vlan_olt_vid 67"));
+	CHECK(has_line(out, "ymod_vlan_fault{reason=\"mismatch\"} 1"));
+	CHECK(has_line(out, "ymod_vlan_fault{reason=\"unresolved\"} 0"));
+	CHECK(has_line(out, "ymod_vlan_fault{reason=\"not_applied\"} 0"));
+	CHECK(has_line(out, "ymod_vlan_changes_total 4"));
+	CHECK(has_line(out, "# TYPE ymod_vlan_changes_total counter"));
 	/* small negatives and zero keep their sign and digits */
 	tst.rx_cdbm = -5;
 	tst.temp_dc = -3;
 	tst.tx_cdbm = 0;
 	CHECK(metrics_render(out, sizeof(out), &m) > 0);
-	CHECK(has_line(out, "odi_optics_rx_power_dbm -0.05"));
-	CHECK(has_line(out, "odi_optics_temperature_celsius -0.3"));
-	CHECK(has_line(out, "odi_optics_tx_power_dbm 0.00"));
+	CHECK(has_line(out, "ymod_optics_rx_power_dbm -0.05"));
+	CHECK(has_line(out, "ymod_optics_temperature_celsius -0.3"));
+	CHECK(has_line(out, "ymod_optics_tx_power_dbm 0.00"));
 	/* unreadable: left out, like noSuchInstance */
 	tst.optics_rc = -1;
 	tst.alarm_rc = 5;
@@ -443,12 +443,12 @@ static void test_metrics_render(void)
 	m.octets = NULL;
 	n = metrics_render(out, sizeof(out), &m);
 	CHECK(n > 0 && well_formed(out));
-	CHECK(!strstr(out, "odi_optics_") && !strstr(out, "odi_gpon_alarm") &&
-	      !strstr(out, "odi_gpon_state ") && !strstr(out, "odi_omci_app_up") &&
-	      !strstr(out, "odi_gpon_recovery_state") && !strstr(out, "odi_firmware_bank") &&
+	CHECK(!strstr(out, "ymod_optics_") && !strstr(out, "ymod_gpon_alarm") &&
+	      !strstr(out, "ymod_gpon_state ") && !strstr(out, "ymod_omci_app_up") &&
+	      !strstr(out, "ymod_gpon_recovery_state") && !strstr(out, "ymod_firmware_bank") &&
 	      !strstr(out, "bytes_total"));
-	CHECK(!strstr(out, "odi_vlan_vid") && !strstr(out, "odi_vlan_olt_vid") &&
-	      !strstr(out, "odi_vlan_fault"));
+	CHECK(!strstr(out, "ymod_vlan_vid") && !strstr(out, "ymod_vlan_olt_vid") &&
+	      !strstr(out, "ymod_vlan_fault"));
 	/* too small: 0, never a cut-off text */
 	CHECK(metrics_render(small, sizeof(small), &m) == 0);
 	CHECK(metrics_render(small, 0, &m) == 0);

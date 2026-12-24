@@ -177,7 +177,7 @@ cat /var/log/odi-init.log
 | `/lib/odi/` | the five patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](ymod-patches.md)) |
 | `/etc/omci_mib.cfg`, `/etc/omci_custom_opt.conf` | stock's; `odi init` writes `/var/config/omci_mib.cfg` as the first plus `omci.mib_cfg`, and `omci_custom_opt.conf` from `omci.feature_options` (stock's two lines by default) |
 | `/etc/scripts/fwu_starter.sh` | refuses an OLT software download ([OMCI hazards](ymod-omci.md#omci-hazards)) |
-| `/etc/version` | the stock release odi is built on; its first word is the "stock base" in sysDescr, `odiStockBase` and the `stock_base` metrics label |
+| `/etc/version` | the stock release odi is built on; its first word is the "stock base" in sysDescr, `ymodStockBase` and the `stock_base` metrics label |
 | `/etc/odi/authorized_keys` | baked-in keys |
 | `/.ssh/authorized_keys` | link to `/var/run/odi/authorized_keys` (root's home is `/`) |
 | `/etc/resolv.conf` | link to `/var/run/odi/resolv.conf`, which `odi daemon` writes ([DNS](monitoring.md#dns)) |

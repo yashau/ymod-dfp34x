@@ -235,13 +235,13 @@ static void test_attn_mib(void)
 	in.st = c.st;
 	in.odi_version = in.stock_base = "x";
 	CHECK(metrics_render(mt, sizeof(mt) - HTTP_HEAD_MAX, &in) > 0);
-	CHECK(has_line(mt, "odi_reboot{reason=\"vlan\",need=\"required\"} 1"));
-	CHECK(has_line(mt, "odi_reboot{reason=\"config\",need=\"pending\"} 0"));
-	CHECK(has_line(mt, "odi_problem{reason=\"clock\"} 0"));
-	CHECK(has_line(mt, "odi_reasserts_total{what=\"br0_port\"} 0"));
+	CHECK(has_line(mt, "ymod_reboot{reason=\"vlan\",need=\"required\"} 1"));
+	CHECK(has_line(mt, "ymod_reboot{reason=\"config\",need=\"pending\"} 0"));
+	CHECK(has_line(mt, "ymod_problem{reason=\"clock\"} 0"));
+	CHECK(has_line(mt, "ymod_reasserts_total{what=\"br0_port\"} 0"));
 	at_reset(); /* nothing known: nothing claimed */
 	CHECK(metrics_render(mt, sizeof(mt) - HTTP_HEAD_MAX, &in) > 0);
-	CHECK(!strstr(mt, "odi_reboot{") && !strstr(mt, "odi_problem{"));
+	CHECK(!strstr(mt, "ymod_reboot{") && !strstr(mt, "ymod_problem{"));
 }
 
 static void test_attnd(void)

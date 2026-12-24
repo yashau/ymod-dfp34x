@@ -90,7 +90,7 @@ enum { CFGEV_NONE, CFGEV_APPLIED, CFGEV_CONFIRMED, CFGEV_ROLLEDBACK };
 
 extern struct odi_stat ev_stat;
 
-/* Notifications: the last arc under odiNotifications.0 (ODI-MIB). */
+/* Notifications: the last arc under ymodNotifications.0 (YMOD-MIB). */
 enum {
 	TRAP_COLDSTART = 0, /* SNMPv2-MIB coldStart, not ours */
 	TRAP_GPON_DOWN,
@@ -119,7 +119,7 @@ enum {
 struct ev {
 	uint8_t trap;
 	uint8_t arg;      /* alarm type for the alarm traps; PR_* for recovery; PVE_* for
-			   * odiVlanVid */
+			   * ymodVlanVid */
 	uint32_t repeat;  /* 0 first report, n the n-th repeat; recovery: attempt */
 	long long after;  /* a clearing event: s the condition lasted */
 };

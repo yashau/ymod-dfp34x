@@ -34,7 +34,7 @@ Settled by the owner:
     the assigned range, so a collision is practically impossible. No IANA
     registration. It is the first pick, 3335194247, with the top bit cleared:
     net-snmp's MIB parser sign-extends sub-identifiers of 2^31 and over,
-    so net-snmp tools could not resolve ODI-MIB names
+    so net-snmp tools could not resolve YMOD-MIB names
     ([SNMP and events](monitoring.md)).
 11. **The host link drop stays off by default**, with a 10 s grace and a
     30 s hold-down when enabled ([Host link drop](ymod-daemon.md#host-link-drop)).
@@ -97,7 +97,7 @@ Settled for the trial guard, logging and time:
     `[ntp@1187710599 ...]`): RFC 5424 6.3.2 reserves an SD-ID without an
     `@` for names IANA registers (`timeQuality`, `meta`), so a private one
     takes the form `name@<private enterprise number>`, and 1187710599 is
-    odi's enterprise number (decision 10, the ODI-MIB's root): the trap and
+    odi's enterprise number (decision 10, the YMOD-MIB's root): the trap and
     the log line name an event in the same space.
 23. **NTP is off until a server is set**: `ntp.servers` is empty by
     default. No public pool is baked in; the clock is the fake-hwclock until

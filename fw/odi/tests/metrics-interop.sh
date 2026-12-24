@@ -49,15 +49,15 @@ start() { # toml-extra
 start ''
 has "/metrics on tcp port $PORT" "$T/daemon"
 curl -s "http://127.0.0.1:$PORT/metrics" >"$T/scrape"
-has '^odi_gpon_state 5$' "$T/scrape"
-has '^odi_optics_rx_power_dbm -20.00$' "$T/scrape"
-has '^odi_gpon_recovery_state{state="disabled"} 1$' "$T/scrape"
-has '^odi_vlan_changes_total 0$' "$T/scrape"
-has '^odi_reboot{reason="config",need="pending"} 0$' "$T/scrape"
-has '^odi_problem{reason="config_partition"} 0$' "$T/scrape"
-has '^odi_reasserts_total{what="' "$T/scrape"
-if grep -q '^odi_vlan_\(vid\|olt_vid\|fault\)' "$T/scrape"; then bad "a VLAN value before any was read"; else ok; fi
-has '^odi_info{version="dev",stock_base="V1.1.4-250620"} 1$' "$T/scrape"
+has '^ymod_gpon_state 5$' "$T/scrape"
+has '^ymod_optics_rx_power_dbm -20.00$' "$T/scrape"
+has '^ymod_gpon_recovery_state{state="disabled"} 1$' "$T/scrape"
+has '^ymod_vlan_changes_total 0$' "$T/scrape"
+has '^ymod_reboot{reason="config",need="pending"} 0$' "$T/scrape"
+has '^ymod_problem{reason="config_partition"} 0$' "$T/scrape"
+has '^ymod_reasserts_total{what="' "$T/scrape"
+if grep -q '^ymod_vlan_\(vid\|olt_vid\|fault\)' "$T/scrape"; then bad "a VLAN value before any was read"; else ok; fi
+has '^ymod_info{version="dev",stock_base="V1.1.4-250620"} 1$' "$T/scrape"
 # pull first: on a cold cache docker's "Unable to find image" and pull
 # progress go to stderr, which the capture below would read as warnings
 docker pull -q "$IMAGE" >/dev/null || bad "docker pull $IMAGE"
@@ -70,7 +70,7 @@ cat >"$T/prom.yml" <<EOF
 global:
   scrape_interval: 2s
 scrape_configs:
-  - job_name: odi
+  - job_name: ymod
     static_configs:
       - targets: ["127.0.0.1:$PORT"]
 EOF
@@ -80,14 +80,14 @@ prom=$(docker run -d --network host -v "$T/prom.yml:/etc/prometheus/prometheus.y
 	--web.listen-address="127.0.0.1:$PPORT") || bad "prometheus did not start"
 q() { curl -s "http://127.0.0.1:$PPORT/api/v1/query" --data-urlencode "query=$1"; }
 for _ in $(seq 1 30); do
-	q 'up{job="odi"}' >"$T/up" 2>/dev/null
+	q 'up{job="ymod"}' >"$T/up" 2>/dev/null
 	grep -q '"value":\[[0-9.]*,"1"\]' "$T/up" && break
 	sleep 1
 done
 has '"value":\[[0-9.]*,"1"\]' "$T/up"
-q 'odi_optics_temperature_celsius' >"$T/q"
+q 'ymod_optics_temperature_celsius' >"$T/q"
 has '"value":\[[0-9.]*,"45.5"\]' "$T/q"
-q 'odi_gpon_alarm{alarm="sd"}' >"$T/q"
+q 'ymod_gpon_alarm{alarm="sd"}' >"$T/q"
 has '"value":\[[0-9.]*,"1"\]' "$T/q"
 docker logs "$prom" >"$T/prom.log" 2>&1
 if grep -qi 'level=error' "$T/prom.log"; then bad "prometheus errors"; grep -i 'level=error' "$T/prom.log" >&2; else ok; fi

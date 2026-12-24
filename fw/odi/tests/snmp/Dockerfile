@@ -1,5 +1,5 @@
 # net-snmp and libsmi, pinned, for tests/snmp-interop.sh: smilint checks
-# mib/ODI-MIB.txt against net-snmp's copies of the IETF MIBs; snmpwalk,
+# mib/YMOD-MIB.txt against net-snmp's copies of the IETF MIBs; snmpwalk,
 # snmpbulkwalk, snmpget and snmptrapd talk to odi-host's agent. Host-side
 # only: nothing here runs on the stick.
 ARG BASE=alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f

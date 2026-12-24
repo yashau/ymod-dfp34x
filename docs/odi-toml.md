@@ -162,7 +162,7 @@ port with no rule and no service. With `vid = 0` odi follows the OLT:
 - only a single VID counts. Several, none, or one that is
   `management.vlan` or RG's keeps the last known VID; a VID that does not
   take effect is not tried again until the next boot. Each is an
-  `odiVlanVid` fault, repeated until it is over
+  `ymodVlanVid` fault, repeated until it is over
   ([monitoring.md](monitoring.md#events)).
 
 A non-zero `vid` pins it: odi never changes it, and reports an OLT rule with
@@ -304,7 +304,7 @@ grace = 10
 
 A read-only SNMPv2c agent and traps in `odi daemon`. All `live` (the socket
 is reopened when `listen` or `port` change). Off until `enable = true` and a
-`community` are set. MIB: [`fw/odi/mib/ODI-MIB.txt`](../fw/odi/mib/ODI-MIB.txt);
+`community` are set. MIB: [`fw/odi/mib/YMOD-MIB.txt`](../fw/odi/mib/YMOD-MIB.txt);
 OIDs, traps and events: [monitoring.md, SNMP](monitoring.md#snmp).
 
 | Key | Note |
