@@ -10,6 +10,7 @@ T=$(mktemp -d "${TMPDIR:-.}/odi-attn.XXXXXX") || exit 1
 R=$T/root
 dpid=
 trap '[ -z "$dpid" ] || kill "$dpid" 2>/dev/null; rm -rf "$T"' EXIT
+trap "exit 1" HUP INT PIPE TERM # dash runs no EXIT trap for a signal
 export ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_LOG="$T/log" ODI_NO_TIMER=1
 export ODI_BAKED_KEYS="$T/baked_keys" ODI_FAKE_ROOT="$R" ODI_DEVLOG="$T/devlog"
 fails=0 n=0
