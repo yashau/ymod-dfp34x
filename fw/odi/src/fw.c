@@ -318,14 +318,22 @@ void trial_why(int bank, const char *why)
 	(void)trial_save(P_TRIALMARK, &t);
 }
 
+/* Every write odi makes to the bank variables. P_BANKSET is new after
+ * each: odi daemon then reads the environment again (attnd.c). */
 static int nv_set(const struct hw *h, const char *name, int bank, FILE *o)
 {
-	char v[4];
+	char v[4], s[64];
 	char *argv[] = { exec_arg(ODI_NV_REAL), exec_arg("setenv"), exec_arg(name), v, NULL };
-	int rc;
+	int rc, n;
 
 	snprintf(v, sizeof(v), "%d", bank);
-	if ((rc = h->run(h->ctx, argv)) != 0) {
+	rc = h->run(h->ctx, argv);
+	/* a failed one too: what it left is not known here */
+	n = snprintf(s, sizeof(s), "%s=%d %lld\n", name, bank, mono_ms());
+	if (atomic_write(odi_path(P_BANKSET), s, (size_t)n) < 0)
+		fprintf(o, "odi: %s: %s; odi daemon sees the change later\n", odi_path(P_BANKSET),
+			strerror(errno));
+	if (rc != 0) {
 		fprintf(o, "odi: %s setenv %s %d failed (%d)\n", ODI_NV_REAL, name, bank, rc);
 		return -1;
 	}
