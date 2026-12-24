@@ -2890,6 +2890,7 @@ int main(void)
 	test_dns();
 	test_sntp();
 	test_rate();
+	test_hw_clock();
 	test_clock();
 	test_safe();
 	test_pvid();

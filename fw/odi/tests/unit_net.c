@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/timex.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -1451,6 +1453,83 @@ void test_rate(void)
 	unsetenv("FAKE_RATE_FAIL");
 	CHECK(fake.rate == 0 && t.rate_s == 0 && t.st == TS_SYNCED && fake.slew_left == -219600);
 	fake_reset();
+}
+
+/* adjtimex() and adjtime() of the stick, in place of the host's, which
+ * would touch the host's clock: Linux 2.6.30's do_adjtimex() for the modes
+ * odi uses, and musl's adjtime() on top. */
+static struct {
+	long adjust; /* what a slew has left, us */
+	long freq; /* 2^-16 ppm */
+	unsigned modes;
+} kernel;
+
+int adjtimex(struct timex *tx)
+{
+	long left = kernel.adjust;
+
+	kernel.modes = tx->modes;
+	if (tx->modes & 0x8000) {
+		if (!(tx->modes & ADJ_OFFSET)) {
+			errno = EINVAL;
+			return -1;
+		}
+		if (!(tx->modes & 0x2000)) /* else ADJ_OFFSET_SS_READ */
+			kernel.adjust = tx->offset;
+	} else {
+		if (tx->modes & ADJ_FREQUENCY)
+			kernel.freq = tx->freq > 500L << 16      ? 500L << 16
+				      : tx->freq < -500L * 65536 ? -500L * 65536
+								 : tx->freq;
+		left = 0; /* the PLL's offset, not the slew's */
+	}
+	tx->offset = left;
+	tx->freq = kernel.freq;
+	return 5; /* TIME_ERROR: STA_UNSYNC is set. Not a failure */
+}
+
+/* NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): glibc's are reserved */
+int adjtime(const struct timeval *in, struct timeval *out)
+{
+	struct timex tx;
+
+	memset(&tx, 0, sizeof(tx));
+	if (in) {
+		tx.offset = in->tv_sec * 1000000 + in->tv_usec;
+		tx.modes = ADJ_OFFSET_SINGLESHOT;
+	}
+	if (adjtimex(&tx) < 0)
+		return -1;
+	if (out) {
+		out->tv_sec = tx.offset / 1000000;
+		out->tv_usec = tx.offset % 1000000;
+	}
+	return 0;
+}
+
+/* hw_linux.c's clock calls, on that kernel. */
+void test_hw_clock(void)
+{
+	static const long rates[] = { -121649, 121649, 1, -1, 0, 500000, -500000 };
+	const struct hw *h = hw_linux();
+	long long left = 1;
+	long ppb;
+	size_t k;
+
+	memset(&kernel, 0, sizeof(kernel));
+	CHECK(h->clock_slew_left(h->ctx, &left) == 0 && left == 0);
+	CHECK(h->clock_slew(h->ctx, -1300000) == 0 && kernel.adjust == -1300000);
+	kernel.adjust = -1250000; /* 100 s later */
+	left = 0;
+	CHECK(h->clock_slew_left(h->ctx, &left) == 0 && left == -1250000);
+	CHECK(kernel.adjust == -1250000); /* read, not ended */
+	for (k = 0; k < sizeof(rates) / sizeof(rates[0]); k++) {
+		CHECK(h->clock_rate_set(h->ctx, rates[k]) == 0);
+		CHECK(kernel.modes == ADJ_FREQUENCY);
+		CHECK(h->clock_rate(h->ctx, &ppb) == 0 && ppb == rates[k]);
+	}
+	/* -500 ppm is the kernel's -500 << 16; a rate leaves the slew alone */
+	CHECK(kernel.modes == 0 && kernel.freq == -32768000 && kernel.adjust == -1250000);
 }
 
 /* Boot-loop safe mode: the counter, the threshold, what clears it, and

@@ -251,6 +251,15 @@ run 0 show time
 hasE 'rate        -(19|20)[0-9]\.[0-9] ppm' "$T/out"
 stop_daemon
 hasE '^rate_s=1[0-9]{3}$' "$T/run/time"
+# 5 s in 30 min is no clock's drift: refused, and the log says so
+up=$(cut -d. -f1 /proc/uptime)
+sed -i "s/^span_mono=.*/span_mono=$((up - 1800))/; s/^span_us=.*/span_us=0/" "$T/run/time"
+echo 5000000 >"$R/fake/clock"
+: >"$T/log"
+start_daemon
+wait_for "time.test:$P_ntp: -[45]\.[0-9]* s off after 180[0-9] s is no clock's drift: rate kept" "$S"
+lacks 'clock rate' "$T/log"
+stop_daemon
 # started again: nothing applied twice
 : >"$T/log"
 start_daemon

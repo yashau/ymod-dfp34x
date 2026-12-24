@@ -663,12 +663,15 @@ static int lx_clock_slew(void *ctx, long long delta_us)
 
 static int lx_clock_slew_left(void *ctx, long long *us)
 {
-	struct timeval tv;
+	struct timex tx;
 
 	(void)ctx;
-	if (adjtime(NULL, &tv) < 0)
+	/* not adjtime(NULL, &tv): musl's reads the PLL's offset there */
+	memset(&tx, 0, sizeof(tx));
+	tx.modes = ADJ_OFFSET_SS_READ;
+	if (adjtimex(&tx) < 0)
 		return -errno;
-	*us = (long long)tv.tv_sec * 1000000 + tv.tv_usec;
+	*us = tx.offset;
 	return 0;
 }
 

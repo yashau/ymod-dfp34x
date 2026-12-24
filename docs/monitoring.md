@@ -497,7 +497,7 @@ that a sync only has the rest to set:
   apply, and the time between syncs with two different `ntp.servers`
   entries. A failed sync only makes the span longer.
 - A drift that would make the clock's own error more than 1000 ppm is the
-  server's error and is dropped. The correction is at most 500 ppm, the
+  server's error and is dropped; an info line says so. The correction is at most 500 ppm, the
   kernel's limit.
 - The kernel keeps the correction until the reboot: through a daemon restart
   and with `ntp.servers` changed or emptied. It is saved in `odi.clock` with

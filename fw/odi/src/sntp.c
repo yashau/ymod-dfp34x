@@ -297,6 +297,8 @@ void sntp_tick(struct sntpc *c, const struct hw *h, struct dnsc *d, long long no
  * sync. A span is one server's: what two servers differ by is not drift. */
 static void learn(struct tstate *t, const struct hw *h, long long drift_us, long long now, int same)
 {
+	long long span = now - t->span_mono, seen = t->span_us + drift_us;
+	char b[24];
 	long ppb;
 	int rc;
 
@@ -306,8 +308,12 @@ static void learn(struct tstate *t, const struct hw *h, long long drift_us, long
 		return;
 	}
 	rc = sntp_rate(t, drift_us, now, &ppb);
-	if (rc == SR_BAD)
-		odi_log(LS_DEBUG, "ntp", NULL, "%s: no clock drifts that far: rate kept", t->server);
+	if (rc == SR_BAD) {
+		fmt_secs(seen, 1, b, sizeof(b));
+		odi_log(LS_INFO, "ntp", NULL,
+			"%s: %s s off after %lld s is no clock's drift: rate kept", t->server, b,
+			span);
+	}
 	if (rc == SR_SET && (rc = h->clock_rate_set(h->ctx, ppb))) {
 		t->rate_s = 0; /* not in force: nothing learned */
 		odi_log(LS_WARNING, "ntp", NULL, "setting the clock's rate: %s", strerror(-rc));
@@ -318,7 +324,7 @@ int sntp_set(const struct sntpc *c, const struct hw *h, struct tstate *t, long l
 	     long long now)
 {
 	int act = sntp_action(!c->synced, off_us, c->step_us), rc, same;
-	long long left;
+	long long left = 0;
 
 	/* what the last slew has still to apply is not drift; read it before
 	 * the clock is set, which ends that slew */
