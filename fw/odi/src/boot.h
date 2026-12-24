@@ -60,14 +60,13 @@ int mgmt_trap_check(const struct hw *h, FILE *o);
 int mgmt_trap_present(const struct hw *h);
 #endif
 
-/* The RG LAN interfaces (boot.c): delete the ones recorded in the run
- * directory, add one for c's management.address (on vlan, the
- * management.vlan this boot runs) and one for each of management.extra_addresses with MAC macp (NULL:
- * br0's), and record what is there now. odi init runs it, and so does
- * odi config apply (and a rollback) of those keys. Lines start with
+/* The RG LAN interfaces, for odi config apply (and a rollback) of
+ * management.address or management.extra_addresses: delete the ones
+ * recorded in the run directory, add c's (management.address on vlan,
+ * the management.vlan this boot runs) with br0's MAC, record them, and
+ * put back what that takes from the host port (boot.c). Lines start with
  * pfx; returns the number of steps that failed. */
-int rg_lan_set(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp,
-	       const char *pfx, FILE *o);
+int rg_lan_apply(const struct hw *h, const struct cfg *c, int vlan, const char *pfx, FILE *o);
 
 /* Put the host SerDes in LAN_SDS_MODE mode as stock boa does: it
  * writes the mode to /proc/lan_sds/lan_sds_cfg, and with 1 ("change to

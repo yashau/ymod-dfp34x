@@ -201,6 +201,10 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * RG_Del_All_LAN_Interfaces (334f0) calls it for every index
 	 * Init_RG_ELan recorded in /var/rg_lan_inf_idx. */
 	[RT_RG_INTF_DEL] = { "rtk_rg_interface_del", 's', 13219, 4, 0 },
+	/* rtk_rg_cvlan_add(&info): the wrapper (2IY3 d1f3c) sends
+	 * rtk_rg_cvlan_get's 28 bytes, getsockopt 13238, and copies them
+	 * back. The kernel writes the masks and marks the VLAN a customer's */
+	[RT_RG_CVLAN_ADD] = { "rtk_rg_cvlan_add", 'r', 13238, 28, 0 },
 	/* rtk_rg_cvlan_del(vid): the wrapper (2IY3 cab08) is interface_del's
 	 * with 13222. The kernel deletes only a VLAN rtk_rg_cvlan_add wrote. */
 	[RT_RG_CVLAN_DEL] = { "rtk_rg_cvlan_del", 's', 13222, 4, 0 },
@@ -796,6 +800,41 @@ int rt_do_rg(const struct rtio_rw *io, enum rt_call c, uint8_t *buf)
 	if (rt_calls[c].dir != 'r')
 		return -22;
 	return io->ro.get(io->ro.ctx, rt_calls[c].opt, buf, rt_calls[c].len);
+}
+
+int rt_pvid_get(const struct rtio *io, int port, uint32_t *vid)
+{
+	uint8_t b[RT_BUF_MAX];
+	int rc;
+
+	*vid = 0;
+	rt_enc_pvid_get(b, port);
+	if (!(rc = rt_do_get(io, RT_PVID_GET, b)))
+		*vid = rt_dec_pvid(b);
+	return rc;
+}
+
+int rt_pvid_set(const struct rtio_rw *io, int port, uint32_t vid)
+{
+	uint8_t b[RT_BUF_MAX];
+
+	rt_enc(b, RT_PVID_SET);
+	rt_put32(b + 0x34, (uint32_t)port);
+	rt_put32(b + 0x44, vid);
+	return rt_do_set(io, RT_PVID_SET, b);
+}
+
+int rt_rg_cvlan_join(const struct rtio_rw *io, int vid, uint32_t ports)
+{
+	uint8_t b[RT_BUF_MAX];
+	int rc;
+
+	rt_enc(b, RT_RG_CVLAN_GET);
+	rt_put32(b, (uint32_t)vid);
+	if ((rc = rt_do_get(&io->ro, RT_RG_CVLAN_GET, b)))
+		return rc;
+	rt_put32(b + 8, rt_be32(b + 8) | ports);
+	return rt_do_rg(io, RT_RG_CVLAN_ADD, b);
 }
 
 int rt_pon_status(const struct rtio *io, uint32_t *st)

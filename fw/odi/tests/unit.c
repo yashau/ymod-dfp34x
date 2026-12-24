@@ -967,6 +967,9 @@ static void test_rtdrv_rg(void)
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_cvlan_del(b, 4009);
 	BUF_IS(b, RT_RG_CVLAN_DEL, { 0, 4009 });
+	/* cvlan_add: a getsockopt, cvlan_get's struct */
+	CHECK(rt_calls[RT_RG_CVLAN_ADD].opt == 13238 && rt_calls[RT_RG_CVLAN_ADD].len == 28 &&
+	      rt_calls[RT_RG_CVLAN_ADD].dir == 'r');
 
 	/* an 'r' call goes out as a getsockopt with the whole struct and
 	 * comes back with it; the get and set paths refuse it, and it
