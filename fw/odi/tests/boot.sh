@@ -789,7 +789,11 @@ run 0 daemon --passes 20
 if [ "$(grep -c '^read /proc/omci/l2$' "$T/log")" = 1 ]; then ok; else bad "want 1 read of /proc/omci/l2"; fi
 has '^odi daemon: vlan auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)$' "$T/out"
 lacks '^omci_restart\|^bind \|^umount ' "$T/log"
-# kept for a later switch to pvid with vlan.vid 0; changes nothing now
+# kept for a later switch to pvid with vlan.vid 0, once two scans found
+# it; changes nothing now
+absent "$T/cfg/odi.pvid"
+: >"$T/log"
+run 0 daemon --passes 50
 has '^odi daemon: vlan auto: PON VID 66 kept for vlan.mode pvid$' "$T/out"
 has '^66$' "$T/cfg/odi.pvid"
 lacks '^iotvlancfg ' "$T/log"
@@ -843,6 +847,81 @@ cat "$T/l2" >&9
 run 0 daemon --passes 5
 kern "$l2lines"
 rm -f "$T/run/omci-l2-rules"
+
+# a change of the OLT's rules: an event, once two scans in a row found the
+# new ones. l2read <k> [<rule>...]: what the k-th read of a run gives
+l2read() {
+	l2k=$1
+	shift
+	mv "$R/fake/omci-l2" "$R/fake/omci-l2.keep"
+	l2rules "$@"
+	mv "$R/fake/omci-l2" "$R/fake/omci-l2.r$l2k"
+	mv "$R/fake/omci-l2.keep" "$R/fake/omci-l2"
+}
+l2change() { # <want>: the change events in the last run
+	k=$(grep -c 'vlanRules@' "$T/out")
+	if [ "$k" = "$1" ]; then ok; else bad "want $1 rule change events, got $k"; cat "$T/out" >&2; fi
+}
+l2reads() { # <want>: the scans in the last run
+	k=$(grep -c '^read /proc/omci/l2$' "$T/log")
+	if [ "$k" = "$1" ]; then ok; else bad "want $1 scans, got $k"; fi
+}
+rm -f "$T/run/omci-l2-base" "$T/cfg/odi.pvid"
+# the first rules of a boot, half of them there in the first scan: no change
+l2rules '10 66' '20 77'
+l2read 1 '10 66'
+: >"$T/log"
+run 0 daemon --passes 110
+l2change 0
+l2reads 3 # 15, 45 and 60 s after that
+rm -f "$R"/fake/omci-l2.r*
+# the same rules under other indices, in another order: no change
+L2_FIRST=200 l2rules '20 77' '10 66'
+run 0 daemon --passes 50
+l2change 0
+# in steady O5: seen 600 s after the last scan, said 60 s later
+l2read 4 '10 66' '20 78'
+l2read 5 '10 66' '20 78'
+: >"$T/log"
+run 0 daemon --passes 790
+l2reads 5
+l2change 1
+has 'vlanRules@1187710599 old="C-VID 20 -> PON 77, C-VID 10 -> PON 66" new="C-VID 20 -> PON 78, C-VID 10 -> PON 66"\]' "$T/out"
+has '^VLAN CHANGED by the OLT: its rules for the LAN port were: C-VID 20 -> PON 77, C-VID 10 -> PON 66; now: C-VID 20 -> PON 78, C-VID 10 -> PON 66 ' "$T/out"
+rm -f "$R"/fake/omci-l2.r*
+# one odd scan (the OLT provisions anew): nothing
+l2rules '10 66' '20 78'
+l2read 3
+run 0 daemon --passes 200
+l2change 0
+# an O5 loss right after it, and a scan too early after O5: not two in a row
+l2read 4
+FAKE_PON_OUT='195 30' run 0 daemon --passes 230
+has 'PON state .*O5.* -> .*O1' "$T/out"
+l2change 0
+rm -f "$R"/fake/omci-l2.r*
+# rules gone altogether; a dump that was not read says nothing
+rm -f "$R/fake/omci-l2"
+run 0 daemon --passes 130
+l2change 0
+l2rules
+run 0 daemon --passes 130
+l2change 1
+has 'old="C-VID 10 -> PON 66, C-VID 20 -> PON 78" new="no rule"' "$T/out"
+# another boot: the PON VID differs from the one kept
+rm -f "$T/run/omci-l2-base"
+echo 66 >"$T/cfg/odi.pvid"
+l2rules '10 66'
+run 0 daemon --passes 50
+l2change 0
+rm -f "$T/run/omci-l2-base"
+l2rules '10 67'
+run 0 daemon --passes 130
+l2change 1
+has 'old="PON 66 (in an earlier boot)" new="C-VID 10 -> PON 67"' "$T/out"
+has '^67$' "$T/cfg/odi.pvid"
+rm -f "$T/run/omci-l2-rules"
+
 # several rules for the LAN port: listed, no suggestion
 l2rules '10 66' '20 77'
 run 0 daemon --passes 20
@@ -937,7 +1016,8 @@ run 0 daemon --passes 40
 if [ "$(pvsends)" = "iotvlancfg type 1 mode 1 pri 0 vid 66," ]; then ok; else bad "pvid learn: $(pvsends)"; fi
 has '^odi daemon: pvid: omci_app.s manual PVID set to VID 66$' "$T/out"
 has '^odi daemon: vlan pvid: upstream untagged UNI 0 -> VID 66 (rule 255)$' "$T/out"
-has 'the OLT.s rule gives VID 66 (rule 128): vlan.vid follows it' "$T/out"
+has 'the OLT.s rule for the LAN port gives VID 66 (rule 128): odi has set it' "$T/out"
+lacks 'reason="inEffect"' "$T/out"
 has 'vlanVid@1187710599 reason="learned" vid="66" olt="66" from="0" rule="128"' "$T/out"
 has '^odi daemon: pvid: vid 66 (from the OLT, rule 128)$' "$T/out"
 has '^66$' "$T/cfg/odi.pvid"
@@ -975,11 +1055,29 @@ run 0 daemon --passes 90
 if [ "$(pvsends)" = "iotvlancfg type 0 mode 255 pri 255 vid 65535,iotvlancfg type 1 mode 1 pri 0 vid 67," ]; then ok
 else bad "pvid change: $(pvsends)"; fi
 has '^odi daemon: pvid: omci_app.s manual PVID off, to read the OLT.s rule$' "$T/out"
-has 'the OLT.s rule now gives VID 67 (rule 128), not 66: vlan.vid follows it' "$T/out"
+has 'VLAN CHANGED by the OLT: its rule for the LAN port now gives VID 67 (rule 128), not 66; odi has set VID 67 and checks it next' "$T/out"
+has 'reason="inEffect" vid="67" olt="67" from="66" rule="128"\]' "$T/out"
+has '^VLAN CHANGE in effect: the OLT moved the LAN port from VID 66 to 67, ' "$T/out"
 has 'reason="learned" vid="67" olt="67" from="66" rule="128"' "$T/out"
 has '^67$' "$T/cfg/odi.pvid"
 run 0 show status
 has '^pvid        vid 67 (from the OLT, rule 128)$' "$T/out"
+# in steady O5: missing 600 s after the last scan, looked at again 60 s
+# later, then the cycle
+l2as off '68 0 Transparent'
+L2_FIRST=255 l2as 68 '- 68'
+l2rules
+mv "$R/fake/omci-l2" "$R/fake/omci-l2.r4"
+cp "$R/fake/omci-l2.r4" "$R/fake/omci-l2.r5"
+run 0 daemon --passes 820
+has 'reason="learned" vid="68" olt="68" from="67"' "$T/out"
+has 'reason="inEffect" vid="68" olt="68" from="67"' "$T/out"
+rm -f "$R"/fake/omci-l2.r*
+# back to 67 for the next one
+l2as off '67 0 Transparent'
+l2as 68
+run 0 daemon --passes 90
+has '^67$' "$T/cfg/odi.pvid"
 # a VID that does not take effect: said once, then no change this boot
 l2as off '68 0 Transparent'
 l2as 67
@@ -1004,7 +1102,8 @@ l2as 66
 run 0 daemon --passes 800
 if [ "$(grep -c '^odi daemon: pvid: omci_app.s manual PVID off' "$T/out")" = 2 ]; then ok; else bad "pinned: want 2 learning cycles in 800 s: $(grep "pvid:" "$T/out")"; fi
 if [ "$(grep -c 'reason="mismatch"' "$T/out")" = 1 ]; then ok; else bad "pinned: want 1 mismatch event"; fi
-has 'vlan.vid 66 is pinned, but the OLT.s rule gives VID 67 (rule 128): no service until vlan.vid follows it' "$T/out"
+has 'VLAN FAULT: vlan.vid 66 is pinned, but the OLT.s rule for the LAN port gives VID 67 (rule 128): no service until vlan.vid is 67, or 0 to follow the OLT \[' "$T/out"
+lacks 'vlanVidNormal' "$T/out"
 lacks 'vid 67$' "$T/log"
 has '^68$' "$T/cfg/odi.pvid"
 run 0 show status
@@ -1013,6 +1112,15 @@ L2_FIRST=255 l2as 66 '- 66'
 run 0 daemon --passes 40
 run 0 show status
 has '^pvid        vid 66 (pinned; OLT agrees)$' "$T/out"
+# the OLT moves back while the fault holds: cleared
+l2as 66
+L2_FIRST=255 l2rules '- 66'
+mv "$R/fake/omci-l2" "$R/fake/omci-l2.r5"
+run 0 daemon --passes 125
+has 'reason="mismatch"' "$T/out"
+has 'vlanVidNormal@1187710599 vid="66" olt="66"\]' "$T/out"
+has '^VLAN fault cleared: the LAN port has the rule for VID 66 again' "$T/out"
+rm -f "$R"/fake/omci-l2.r*
 # the OLT gives several VIDs: the one known stays, said once
 run 0 unset vlan.vid
 run 0 config apply
@@ -1026,6 +1134,7 @@ run 0 daemon --passes 90
 if [ "$(pvsends)" = "iotvlancfg type 0 mode 255 pri 255 vid 65535,iotvlancfg type 1 mode 1 pri 0 vid 66," ]; then ok
 else bad "pvid unresolved: $(pvsends)"; fi
 if [ "$(grep -c 'reason="unresolved"' "$T/out")" = 1 ]; then ok; else bad "want 1 unresolved event"; fi
+has 'VLAN FAULT: no single usable VID for the LAN port from the OLT: the OLT.s rules give 2 VIDs; odi keeps VID 66 \[' "$T/out"
 run 0 show status
 has '^pvid        vid 66 (kept: the OLT.s rules give 2 VIDs)$' "$T/out"
 has '^66$' "$T/cfg/odi.pvid"

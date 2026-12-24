@@ -414,49 +414,65 @@ static void send_trap(const struct ev *ev)
 			cold_pending |= 1u << k;
 }
 
-/* odiVlanVid (pvid.h): what the OLT's rule said, and what odi did. */
-static void vlan_report(const struct ev *ev)
+/* odiVlanVid (pvid.h): what the OLT's rule said, and what odi did; rep:
+ * the repeat's suffix. */
+static void vlan_report(const struct ev *ev, const char *rep)
 {
-	static const char *const why[] = { "", "learned", "mismatch", "unresolved", "notApplied" };
+	static const char *const why[] = { "",           "learned",    "mismatch",
+					   "unresolved", "notApplied", "inEffect" };
 	const struct odi_stat *s = &ev_stat;
-	char sd[LOG_SD_MAX + 1] = "", vid[12], olt[12], from[12], rule[12];
-	int a = ev->arg <= PVE_NOTAPPLIED ? ev->arg : PVE_NONE;
+	char sd[LOG_SD_MAX + 1] = "", vid[12], olt[12], from[12], rule[12], keep[48];
+	int a = ev->arg <= PVE_INEFFECT ? ev->arg : PVE_NONE;
+	int was = a == PVE_LEARNED || a == PVE_INEFFECT ? s->vlan_from : 0;
 
 	snprintf(vid, sizeof(vid), "%d", s->vlan_vid);
 	snprintf(olt, sizeof(olt), "%d", s->vlan_olt);
-	snprintf(from, sizeof(from), "%d", s->vlan_from);
+	snprintf(from, sizeof(from), "%d", was);
 	snprintf(rule, sizeof(rule), "%d", s->vlan_rule);
 	log_sd(sd, sizeof(sd), "vlanVid", "reason", why[a], "vid", vid, "olt", olt, "from", from,
 	       "rule", rule, LOG_SD_END);
 	switch (a) {
 	case PVE_LEARNED:
-		if (s->vlan_from)
-			odi_log(LS_WARNING, "vlanVid", sd,
-				"the OLT's rule now gives VID %d (rule %d), not %d: vlan.vid "
-				"follows it",
-				s->vlan_olt, s->vlan_rule, s->vlan_from);
+		if (was)
+			odi_log(
+			    LS_WARNING, "vlanVid", sd,
+			    "VLAN CHANGED by the OLT: its rule for the LAN port now gives VID %d "
+			    "(rule %d), not %d; odi has set VID %d and checks it next",
+			    s->vlan_olt, s->vlan_rule, was, s->vlan_known);
 		else
-			odi_log(LS_NOTICE, "vlanVid", sd,
-				"the OLT's rule gives VID %d (rule %d): vlan.vid follows it",
-				s->vlan_olt, s->vlan_rule);
+			odi_log(
+			    LS_NOTICE, "vlanVid", sd,
+			    "the OLT's rule for the LAN port gives VID %d (rule %d): odi has set "
+			    "it",
+			    s->vlan_olt, s->vlan_rule);
+		break;
+	case PVE_INEFFECT:
+		odi_log(LS_WARNING, "vlanVid", sd,
+			"VLAN CHANGE in effect: the OLT moved the LAN port from VID %d to %d, and "
+			"the rule for VID %d is there",
+			was, s->vlan_vid, s->vlan_vid);
 		break;
 	case PVE_MISMATCH:
 		odi_log(LS_ERR, "vlanVid", sd,
-			"vlan.vid %d is pinned, but the OLT's rule gives VID %d (rule %d): no "
-			"service until vlan.vid follows it",
-			s->vlan_vid, s->vlan_olt, s->vlan_rule);
+			"VLAN FAULT: vlan.vid %d is pinned, but the OLT's rule for the LAN port "
+			"gives VID %d (rule %d): no service until vlan.vid is %d, or 0 to follow "
+			"the OLT%s",
+			s->vlan_known, s->vlan_olt, s->vlan_rule, s->vlan_olt, rep);
 		break;
 	case PVE_UNRESOLVED:
+		if (s->vlan_known)
+			snprintf(keep, sizeof(keep), "odi keeps VID %d", s->vlan_known);
+		else
+			snprintf(keep, sizeof(keep), "odi knows no VID to set");
 		odi_log(LS_ERR, "vlanVid", sd,
-			"the OLT's rules give no single usable VID for the LAN port; vlan.vid "
-			"stays %d (odi show status)",
-			s->vlan_vid);
+			"VLAN FAULT: no single usable VID for the LAN port from the OLT: %s; %s%s",
+			s->vlan_why, keep, rep);
 		break;
 	case PVE_NOTAPPLIED:
 		odi_log(LS_ERR, "vlanVid", sd,
-			"VID %d did not take effect (no manual PVID rule after the change); no "
-			"further change this boot, it is used from the next one",
-			s->vlan_vid);
+			"VLAN FAULT: VID %d was set but the LAN port has no rule for it; odi "
+			"changes nothing more until the next boot, which starts with it%s",
+			s->vlan_known, rep);
 		break;
 	default: break;
 	}
@@ -562,7 +578,23 @@ static void report(const struct ev *ev, unsigned grace)
 			(unsigned)ev->repeat, v3);
 		break;
 	}
-	case TRAP_VLAN_VID: vlan_report(ev); break;
+	case TRAP_VLAN_VID: vlan_report(ev, rep); break;
+	case TRAP_VLAN_NORMAL:
+		snprintf(v1, sizeof(v1), "%d", s->vlan_vid);
+		snprintf(v2, sizeof(v2), "%d", s->vlan_olt);
+		log_sd(sd, sizeof(sd), "vlanVidNormal", "vid", v1, "olt", v2, LOG_SD_END);
+		odi_log(LS_NOTICE, "vlanVidNormal", sd,
+			"VLAN fault cleared: the LAN port has the rule for VID %d again, the OLT's",
+			s->vlan_vid);
+		break;
+	case TRAP_VLAN_RULES:
+		log_sd(sd, sizeof(sd), "vlanRules", "old", s->vlan_old, "new", s->vlan_new,
+		       LOG_SD_END);
+		odi_log(LS_WARNING, "vlanRules", sd,
+			"VLAN CHANGED by the OLT: its rules for the LAN port were: %s; now: %s "
+			"(vlan.mode auto passes them on: the router's VLAN must match)",
+			s->vlan_old, s->vlan_new);
+		break;
 	default: /* TRAP_N or out of range: not a notification */ break;
 	}
 }

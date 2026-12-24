@@ -386,6 +386,9 @@ static void test_metrics_render(void)
 	tst.rec_actions = 3;
 	tst.omci_restarts = 2;
 	tst.link_dropped = 1;
+	tst.vlan_vid = 66;
+	tst.vlan_fault = PVE_MISMATCH;
+	tst.vlan_changes = 4;
 	memset(&m, 0, sizeof(m));
 	m.st = &tst;
 	m.odi_version = "dev";
@@ -415,6 +418,12 @@ static void test_metrics_render(void)
 	CHECK(has_line(out, "odi_firmware_bank{bank=\"running\"} 1"));
 	CHECK(has_line(out, "odi_firmware_bank{bank=\"committed\"} 0"));
 	CHECK(has_line(out, "# TYPE odi_gpon_receive_bytes_total counter"));
+	CHECK(has_line(out, "odi_vlan_vid 66") && has_line(out, "odi_vlan_olt_vid 67"));
+	CHECK(has_line(out, "odi_vlan_fault{reason=\"mismatch\"} 1"));
+	CHECK(has_line(out, "odi_vlan_fault{reason=\"unresolved\"} 0"));
+	CHECK(has_line(out, "odi_vlan_fault{reason=\"not_applied\"} 0"));
+	CHECK(has_line(out, "odi_vlan_changes_total 4"));
+	CHECK(has_line(out, "# TYPE odi_vlan_changes_total counter"));
 	/* small negatives and zero keep their sign and digits */
 	tst.rx_cdbm = -5;
 	tst.temp_dc = -3;
@@ -429,6 +438,7 @@ static void test_metrics_render(void)
 	tst.pon_rc = 1;
 	tst.omci_pid = -1;
 	tst.rec_state = 0;
+	tst.vlan_vid = tst.vlan_pon = tst.vlan_checked = 0;
 	tst.bank_running = tst.bank_committed = -1;
 	m.octets = NULL;
 	n = metrics_render(out, sizeof(out), &m);
@@ -437,6 +447,8 @@ static void test_metrics_render(void)
 	      !strstr(out, "odi_gpon_state ") && !strstr(out, "odi_omci_app_up") &&
 	      !strstr(out, "odi_gpon_recovery_state") && !strstr(out, "odi_firmware_bank") &&
 	      !strstr(out, "bytes_total"));
+	CHECK(!strstr(out, "odi_vlan_vid") && !strstr(out, "odi_vlan_olt_vid") &&
+	      !strstr(out, "odi_vlan_fault"));
 	/* too small: 0, never a cut-off text */
 	CHECK(metrics_render(small, sizeof(small), &m) == 0);
 	CHECK(metrics_render(small, 0, &m) == 0);
@@ -444,6 +456,9 @@ static void test_metrics_render(void)
 	ctx_init(&mc);
 	tst.rec_state = PRS_RECOVERING;
 	m.octets = fake_octets;
+	tst.vlan_vid = tst.vlan_pon = 4094;
+	tst.vlan_changes = tst.rec_actions = tst.omci_restarts = tst.cfg_rollbacks = 0xffffffffu;
+	m.uptime = tst.t = 4294967295LL;
 	m.stock_base = "V2.0.0-odi-a-long-version-string-of-forty-bytes";
 	n = metrics_render(out, sizeof(out), &m);
 	CHECK(n > 0 && n + HTTP_HEAD_MAX < METRICS_OUT_MAX);

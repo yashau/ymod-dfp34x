@@ -87,7 +87,8 @@ LAN port. `odi show status` and `odi probe` show them; nothing changes:
 `vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66);
 untagged router possible: vlan.mode pvid (vid 66 from the OLT)`. The
 suggestion is only shown for a single translation, and that translation's
-PON VID is kept in `odi.pvid` for a later switch to pvid mode. The PON VID is the `Ctag VID` of an
+PON VID, once two scans in a row found it, is kept in `odi.pvid` for a later
+switch to pvid mode. The PON VID is the `Ctag VID` of an
 `Assign`, `Copy from 1st tag`, `Copy from 2nd tag` or `Assign from internal
 VID` action (pf_rg prints it after every upstream action); `Transparent`
 shows as `as is`. The layout is as a stick printed it (a `=====` line before
@@ -96,6 +97,29 @@ and after each `Index:`).
 The dump the daemon asks for is not logged; a change of the rules is, as one
 line. For the full dump in the log (and on `log.targets`), read the file
 yourself: `cat /proc/omci/l2; sleep 1; odi log`.
+
+## What the OLT changes
+
+`odi daemon` reads the rules 15, 45 and 120 s after O5, then every 600 s. A
+scan without the rule it wants (`pvid`), or with other rules (`auto`), is
+followed by another 60 s later, and only two such scans in a row count: one
+may land in the middle of the OLT's provisioning. So in steady O5 a change is
+found at most about 11 minutes after it was made (600 s, 60 s and the reads),
+in either mode; in `pvid` mode the new VID is then learned about 13 s later
+and confirmed in effect 13 s after that. A second change within 600 s of a
+learning cycle waits for the next cycle.
+
+In `auto` mode a change is an `odiVlanRulesChanged` event
+([monitoring.md](monitoring.md#events)) with the rules before and after. What
+counts is the set of C-VID to PON VID pairs, not the rules' indices, order or
+number, so a re-ranging that ends with the same service says nothing. Rules
+that are gone altogether are a change. The first rules of a boot are not,
+except a single translation to another PON VID than the one in `odi.pvid`
+from an earlier boot. With more than 32 different pairs, a change among them
+is not seen.
+
+`pvid` mode reports through `odiVlanVid` ([Events](#the-vid-from-the-olt)
+below).
 
 ## The VID from the OLT
 
@@ -146,11 +170,12 @@ with its manual PVID off. In O5, after each scan of `/proc/omci/l2` (15, 45
 and 120 s, then every 600 s):
 
 - the manual rule for the VID is there: nothing to do;
-- it is missing in two scans in a row: one learning cycle. The manual PVID
+- it is missing in two scans in a row (the second 60 s after the first, or
+  sooner): one learning cycle. The manual PVID
   goes off, a scan 10 s later reads the OLT's rule, the VID is set (the
   OLT's, or `vlan.vid` when pinned), and a scan 10 s later checks it;
 - at most one cycle per 600 s (counted in `odi daemon` passes, the scans'
-  own clock). A VID that does not take effect is reported once, and
+  own clock). After a VID that does not take effect,
   nothing more is changed that boot; the next boot starts with it.
 
 A cycle only starts when the manual rule is already missing, so the LAN
@@ -164,9 +189,13 @@ starts with it rather than with a cycle.
 
 **Pinned.** A non-zero `vlan.vid` is never changed. When its rule is missing,
 the same cycle reads the OLT's VID, and a different one is reported
-(`pinned; OLT now says 67`, `odiVlanVid` mismatch), once per VID.
+(`pinned; OLT now says 67`, `odiVlanVid` mismatch).
 
 **Events.** `odiVlanVid` ([monitoring.md](monitoring.md)), reason
 `learned`, `mismatch`, `unresolved` or `notApplied`, with the VID in use,
-the OLT's, the one before and the rule. `odi show status`'s `pvid` line
+the OLT's, the one before and the rule. The last three are faults: they
+repeat every `snmp.trap_repeat` s until the LAN port has the rule for the
+OLT's VID (`odiVlanVidNormal`). A VID learned in place of another is
+reported again as `inEffect` once its rule is there: the first report may
+have been lost with the service. `odi show status`'s `pvid` line
 ([odi-cli.md](odi-cli.md#odi-show-status)) gives the state.

@@ -154,14 +154,16 @@ port with no rule and no service. With `vid = 0` odi follows the OLT:
 - at boot `omci_app` starts with the VID last seen (`odi.pvid` on the
   config partition), or with its manual PVID off when none is known;
 - in O5 `odi daemon` reads the rules (at 15, 45 and 120 s, then every
-  600 s). If the manual rule is missing in two scans in a row, it turns
+  600 s; again 60 s after a scan without the rule). If the manual rule is
+  missing in two scans in a row, it turns
   the manual PVID off, reads the OLT's own rule and sets that VID, live
   and without a reboot. At most one such cycle per 600 s; none while a
   firmware trial's guard or a MAC trial runs, and none in safe mode;
 - only a single VID counts. Several, none, or one that is
   `management.vlan` or RG's keeps the last known VID; a VID that does not
   take effect is not tried again until the next boot. Each is an
-  `odiVlanVid` event ([monitoring.md](monitoring.md)).
+  `odiVlanVid` fault, repeated until it is over
+  ([monitoring.md](monitoring.md#events)).
 
 A non-zero `vid` pins it: odi never changes it, and reports an OLT rule with
 another VID (`pinned; OLT now says 67`). `odi show status`'s `pvid` line

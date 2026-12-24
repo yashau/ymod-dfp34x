@@ -111,6 +111,9 @@ SNMPv2-MIB system group:
 | `ODI.1.1.18.0` | `odiGponRecoveryActions` | Counter32 | recovery actions since the daemon started |
 | `ODI.1.1.19.0` | `odiGponPvid` | Integer32 | `vlan.mode = "pvid"`: the VID of `omci_app`'s manual PVID; 0 off (auto, safe mode, none known yet) |
 | `ODI.1.1.20.0` | `odiGponOltVid` | Integer32 | `vlan.mode = "pvid"`: the VID the OLT's rule gives, as last seen this boot; 0 not seen |
+| `ODI.1.1.21.0` | `odiGponVlanFault` | INTEGER | `vlan.mode = "pvid"`, once the OLT's rules were read: none(0), mismatch(2), unresolved(3), notApplied(4) |
+| `ODI.1.1.22.0` | `odiGponVlanOltVid` | Integer32 | either mode: the one PON VID of the OLT's rules for the LAN port, as last read; no instance when not read, none or several |
+| `ODI.1.1.23.0` | `odiGponVlanChanges` | Counter32 | changes of the OLT's VID (`pvid`) or rules (`auto`) since the daemon started |
 
 `odiOptics` (`ODI.1.2`), the SFF-8472 words of `rtk_ponmac_transceiver_get`,
 read every 5 s:
@@ -146,17 +149,20 @@ read every 5 s:
 | OID | Object | Value |
 |---|---|---|
 | `ODI.1.4.1.0` | `odiEventAlarm` | los(1), lof(2), lom(3), sf(4), sd(5), txTooLong(6), txMismatch(7) |
-| `ODI.1.4.2.0` | `odiEventRepeat` | Unsigned32: 0 first report, n the n-th repeat; always 0 in `odiPonRecovery` and `odiVlanVid` |
+| `ODI.1.4.2.0` | `odiEventRepeat` | Unsigned32: 0 first report, n the n-th repeat; always 0 in `odiPonRecovery` and in an `odiVlanVid` learned or inEffect |
 | `ODI.1.4.3.0` | `odiEventAction` | omciRestart(1), ponReset(2) |
 | `ODI.1.4.4.0` | `odiEventAttempt` | Unsigned32: the action's number in this stall, from 1 |
-| `ODI.1.4.5.0` | `odiEventVlan` | learned(1), mismatch(2), unresolved(3), notApplied(4) |
+| `ODI.1.4.5.0` | `odiEventVlan` | learned(1), mismatch(2), unresolved(3), notApplied(4), inEffect(5) |
+| `ODI.1.4.6.0` | `odiEventVidFrom` | Integer32: the VID before, for learned and inEffect; else 0 |
+| `ODI.1.4.7.0`, `ODI.1.4.8.0` | `odiEventRulesOld`, `odiEventRulesNew` | DisplayString: `C-VID 10 -> PON 66, untagged -> PON 77` (what changed first, `, ...` when cut), `no rule`, or `PON 66 (in an earlier boot)` |
 
 ### Traps
 
 SNMPv2-Trap PDUs from the agent's socket (so they leave from
 `snmp.port`) to every `snmp.trap_receivers` entry, with the community.
 Varbinds: `sysUpTime.0`, `snmpTrapOID.0`, then the objects listed in
-[Events](#events), then `odiEventRepeat`. An object that can't be read at
+[Events](#events), then `odiEventRepeat` (and `odiEventVidFrom` in
+`odiVlanVid`). An object that can't be read at
 that moment is sent as NULL.
 
 - `coldStart` (`1.3.6.1.6.3.1.1.5.1`) is sent when the daemon starts: the
@@ -212,6 +218,10 @@ Every metric, in output order:
 | `odi_gpon_transmit_bytes_total` | counter | | octets sent on the PON port | counter read |
 | `odi_gpon_recovery_state` | gauge (state set) | `state`: `idle`, `stalled`, `recovering`, `blocked`, `disabled` | 1 for the current state, 0 for the others | recovery state known |
 | `odi_gpon_recovery_actions_total` | counter | | PON stall recovery actions | always |
+| `odi_vlan_vid` | gauge | | the VID of `omci_app`'s manual PVID | `vlan.mode = "pvid"`, while it is on |
+| `odi_vlan_olt_vid` | gauge | | the one PON VID of the OLT's rules for the LAN port, as last read | rules read, and they give one VID |
+| `odi_vlan_fault` | gauge | `reason`: `mismatch`, `unresolved`, `not_applied` | 1 while that fault holds | `vlan.mode = "pvid"`, rules read |
+| `odi_vlan_changes_total` | counter | | changes of the OLT's VID (`pvid`) or rules (`auto`) | always |
 | `odi_optics_temperature_celsius` | gauge | | transceiver temperature, °C | optics read |
 | `odi_optics_voltage_volts` | gauge | | supply voltage, V | optics read |
 | `odi_optics_bias_amperes` | gauge | | laser bias, A | optics read |
@@ -231,6 +241,8 @@ with `\` and `"` escaped. Useful expressions:
 odi_gpon_state != 5                                  # not in operation
 max by (instance) (odi_gpon_alarm) == 1              # any PON alarm
 odi_optics_rx_power_dbm < -27                        # weak signal
+increase(odi_vlan_changes_total[1h]) > 0             # the OLT changed the VLAN
+max by (instance) (odi_vlan_fault) == 1              # VLAN fault: no or doubtful service
 odi_firmware_bank{bank="running"} != ignoring(bank) odi_firmware_bank{bank="committed"}   # trial boot
 ```
 
@@ -339,7 +351,9 @@ datagram doesn't hide an outage.
 | `odiHostLinkRestored` (11) | `hostLinkRestored`, notice | 5 s after the link is back, so the host can receive it | `odiGponState` | |
 | `odiPonRecovery` (12) | `ponRecovery`, err | a [`pon.recovery`](odi-toml.md#pon) action, just after it; SD `action`, `attempt`, `state`, `next` | `odiEventAction`, `odiEventAttempt` | no |
 | `odiSafeMode` (13) | `safeMode`, alert | the stick booted in safe mode; SD `boots` | `odiSafeModeActive` | yes; never cleared (ends with a reboot) |
-| `odiVlanVid` (14) | `vlanVid`; learned: notice (first VID) or warning (a change), others err | [`vlan.mode = "pvid"`](ymod-vlan.md#the-vid-from-the-olt): the OLT's VID learned and followed, a pinned `vlan.vid` the OLT disagrees with, no single usable VID (the last one stays), or a VID set that did not take effect; SD `reason`, `vid`, `olt`, `from`, `rule` | `odiEventVlan`, `odiGponPvid`, `odiGponOltVid` | no; a mismatch or unresolved state is sent again only when it changes |
+| `odiVlanVid` (14) | `vlanVid`; learned: notice (first VID) or warning (a change), in effect: warning, faults: err | [`vlan.mode = "pvid"`](ymod-vlan.md#the-vid-from-the-olt). Learned: the OLT's VID, new to odi and set. In effect: a VID learned in place of another has its rule. Faults: a pinned `vlan.vid` the OLT disagrees with, no single usable VID (the last one stays), a VID set that did not take effect. SD `reason`, `vid`, `olt`, `from`, `rule` | `odiEventVlan`, `odiGponPvid`, `odiGponOltVid`; `odiEventVidFrom` after `odiEventRepeat` | faults; another fault, or a mismatch with another VID, is a new first report |
+| `odiVlanVidNormal` (15) | `vlanVidNormal`, notice | that fault is over: the LAN port has the rule for the OLT's VID; SD `vid`, `olt` | `odiGponPvid`, `odiGponOltVid` | |
+| `odiVlanRulesChanged` (16) | `vlanRules`, warning | `vlan.mode = "auto"`: the OLT [changed its upstream rules](ymod-vlan.md#what-the-olt-changes) for the LAN port, or took them away; SD `old`, `new` | `odiEventRulesOld`, `odiEventRulesNew` | no |
 | `coldStart` | `coldStart`, info | the daemon started | | no |
 
 Notes:

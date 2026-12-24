@@ -8,6 +8,7 @@
 #include "../src/dns.h"
 #include "../src/events.h"
 #include "../src/log.h"
+#include "../src/pvid.h"
 #include "../src/snmp_agent.h"
 #include "../src/snmp_ber.h"
 #include "../src/snmp_mib.h"
@@ -365,6 +366,8 @@ static void ctx_init(struct mib_ctx *c)
 	tst.bank_running = 1;
 	tst.bank_committed = 0;
 	tst.rec_state = PRS_IDLE;
+	tst.vlan_checked = 1;
+	tst.vlan_pon = 67;
 	memset(c, 0, sizeof(*c));
 	c->community = "public";
 	c->st = &tst;
@@ -480,12 +483,33 @@ static void test_mib(void)
 		OIDS_END);
 	r = snmp_answer(in, n, out, sizeof(out), &c);
 	CHECK(r > 0 && snmp_parse(out, r, &sm) == 0 && sm.vb[0].v.type == SNMP_NOSUCHINSTANCE);
-	n = req(in, sizeof(in), "public", SNMP_PDU_GETNEXT, 0, 0, "1.3.6.1.4.1.1187710599.1.1.20.0",
+	n = req(in, sizeof(in), "public", SNMP_PDU_GETNEXT, 0, 0, "1.3.6.1.4.1.1187710599.1.1.23.0",
 		OIDS_END);
 	r = snmp_answer(in, n, out, sizeof(out), &c);
 	CHECK(r > 0 && snmp_parse(out, r, &sm) == 0 &&
 	      oid_is(&sm.vb[0].oid, "1.3.6.1.4.1.1187710599.1.3.1.0"));
 	tst.optics_rc = 0;
+	/* the VLAN objects: the fault, the OLT's VID, the changes; without a
+	 * reading no instance of the first two */
+	tst.vlan_fault = PVE_MISMATCH;
+	tst.vlan_changes = 3;
+	for (k = 0; k < 2; k++) {
+		n = req(in, sizeof(in), "public", SNMP_PDU_GET, 0, 0,
+			"1.3.6.1.4.1.1187710599.1.1.21.0", "1.3.6.1.4.1.1187710599.1.1.22.0",
+			"1.3.6.1.4.1.1187710599.1.1.23.0", OIDS_END);
+		r = snmp_answer(in, n, out, sizeof(out), &c);
+		CHECK(r > 0 && snmp_parse(out, r, &sm) == 0 && sm.nvb == 3);
+		CHECK(sm.vb[2].v.type == SNMP_COUNTER32 && sm.vb[2].v.u == 3);
+		if (k) {
+			CHECK(sm.vb[0].v.type == SNMP_NOSUCHINSTANCE);
+			CHECK(sm.vb[1].v.type == SNMP_NOSUCHINSTANCE);
+		} else {
+			CHECK(sm.vb[0].v.type == SNMP_INTEGER && sm.vb[0].v.i == 2);
+			CHECK(sm.vb[1].v.type == SNMP_INTEGER && sm.vb[1].v.i == 67);
+		}
+		tst.vlan_checked = tst.vlan_pon = 0;
+	}
+	ctx_init(&c);
 
 	/* GetBulk, net-snmp's own request: 1 non-repeater, 3 repetitions */
 	r = snmp_answer(fx_bulk, sizeof(fx_bulk), out, sizeof(out), &c);
@@ -594,10 +618,11 @@ static void test_trap(void)
 	tst.vlan_vid = 66;
 	tst.vlan_olt = 67;
 	ev.trap = TRAP_VLAN_VID;
+	tst.vlan_from = 65; /* an earlier event's: not a fault's */
 	ev.arg = 2; /* mismatch */
-	ev.repeat = 0;
+	ev.repeat = 4;
 	n = snmp_trap(out, sizeof(out), &c, &ev, 5);
-	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 6);
+	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 7);
 	{
 		struct snmp_oid t;
 
@@ -607,7 +632,35 @@ static void test_trap(void)
 	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.4.5.0") && sm.vb[2].v.i == 2);
 	CHECK(oid_is(&sm.vb[3].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[3].v.i == 66);
 	CHECK(oid_is(&sm.vb[4].oid, "1.3.6.1.4.1.1187710599.1.1.20.0") && sm.vb[4].v.i == 67);
-	CHECK(oid_is(&sm.vb[5].oid, "1.3.6.1.4.1.1187710599.1.4.2.0") && sm.vb[5].v.u == 0);
+	CHECK(oid_is(&sm.vb[5].oid, "1.3.6.1.4.1.1187710599.1.4.2.0") && sm.vb[5].v.u == 4);
+	CHECK(oid_is(&sm.vb[6].oid, "1.3.6.1.4.1.1187710599.1.4.6.0") && sm.vb[6].v.i == 0);
+	/* in effect: the VID before */
+	ev.arg = PVE_INEFFECT;
+	ev.repeat = 0;
+	n = snmp_trap(out, sizeof(out), &c, &ev, 6);
+	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 7);
+	CHECK(sm.vb[2].v.i == 5 && sm.vb[6].v.i == 65);
+	/* the fault is over: odiVlanVidNormal (odiTraps.15) */
+	ev.trap = TRAP_VLAN_NORMAL;
+	n = snmp_trap(out, sizeof(out), &c, &ev, 7);
+	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 5);
+	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[2].v.i == 66);
+	/* auto: odiVlanRulesChanged (odiTraps.16), the longest texts */
+	memset(tst.vlan_old, 'o', sizeof(tst.vlan_old) - 1);
+	memset(tst.vlan_new, 'n', sizeof(tst.vlan_new) - 1);
+	ev.trap = TRAP_VLAN_RULES;
+	n = snmp_trap(out, sizeof(out), &c, &ev, 8);
+	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 5);
+	{
+		struct snmp_oid t;
+
+		CHECK(snmp_oid_dec(sm.vb[1].v.s, sm.vb[1].v.len, &t) == 0 &&
+		      oid_is(&t, "1.3.6.1.4.1.1187710599.2.0.16"));
+	}
+	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.4.7.0") &&
+	      sm.vb[2].v.type == SNMP_OCTETS && sm.vb[2].v.len == L2_TEXT - 1 &&
+	      sm.vb[2].v.s[0] == 'o');
+	CHECK(oid_is(&sm.vb[3].oid, "1.3.6.1.4.1.1187710599.1.4.8.0") && sm.vb[3].v.s[0] == 'n');
 	tst.vlan_vid = tst.vlan_olt = 0;
 	ev.trap = TRAP_N;
 	CHECK(snmp_trap(out, sizeof(out), &c, &ev, 3) == 0);
@@ -743,17 +796,38 @@ static void test_events(void)
 	s.safe_mode = 0;
 	n = detect(&d, &s, &c, 100399); /* the condition's end (not on a stick) */
 	CHECK(n == 1 && evs[0].trap == TRAP_SAFE_MODE);
-	/* vlan.mode pvid: one event per count, its reason in arg; never repeated */
+	/* vlan.mode pvid: a VID learned or in effect: one event per count, never
+	 * repeated */
 	s.vlan_events = 1;
 	s.vlan_event = 1; /* learned */
 	n = detect(&d, &s, &c, 100400);
 	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_VID && evs[0].arg == 1 && evs[0].repeat == 0);
 	CHECK(detect(&d, &s, &c, 100401) == 0);
 	CHECK(detect(&d, &s, &c, 100400 + 3000) == 0);
-	s.vlan_events = 2;
-	s.vlan_event = 3; /* unresolved */
+	/* a fault: at once, every trap_repeat, and an event when it is over */
+	s.vlan_faults = 1;
+	s.vlan_fault = PVE_MISMATCH;
 	n = detect(&d, &s, &c, 103401);
-	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_VID && evs[0].arg == 3);
+	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_VID && evs[0].arg == 2 && evs[0].repeat == 0);
+	CHECK(detect(&d, &s, &c, 103401 + 299) == 0);
+	n = detect(&d, &s, &c, 103401 + 300);
+	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_VID && evs[0].arg == 2 && evs[0].repeat == 1);
+	/* another one in its place: raised at once, counted anew */
+	s.vlan_faults = 2;
+	s.vlan_fault = PVE_UNRESOLVED;
+	n = detect(&d, &s, &c, 103702);
+	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_VID && evs[0].arg == 3 && evs[0].repeat == 0);
+	n = detect(&d, &s, &c, 103702 + 300);
+	CHECK(n == 1 && evs[0].arg == 3 && evs[0].repeat == 1);
+	s.vlan_fault = PVE_NONE;
+	n = detect(&d, &s, &c, 104003);
+	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_NORMAL && evs[0].repeat == 0);
+	CHECK(detect(&d, &s, &c, 109000) == 0);
+	/* vlan.mode auto: a change of the rules, once */
+	s.vlan_rule_events = 1;
+	n = detect(&d, &s, &c, 109001);
+	CHECK(n == 1 && evs[0].trap == TRAP_VLAN_RULES && evs[0].repeat == 0);
+	CHECK(detect(&d, &s, &c, 119001) == 0);
 	/* the output is bounded */
 	{
 		struct ev_det d2;
