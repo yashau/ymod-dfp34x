@@ -151,6 +151,22 @@ one. `odi` then deletes it with `rtk_rg_cvlan_del` (set 13222, 4 bytes: the
 VID) and adds the interface again, but not while an interface that failed
 to go may still be on it.
 
+**What the delete and add take from the host port.** Both set the PVID of
+the LAN and CPU ports to the VLAN of the untagged interface, else of the
+first tagged one, else 4001 (2IY3 kernel 802064d0). The delete also clears
+the VLAN's entry, and the add makes it again without the PON port. `pf_rg.ko`
+writes both only when the OLT's rules change, so `odi config apply` puts them
+back, also when an add failed and in the rollback:
+
+- the PON port into the VLAN of each interface (`rtk_rg_cvlan_get`, then
+  `rtk_rg_cvlan_add`, get 13238, the same 28 bytes), as `pf_rg.ko` had it.
+  In `vlan.mode = "pvid"`, or with an OLT rule for untagged frames, the
+  host's upstream traffic is on VLAN 4009 inside the switch: `pf_rg.ko`
+  gives the LAN port the CPU port's PVID, and RG refuses the 4096 it then
+  asks for (1..4094 only);
+- the LAN port's PVID (`rtk_vlan_portPvid_set`), if it differed from the CPU
+  port's: then `pf_rg.ko` had set it to an OLT rule's VID.
+
 **`rtk_rg_gatewayServicePortRegister_add`** (get 13308: valid 1 @0, the
 port as a 16-bit number @4, type 1 @8, the index out @0xc), right after
 the LAN interface, as `startup`'s `RTK_RG_gatewayService_add`. Stock

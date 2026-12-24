@@ -1321,7 +1321,7 @@ both	rtdrv	rtk_rate_stormControlPortEnable_set	a	switch.storm_control.broadcast,
 2iy3	rtdrv	rtk_rg_classifyEntry_find	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
 2iy3	rtdrv	rtk_rg_cpuPortForceTrafficCtrl_get	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
 2iy3	rtdrv	rtk_rg_cpuPortForceTrafficCtrl_set	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
-2iy3	rtdrv	rtk_rg_cvlan_add	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
+2iy3	rtdrv	rtk_rg_cvlan_add	a	management.address	-	-	-	-	-	-	the PON port back into the RG LAN interfaces' VLANs after a live management.* change, as pf_rg had it
 2iy3	rtdrv	rtk_rg_cvlan_del	a	management.extra_addresses	-	-	-	-	-	-	pf_rg's VLAN 4009, before a live management.* change adds the first RG LAN interface there
 2iy3	rtdrv	rtk_rg_cvlan_get	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
 2iy3	rtdrv	rtk_rg_dhcpClientInfo_set	d	-	-	-	-	-	-	-	RG router API (NAT, routing, PPPoE/L2TP/PPTP/DS-Lite, DHCP, ALG, firewall, URL filter, UPnP, DoS)
@@ -1727,7 +1727,7 @@ both	rtdrv	rtk_vlan_portPriority_set	d	-	-	-	-	-	-	-	programmed by omci_app/pf_r
 both	rtdrv	rtk_vlan_portProtoVlan_get	c	-	-	-	-	-	-	-	state for odi probe/show (debug)
 both	rtdrv	rtk_vlan_portProtoVlan_set	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
 both	rtdrv	rtk_vlan_portPvid_get	c	-	-	-	-	-	-	-	state for odi probe/show (debug)
-both	rtdrv	rtk_vlan_portPvid_set	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
+both	rtdrv	rtk_vlan_portPvid_set	a	management.address	-	-	-	-	-	-	the LAN port's PVID back to the OLT rule's after a live management.* change (2IY3)
 both	rtdrv	rtk_vlan_port_get	c	-	-	-	-	-	-	-	state for odi probe/show (debug)
 both	rtdrv	rtk_vlan_port_set	d	-	-	-	-	-	-	-	programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows
 both	rtdrv	rtk_vlan_priorityEnable_get	c	-	-	-	-	-	-	-	state for odi probe/show (debug)

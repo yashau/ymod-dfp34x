@@ -733,8 +733,8 @@ static int rg_lan_save(const int32_t *idx, int n)
  * once (a second delete of an index answers RT_ERR_RG_INVALID_PARAM).
  * An interface whose delete fails stays recorded, so the next call
  * tries it again. */
-int rg_lan_set(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp,
-	       const char *pfx, FILE *o)
+static int rg_lan_set(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp,
+		      const char *pfx, FILE *o)
 {
 	/* now[i] is written before it is read: n counts what is set */
 	int32_t old[RG_LAN_MAX * 2], now[RG_LAN_MAX * 2] = { 0 };
@@ -770,6 +770,51 @@ int rg_lan_set(const struct hw *h, const struct cfg *c, int vlan, const unsigned
 	}
 	if (rg_lan_save(now, n)) {
 		fprintf(o, "%s%s: %s\n", pfx, odi_path(P_RGLAN), strerror(errno));
+		fails++;
+	}
+	return fails;
+}
+
+/* What a LAN interface's delete and add take from the host port once
+ * pf_rg.ko has the OLT's rules (2IY3 kernel; pf_rg writes neither back
+ * before the rules change again):
+ * - the PON port's membership of the interface's VLAN. The delete clears
+ *   the VLAN's entry and the add makes it with RG_LAN_PORTS |
+ *   RG_EXTRA_PORTS, without the PON port pf_rg had added. Untagged
+ *   frames from the host are on that VLAN when an OLT rule takes them.
+ * - the LAN port's PVID. RG sets it, and the CPU port's, to the
+ *   interface's VLAN (802064d0). pf_rg starts from the CPU port's and
+ *   moves it to an OLT rule's VID, so only one that differs from the CPU
+ *   port's is put back: the other is RG's own choice.
+ * Also after a failed add, so that a rollback, which comes through here
+ * again, starts from the same PVID. */
+int rg_lan_apply(const struct hw *h, const struct cfg *c, int vlan, const char *pfx, FILE *o)
+{
+	const int vids[2] = { vlan ? vlan : RG_LAN_VLAN, RG_LAN_VLAN };
+	int nv = vlan && cfg_list_n(c, K("management.extra_addresses")) ? 2 : 1;
+	uint32_t lan, cpu;
+	int fails, rc, i;
+	char e[48];
+
+	if ((rc = rt_pvid_get(&h->rt.ro, RT_PORT_LAN, &lan)) ||
+	    (rc = rt_pvid_get(&h->rt.ro, RT_PORT_CPU, &cpu))) {
+		fprintf(o, "%sPVID not read: %s; RG LAN interfaces left alone; failed\n", pfx,
+			rt_strerr(rc, e, sizeof(e)));
+		return 1;
+	}
+	fails = rg_lan_set(h, c, vlan, NULL, pfx, o);
+	for (i = 0; i < nv; i++) {
+		rc = rt_rg_cvlan_join(&h->rt, vids[i], 1u << RT_PORT_PON);
+		/* no such VLAN: its add failed, and said so */
+		if (!rc || rc == RT_RG_ERR_NO_VLAN)
+			continue;
+		fprintf(o, "%sPON port not added to VLAN %d: %s\n", pfx, vids[i],
+			rt_strerr(rc, e, sizeof(e)));
+		fails++;
+	}
+	if (lan != cpu && (rc = rt_pvid_set(&h->rt, RT_PORT_LAN, lan))) {
+		fprintf(o, "%sLAN port's PVID %u not put back: %s\n", pfx, lan,
+			rt_strerr(rc, e, sizeof(e)));
 		fails++;
 	}
 	return fails;

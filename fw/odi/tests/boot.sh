@@ -1961,6 +1961,49 @@ rg_is 'del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 0000
 lacks 'failed' "$T/out"
 run 0 config rollback
 lacks 'failed' "$T/out"
+# RG's delete and add move the LAN port's PVID to 4009 and leave the PON
+# port out of the interfaces' VLANs. Both are put back: here the PVID is
+# the OLT rule's VID 10. Last in the log is what the switch is left with
+pvid_is() { if [ "$(sed -n 's/^switch pvid port 0 //p' "$T/log" | tail -n 1)" = "$1" ]; then ok; else bad "$2: PVID $(sed -n 's/^switch pvid port 0 //p' "$T/log" | tr '\n' ,)"; fi; }
+# pon_in <vid, 8 hex digits> <members> <what>: no RG interface call after
+# the VLAN's last cvlan_add, and that one has the PON port
+pon_in() {
+	if sed -n '/^rg rtk_rg_\(interface_del\|lanInterface_add\)/h;/^rg rtk_rg_cvlan_add/H;${x;p;}' "$T/log" |
+		grep -q "^rg rtk_rg_cvlan_add @0=$1 @8=$2"; then ok; else bad "$3: PON port not in VLAN $1"; fi
+}
+export FAKE_LAN_PVID=10
+run 0 set management.address 10.1.4.1/24
+: >"$T/log"
+run 0 config apply --confirm 5m
+pvid_is 10 'address change'
+pon_in 00000064 0000001d 'address change'
+pon_in 00000fa9 0000001d 'address change'
+: >"$T/log"
+run 0 config rollback
+pvid_is 10 'rollback'
+pon_in 00000064 0000001d 'rollback'
+pon_in 00000fa9 0000001d 'rollback'
+# an add that fails, then the rollback at once
+run 0 set management.address 10.1.4.1/24
+: >"$T/log"
+FAKE_RG_FAIL=rtk_rg_lanInterface_add@1 run 1 config apply --confirm 5m
+pvid_is 10 'failed add'
+pon_in 00000064 0000001d 'failed add'
+pon_in 00000fa9 0000001d 'failed add'
+lacks 'PON port\|PVID' "$T/out"
+# a VLAN write that fails is said, and rolled back
+run 0 set management.address 10.1.4.1/24
+FAKE_RG_FAIL=rtk_rg_cvlan_add@1 run 1 config apply --confirm 5m
+has '^  PON port not added to VLAN 100: RT_ERR' "$T/out"
+has 'rolling back' "$T/out"
+unset FAKE_LAN_PVID
+# with no such rule the PVID is RG's own choice: left to RG
+run 0 set management.address 10.1.4.1/24
+: >"$T/log"
+run 0 config apply --confirm 5m
+pvid_is 4009 'no OLT PVID'
+pon_in 00000fa9 0000001d 'no OLT PVID'
+run 0 config rollback
 # management.vlan waits for a boot, where the interface comes before
 # pf_rg's rules: no RG call and nothing on br0 now, and an address changed
 # with it, or before the reboot, stays on the VLAN this boot runs
@@ -1991,6 +2034,8 @@ run 0 config apply --confirm 5m
 run 0 config rollback
 has '^rg rtk_rg_cvlan_del 4009$' "$T/log"
 lacks 'failed' "$T/out"
+pvid_is 4009 'first untagged interface'
+pon_in 00000fa9 0000001d 'first untagged interface'
 recorded '0,1,'
 if [ "$(grep -c rtk_rg_cvlan_del "$T/log")" = 1 ]; then ok; else bad 'one cvlan_del'; fi
 run 0 unset management.extra_addresses
@@ -2005,6 +2050,15 @@ run 0 set management.extra_addresses 192.168.100.1/24
 FAKE_RG_FAIL=rtk_rg_interface_del@1 run 1 config apply --confirm 5m
 has 'rtk_rg_lanInterface_add 192.168.100.1/24 vlan 4009 failed: RT_ERR 0x1005e' "$T/out"
 lacks 'rtk_rg_cvlan_del' "$T/log"
+# every add fails, the rollback's too: there is no VLAN to put the PON
+# port in, and the OLT rule's PVID is still put back
+export FAKE_LAN_PVID=10
+run 0 set management.address 10.1.4.1/24
+: >"$T/log"
+FAKE_RG_FAIL=rtk_rg_lanInterface_add run 1 config apply --confirm 5m
+pvid_is 10 'every add failed'
+lacks 'PON port\|PVID' "$T/out"
+unset FAKE_LAN_PVID
 unset FAKE_PROVISIONED
 # the boot runs the new VLAN; not confirmed in the trial boot, the old one
 # comes back
