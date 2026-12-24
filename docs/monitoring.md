@@ -463,10 +463,12 @@ the first NTP sync.
 
 SNTP client (RFC 4330) in the daemon: `ntp.servers` up to 4 `host[:port]`
 (123), tried in turn; empty = off. `ntp.interval` minutes between syncs
-(30); `ntp.step_ms` (128, ntpd's step threshold): the first sync of a boot
-always steps, later an offset above it steps and a smaller one is slewed
-with `adjtime()` (at most 0.5 ms per second on Linux). One query in flight,
-2 s timeout; a failed server moves on to the next at the next pass; a round
+(30); `ntp.step_ms` (1000): the first sync of a boot always steps, later an
+offset above it steps and a smaller one is slewed with `adjtime()`, 0.5 ms
+per second (0.3 s in 10 minutes). A slewed clock never goes back, so log
+times stay in order; a step back repeats them. The default is above what the
+stick's clock drifts in an interval (0.1 to 0.3 s in 30 min). One query in
+flight, 2 s timeout; a failed server moves on to the next at the next pass; a round
 in which none answered backs off 16 s, 32 s, ... up to the interval (5
 minutes at most before the first sync).
 

@@ -237,6 +237,15 @@ has 'odi daemon: started' "$T/out"
 count 2 'odi daemon: started' "$T/out"
 stop_daemon
 if [ "$(wc -l <"$S")" -gt "$before" ]; then ok; else bad "nothing sent after the restart"; fi
+# with the default ntp.step_ms, a clock 0.3 s ahead is slewed, not stepped
+# back: the log's times stay in order
+echo 300000 >"$R/fake/clock"
+: >"$T/log"
+start_daemon
+wait_for 'clock s[lt]e[wp] ' "$T/log"
+hasE 'clock slew -(29|30)[0-9]{4}$' "$T/log"
+lacks 'clock step' "$T/log"
+stop_daemon
 
 # -- SNMP traps to a receiver named by host name: resolved, then sent; a
 # name that does not resolve is logged once and gets nothing

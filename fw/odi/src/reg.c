@@ -640,7 +640,7 @@ const struct key reg_keys[] = {
 	  "SNTP servers, host[:port], tried in turn; empty = no NTP"),
 	I("ntp.interval", AC_LIVE, BK_DAEMON, 0, 1, 1440, "30",
 	  "minutes between syncs after the first"),
-	I("ntp.step_ms", AC_LIVE, BK_DAEMON, 0, 1, 3600000, "128",
+	I("ntp.step_ms", AC_LIVE, BK_DAEMON, 0, 1, 3600000, "1000",
 	  "a larger offset steps the clock, a smaller one is slewed with adjtime"),
 
 	B("metrics.enable", AC_LIVE, BK_DAEMON, 0, "false",

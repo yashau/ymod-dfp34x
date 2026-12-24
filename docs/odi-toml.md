@@ -355,7 +355,7 @@ SNTP client in `odi daemon`; the stick has no RTC. All `live`.
 |---|---|
 | `servers` | up to 4 `host[:port]` (123), tried in turn; empty = no NTP |
 | `interval` | minutes between syncs |
-| `step_ms` | offsets above this step the clock, smaller ones are slewed |
+| `step_ms` | offsets above this step the clock, smaller ones are slewed: time never goes back |
 
 ```toml
 [ntp]
@@ -504,7 +504,7 @@ hostname = ""                     # "" = system.hostname
 [ntp]                             # live
 servers = []                      # host[:port], 123
 interval = 30                     # minutes
-step_ms = 128
+step_ms = 1000
 
 [metrics]                         # live
 enable = false
