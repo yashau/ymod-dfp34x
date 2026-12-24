@@ -484,8 +484,8 @@ void l2set_text(const struct l2set *s, const struct l2set *other, char *b, size_
 				return;
 			}
 			if (o) {
-				memcpy(b + o, ", ", 2);
-				o += 2;
+				b[o++] = ',';
+				b[o++] = ' ';
 			}
 			memcpy(b + o, t, l + 1);
 			o += l;
