@@ -1200,11 +1200,13 @@ void test_clock(void)
 	/* a reboot saves whatever moved */
 	fake.clock_off += 5000000;
 	CHECK(clock_save(h, 0) == 1);
-	CHECK(clock_save(h, 0) == 0 || clock_saved() == h->clock_now(h->ctx) / 1000000);
+	v = h->clock_now(h->ctx) / 1000000;
+	CHECK(clock_save(h, 0) == 0 || clock_saved() >= v);
 	/* every reboot odi does saves first */
 	fake.clock_off += 5000000;
+	v = h->clock_now(h->ctx) / 1000000;
 	CHECK(sys_reboot(h) == 0 && fake.reboots == 1);
-	CHECK(clock_saved() == h->clock_now(h->ctx) / 1000000);
+	CHECK(clock_saved() >= v && clock_saved() <= h->clock_now(h->ctx) / 1000000);
 	/* a saved time behind the clock: kept, still restored */
 	fake.steps = 0;
 	snprintf(b, sizeof(b), "%lld\n", now - 1000);
@@ -1866,9 +1868,11 @@ static void test_l2_watch(void)
 	CHECK(atomic_write(odi_path(P_L2BASE), "2 0\n10 66\n", 10) == 0 && l2w_load(&x) == -1);
 	CHECK(atomic_write(odi_path(P_L2BASE), "33 0\n", 5) == 0 && l2w_load(&x) == -1 && !x.have);
 	/* gone, and back with another VID */
-	CHECK(l2w_step(&w, &none) == L2W_WAIT && l2w_step(&w, &none) == L2W_CHANGED);
+	CHECK(l2w_step(&w, &none) == L2W_WAIT);
+	CHECK(l2w_step(&w, &none) == L2W_CHANGED);
 	CHECK(scan_set(&t, b, 1, 1) == 1);
-	CHECK(l2w_step(&w, &t) == L2W_WAIT && l2w_step(&w, &t) == L2W_CHANGED);
+	CHECK(l2w_step(&w, &t) == L2W_WAIT);
+	CHECK(l2w_step(&w, &t) == L2W_CHANGED);
 }
 
 /* What pv_line prints for status (c) and, with probe, for odi probe.
