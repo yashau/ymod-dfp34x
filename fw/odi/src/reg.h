@@ -17,7 +17,7 @@ enum backend {
 	BK_STORM,    /* rtdrv storm control */
 	BK_MAXFRAME, /* rtdrv max packet length */
 	BK_L2,       /* rtdrv RG's MAC learning limit */
-	BK_MGMT,     /* br0 address, VLAN, gateway */
+	BK_MGMT,     /* br0 addresses, gateway */
 	BK_SSHKEYS,  /* authorized_keys file */
 	BK_DAEMON,   /* read by `odi daemon` on its next pass */
 	BK_BOOT,     /* read only at boot */

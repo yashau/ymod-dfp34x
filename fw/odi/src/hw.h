@@ -10,7 +10,6 @@ struct omci_msg;
 struct mgmt {
 	const char *ifname;     /* "br0" */
 	int vlan;               /* 0 = on ifname itself, else ifname.<vlan> */
-	int old_vlan;           /* the VLAN interface to remove, or 0 */
 	unsigned long addr;     /* host order */
 	int prefix;
 	unsigned long gateway;  /* 0 = none */

@@ -198,8 +198,11 @@ sds_mode = "sgmii-force"          # pin the mode once auto found it
 
 ## [management]
 
-The stick's own IP on `br0`. All `live`; address, VLAN and extra addresses
-need `--confirm`.
+The stick's own IP on `br0`. All `live` but `vlan`, which is `reboot`
+([why](ymod-management.md#rg-init-and-the-lan-interface)); address, VLAN and
+extra addresses need `--confirm`. To change both the address and the VLAN,
+do the address first (apply, confirm, `odi config save`: an unsaved one is
+lost at the reboot), then the VLAN, confirmed after the reboot.
 
 | Key | Note |
 |---|---|

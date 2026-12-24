@@ -59,7 +59,10 @@ int port_snapshot(const struct rtio *ro, FILE *out);
 /* Does c force the host port's MAC (a host.speed/duplex/flow_control
  * key not "auto")? */
 int port_forced(const struct cfg *c);
-int apply_mgmt(const struct cfg *from, const struct cfg *to, const struct hw *hw, FILE *out);
+/* br0's addresses and gateway; vlan is the management.vlan this boot
+ * runs (reboot-class), which to's may not be. */
+int apply_mgmt(const struct cfg *from, const struct cfg *to, int vlan, const struct hw *hw,
+	       FILE *out);
 int apply_sshkeys(const struct cfg *c, FILE *out);
 /* system.hostname as the kernel's host name (/proc/sys/kernel/hostname). */
 int apply_hostname(const struct cfg *c, const struct hw *hw, FILE *out);

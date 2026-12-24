@@ -221,7 +221,7 @@ run 1 config apply --confirm 5
 has 'between 30s and 24h' "$T/out"
 : >"$T/log"
 run 0 config apply --confirm 5m
-has 'mgmt 10.0.2.1/24 vlan 0 old 0' "$T/log"
+has 'mgmt 10.0.2.1/24 vlan 0$' "$T/log"
 has 'state=armed' "$T/run/confirm"
 absent "$T/cfg/odi.confirm"
 run 0 show status

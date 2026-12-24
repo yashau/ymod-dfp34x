@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "boot.h"
+#include "ctl.h"
 #include "dbg.h"
 #include "extvlan.h"
 #include "omci.h"
@@ -427,15 +428,15 @@ static int apply_extra_addrs(const struct cfg *from, const struct cfg *to, const
 	return 0;
 }
 
-int apply_mgmt(const struct cfg *from, const struct cfg *to, const struct hw *hw, FILE *out)
+int apply_mgmt(const struct cfg *from, const struct cfg *to, int vlan, const struct hw *hw,
+	       FILE *out)
 {
 	struct mgmt m;
 	char err[160];
 
 	memset(&m, 0, sizeof(m));
 	m.ifname = "br0";
-	m.vlan = (int)cfg_int(to, K("management.vlan"));
-	m.old_vlan = (int)cfg_int(from, K("management.vlan"));
+	m.vlan = vlan;
 	if (parse_cidr(cfg_str(to, K("management.address")), &m.addr, &m.prefix)) {
 		fprintf(out, "  management.address is invalid\n");
 		return -1;
@@ -604,6 +605,7 @@ int apply_omci_next_boot(const struct cfg *c, const struct hw *hw, FILE *out)
 int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to,
 	      const struct hw *hw, FILE *out)
 {
+	long long vlan = 0;
 	int bad = 0;
 
 #define HAS(b) (p->backends & (1u << (b)))
@@ -626,12 +628,13 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 		bad += apply_sshkeys(to, out) != 0;
 	if (HAS(BK_HOSTNAME))
 		bad += apply_hostname(to, hw, out) != 0;
-	if (HAS(BK_MGMT)) {
+	if (HAS(BK_MGMT) && running_int(from, K("management.vlan"), &vlan)) {
+		bad++;
+	} else if (HAS(BK_MGMT)) {
 		/* the RG LAN interfaces, then br0, as odi init orders them;
 		 * not for management.gateway alone. br0's MAC (identity.mac)
 		 * changes only at a boot, so the management trap stays. */
 		if (!cfg_key_equal(from, to, K("management.address")) ||
-		    !cfg_key_equal(from, to, K("management.vlan")) ||
 		    !cfg_key_equal(from, to, K("management.extra_addresses"))) {
 #ifdef ODI_DEBUG
 			/* skip-rg: odi init made no RG calls (boot.c) */
@@ -640,9 +643,9 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 					"  debug: skip-rg: the RG LAN interfaces left alone\n");
 			else
 #endif
-				bad += rg_lan_set(hw, to, NULL, "  ", out) != 0;
+				bad += rg_lan_set(hw, to, (int)vlan, NULL, "  ", out) != 0;
 		}
-		bad += apply_mgmt(from, to, hw, out) != 0;
+		bad += apply_mgmt(from, to, (int)vlan, hw, out) != 0;
 	}
 	/* a check only: stock never restarts omci_app and reads its
 	 * settings at boot; odi init writes the files then */
