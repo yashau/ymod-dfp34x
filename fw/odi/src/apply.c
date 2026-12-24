@@ -428,8 +428,7 @@ static int apply_extra_addrs(const struct cfg *from, const struct cfg *to, const
 	return 0;
 }
 
-int apply_mgmt(const struct cfg *from, const struct cfg *to, int vlan, const struct hw *hw,
-	       FILE *out)
+int apply_mgmt(const struct cfg *from, const struct cfg *to, int vlan, const struct hw *hw, FILE *out)
 {
 	struct mgmt m;
 	char err[160];
