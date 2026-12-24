@@ -215,7 +215,7 @@ Details: [monitoring.md, Time](monitoring.md#time).
 |---|---|---|---|---|---|
 | `ntp.servers` | list | 0 to 4 items of up to 80 bytes | `[]` | live | SNTP servers, host[:port], tried in turn; empty = no NTP |
 | `ntp.interval` | integer | 1 to 1440 | `30` | live | minutes between syncs after the first |
-| `ntp.step_ms` | integer | 1 to 3600000 | `128` | live | a larger offset steps the clock, a smaller one is slewed with adjtime |
+| `ntp.step_ms` | integer | 1 to 3600000 | `1000` | live | a larger offset steps the clock, a smaller one is slewed with adjtime |
 
 ### [metrics]
 
