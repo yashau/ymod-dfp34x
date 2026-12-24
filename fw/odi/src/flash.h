@@ -21,6 +21,7 @@
 #include <stddef.h>
 
 #include "cfg.h"
+#include "hw.h"
 #include "import.h"
 #include "omci.h"
 
@@ -33,5 +34,9 @@ int flash_get(const char *key, const struct cfg *c, const struct omci_vers *v,
 	      const struct xmlvals *x, char *out, size_t cap);
 
 int flash_main(int argc, char **argv);
+
+/* The software version the OLT is told for bank (0 or 1): what `flash get
+ * OMCI_SW_VER1` or `OMCI_SW_VER2` answers. */
+void flash_sw_version(const struct hw_ro *h, int bank, char *out, size_t cap);
 
 #endif

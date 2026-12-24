@@ -16,7 +16,8 @@
  *   install --commit
  *       After a trial boot that works: sw_commit = the running bank.
  *   status
- *       Running bank, sw_commit, sw_tryactive, versions (read-only).
+ *       The running bank, what each bank holds, the software version the
+ *       OLT is told, trial and guard (read-only).
  *
  * `odi version` shows the image's own manifest, /etc/odi/manifest
  * (ODI_MANIFEST overrides the path). Both manifests are written by
@@ -54,6 +55,10 @@ struct manifest {
 /* 0, or -1 with err set. sidecar: the image fields are required too.
  * Keys this build doesn't know are ignored. */
 int fw_manifest_read(const char *path, int sidecar, struct manifest *m, char *err, size_t cap);
+/* What the rootfs partition mtd<num> holds, in words: "yMod <version>",
+ * "stock <version>", "no valid image", "unknown ...". */
+#define FW_TEXT 96
+void fw_image_text(const struct hw_ro *h, int num, unsigned long size, char *out, size_t cap);
 /* `odi version`: 0, or 1 when the image has no valid manifest. */
 int fw_print_version(const char *odi_version, FILE *o);
 
@@ -61,6 +66,7 @@ struct banks {
 	int running;   /* 0 or 1 */
 	int kmtd[2];   /* kernel MTD numbers, by bank */
 	int rmtd[2];   /* rootfs MTD numbers */
+	unsigned long rsize[2]; /* and their sizes */
 };
 
 /* 0, or -1 with err set. */
@@ -84,5 +90,9 @@ void trial_why(int bank, const char *why);
 int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o);
 int fw_commit(const struct hw *h, FILE *o);
 int fw_status(const struct hw_ro *h, FILE *o);
+/* The `banks` and `olt version` lines of `odi show` and `status`: what each
+ * bank holds and its part in the boot, then the software version the OLT
+ * is told for the running bank. */
+void fw_banks_lines(const struct hw_ro *h, FILE *o);
 
 #endif

@@ -105,7 +105,7 @@ FAKE = -DODI_FAKE_HW
 
 LIB = src/toml.c src/reg.c src/cfg.c src/rtdrv.c src/omci.c src/ubootenv.c src/ctl.c \
       src/confirm.c src/apply.c src/util.c src/show.c src/import.c src/flash.c \
-      src/md5.c src/fw.c src/boot.c src/daemon.c src/guard.c src/clock.c src/log.c \
+      src/md5.c src/fw.c src/image.c src/boot.c src/daemon.c src/guard.c src/clock.c src/log.c \
       src/logd.c src/dns.c src/sntp.c src/safe.c src/backup.c src/snmp_ber.c src/snmp_mib.c \
       src/snmp_agent.c src/events.c src/metrics.c src/reference.c src/pin.c \
       src/attn.c src/attnd.c src/extvlan.c src/l2hint.c src/pvid.c src/cli.c $(DBG_SRC)
@@ -115,7 +115,7 @@ HOST_SRC = $(ODI_SRC) tests/fake_hw.c
 UNIT_SRC = $(LIB) src/hw_linux.c tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c
 # unit.c #includes unit_snmp.c, unit_health.c and unit_attn.c.
 TEST_HDR = $(HDR) tests/fake_hw.h tests/check.h tests/unit_snmp.c tests/unit_health.c tests/unit_attn.c
-FUZZERS = toml xml env rtdrv cli snmp manifest apply metrics syslog dns sntp
+FUZZERS = toml xml env rtdrv cli snmp manifest image apply metrics syslog dns sntp
 # Every C file the analysers look at.
 ALL_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/fuzz.h \
 	fuzz/replay.c $(HDR) tests/fake_hw.h tests/check.h
@@ -152,7 +152,7 @@ fuzz-replay: $(FUZZERS:%=$(B)/replay/fuzz_%)
 # The shell suites, each run as `sh <suite> <odi-host>` by every variant.
 # tests/debug.sh checks the debug log in a debug build (ODI_DEBUG_BUILD=1)
 # and its absence in a normal one.
-SUITES = tests/cli.sh tests/boot.sh tests/guard.sh tests/lognet.sh tests/attn.sh tests/debug.sh
+SUITES = tests/cli.sh tests/banks.sh tests/boot.sh tests/guard.sh tests/lognet.sh tests/attn.sh tests/debug.sh
 run_suites = set -e; for t in $(SUITES); do ODI_DEBUG_BUILD=$(DEBUG) $(1) sh $$t $(2); done
 
 test: unit odi-host odi fuzz-replay

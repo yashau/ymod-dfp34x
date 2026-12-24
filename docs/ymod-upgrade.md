@@ -61,11 +61,17 @@ Any failure before step 7 arms nothing ("bank N is not usable now") and
 leaves the boot settings alone but for step 4's `sw_commit`. After the trial
 boot works, `odi system firmware install --commit` sets `sw_commit` to the
 running bank (nothing to do if it already is). `odi system firmware status`
-prints the running bank, the variables, whether this boot is a trial and the
-guard's state. `sw_version0/1` are what the OLT is told
-([decision 30](ymod-decisions.md)), not what runs: odi never updates them, so
-they can name an older stock release than the stock base. Nothing else may
+prints what each bank holds, which one runs and is committed, whether this
+boot is a trial and the guard's state. Its `olt version` is what the OLT is
+told ([decision 30](ymod-decisions.md)), not what runs: odi never updates
+U-Boot's `sw_version0/1`, so it can name an older stock release than the
+stock base. Nothing else may
 touch the bank variables: not the OLT, not `nv` from a shell.
+
+The other bank's version is read from its rootfs partition by `odi` itself
+(`fw/odi/src/image.c`), never by mounting it: a damaged image then costs a
+`no valid image`, not a kernel fault. The partition is open only for each
+read, so an install can write the bank meanwhile, and nothing is cached.
 
 ## The trial guard
 
