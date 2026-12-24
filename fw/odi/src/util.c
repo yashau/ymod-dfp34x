@@ -56,6 +56,7 @@ const char *odi_path(int which)
 		[P_RGLAN] = "rg-lan",
 		[P_BRREADD] = "br0-readds",
 		[P_L2RULES] = "omci-l2-rules",
+		[P_L2BASE] = "omci-l2-base",
 		[P_SFPAPP] = "sfp-app",
 		[P_GUARDLOCK] = "trial-guard.lock",
 		[P_PVID] = "odi.pvid",

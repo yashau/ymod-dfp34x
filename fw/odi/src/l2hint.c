@@ -11,6 +11,8 @@ static struct {
 	enum { D_NONE, D_RULES, D_END, D_AGGR, D_OVER } dump; /* the scan's own, below */
 	int have, us, index, cvid, uni, assign, ponvid; /* the rule being read */
 	struct l2rule r[L2_MAX];
+	int whole; /* its dump's last line was read */
+	struct l2set set;
 } sc;
 
 void l2_scan_start(void)
@@ -41,6 +43,30 @@ static const char *after(const char *line, const char *key)
 	return p ? p + strlen(key) : NULL;
 }
 
+static int vids_cmp(const struct l2vids *a, const struct l2vids *b)
+{
+	return a->cvid != b->cvid ? (a->cvid > b->cvid ? 1 : -1)
+				  : (a->ponvid > b->ponvid) - (a->ponvid < b->ponvid);
+}
+
+static void set_add(struct l2set *s, int cvid, int ponvid)
+{
+	const struct l2vids v = { cvid, ponvid };
+	int i = 0, k;
+
+	while (i < s->n && vids_cmp(&s->v[i], &v) < 0)
+		i++;
+	if (i < s->n && !vids_cmp(&s->v[i], &v))
+		return;
+	if (s->n == L2_SET) {
+		s->over = 1;
+		return;
+	}
+	for (k = s->n++; k > i; k--)
+		s->v[k] = s->v[k - 1];
+	s->v[i] = v;
+}
+
 /* The rule read so far, kept when it is upstream and for UNI 0: its own
  * UNI filter, else its service's uniMask. */
 static void commit(void)
@@ -52,6 +78,7 @@ static void commit(void)
 			sc.r[sc.n].ponvid = sc.ponvid;
 		}
 		sc.n++;
+		set_add(&sc.set, sc.cvid, sc.ponvid);
 	}
 	sc.have = 0;
 }
@@ -299,6 +326,7 @@ static int own_dump(const char *line)
 			return is_line(line, dump_fmt, sizeof(dump_fmt) / sizeof(dump_fmt[0])) ||
 			       app_line(line);
 		sc.dump = D_END;
+		sc.whole = 1;
 		return 1;
 	case D_END:
 		if (strcmp(line, dump_aggr_first))
@@ -378,6 +406,129 @@ int l2_scan_end(struct l2rule *r)
 	return sc.n;
 }
 
+int l2_scan_set(struct l2set *s)
+{
+	*s = sc.set;
+	return sc.whole;
+}
+
+int l2set_vid(const struct l2set *s)
+{
+	int i, v = 0;
+
+	for (i = 0; i < s->n; i++) {
+		int p = s->v[i].ponvid >= 0 ? s->v[i].ponvid : s->v[i].cvid;
+
+		if (p < 1 || p > 4094 || (i && p != v))
+			return 0;
+		v = p;
+	}
+	return s->over ? 0 : v;
+}
+
+static int set_has(const struct l2set *s, const struct l2vids *v)
+{
+	int i;
+
+	for (i = 0; i < s->n; i++)
+		if (!vids_cmp(&s->v[i], v))
+			return 1;
+	return 0;
+}
+
+static int set_same(const struct l2set *a, const struct l2set *b)
+{
+	int i;
+
+	if (a->over && b->over)
+		return 1; /* which pairs were left out is not known */
+	if (a->over != b->over || a->n != b->n)
+		return 0;
+	for (i = 0; i < a->n; i++)
+		if (vids_cmp(&a->v[i], &b->v[i]))
+			return 0;
+	return 1;
+}
+
+static void vids_text(int cvid, int ponvid, char *b, size_t cap)
+{
+	char c[24] = "untagged", p[16] = "as is";
+
+	if (cvid >= 0)
+		snprintf(c, sizeof(c), "C-VID %d", cvid);
+	if (ponvid >= 0)
+		snprintf(p, sizeof(p), "%d", ponvid);
+	snprintf(b, cap, "%s -> PON %s", c, p);
+}
+
+void l2set_text(const struct l2set *s, const struct l2set *other, char *b, size_t cap)
+{
+	static const char more[] = ", ...";
+	size_t o = 0;
+	int common, i;
+
+	snprintf(b, cap, "%s", s->n ? "" : "no rule");
+	for (common = 0; common < 2; common++)
+		for (i = 0; i < s->n; i++) {
+			char t[48];
+			size_t l;
+
+			if ((other && set_has(other, &s->v[i])) != common)
+				continue;
+			vids_text(s->v[i].cvid, s->v[i].ponvid, t, sizeof(t));
+			l = strlen(t);
+			/* room for a separator and, after it, for more */
+			if (o + 2 + l + sizeof(more) > cap) {
+				if (o)
+					memcpy(b + o, more, sizeof(more));
+				return;
+			}
+			if (o) {
+				b[o++] = ',';
+				b[o++] = ' ';
+			}
+			memcpy(b + o, t, l + 1);
+			o += l;
+		}
+	if (s->over)
+		memcpy(b + o, more, sizeof(more));
+}
+
+int l2w_step(struct l2watch *w, const struct l2set *s)
+{
+	int had = w->have;
+
+	/* no rule before the first ones: the OLT has not provisioned yet */
+	if (had ? set_same(&w->base, s) : !s->n) {
+		w->pending = 0;
+		return L2W_SAME;
+	}
+	if (!w->pending || !set_same(&w->pend, s)) {
+		w->pend = *s;
+		w->pending = 1;
+		return L2W_WAIT;
+	}
+	w->pending = 0;
+	w->base = *s;
+	w->have = 1;
+	return had ? L2W_CHANGED : L2W_FIRST;
+}
+
+int l2w_save(const struct l2watch *w)
+{
+	char b[32 + 12 * L2_SET];
+	size_t o;
+	int i;
+
+	o = (size_t)snprintf(b, sizeof(b), "%d %d\n", w->base.n, w->base.over);
+	for (i = 0; i < w->base.n; i++)
+		o += (size_t)snprintf(b + o, sizeof(b) - o, "%d %d\n", w->base.v[i].cvid,
+				      w->base.v[i].ponvid);
+	if (ensure_dir(odi_path(P_RUNDIR)))
+		return -1;
+	return atomic_write(odi_path(P_L2BASE), b, o) < 0 ? -1 : 0;
+}
+
 int l2_save(const struct l2rule *r, int n, int vid)
 {
 	char b[64 + 40 * L2_MAX];
@@ -411,6 +562,40 @@ static int field(const char **p, int *v)
 		s++;
 	*p = s;
 	return *v >= -1;
+}
+
+int l2w_load(struct l2watch *w)
+{
+	char line[96];
+	const char *p = line;
+	FILE *f = fopen(odi_path(P_L2BASE), "r");
+	struct l2set s;
+	int n, over, i;
+
+	memset(w, 0, sizeof(*w));
+	memset(&s, 0, sizeof(s));
+	if (!f)
+		return -1;
+	if (!fgets(line, sizeof(line), f) || !field(&p, &n) || !field(&p, &over) || n < 0 ||
+	    n > L2_SET) {
+		fclose(f);
+		return -1;
+	}
+	for (i = 0; i < n; i++) {
+		int c, v;
+
+		p = line;
+		if (!fgets(line, sizeof(line), f) || !field(&p, &c) || !field(&p, &v))
+			break;
+		set_add(&s, c, v);
+	}
+	fclose(f);
+	if (s.n != n)
+		return -1;
+	s.over = over > 0;
+	w->base = s;
+	w->have = 1;
+	return 0;
 }
 
 /* The run file; -1 when there is none (no scan yet this boot). */
@@ -447,14 +632,10 @@ int l2_load(struct l2rule *r, int *vid)
 
 static void rule_text(const struct l2rule *r, FILE *out)
 {
-	if (r->cvid >= 0)
-		fprintf(out, "C-VID %d", r->cvid);
-	else
-		fprintf(out, "untagged");
-	if (r->ponvid >= 0)
-		fprintf(out, " -> PON %d", r->ponvid);
-	else
-		fprintf(out, " -> PON as is");
+	char t[48];
+
+	vids_text(r->cvid, r->ponvid, t, sizeof(t));
+	fprintf(out, "%s", t);
 }
 
 /* vlan.mode pvid: the rules as omci_app's manual rewrite left them, and

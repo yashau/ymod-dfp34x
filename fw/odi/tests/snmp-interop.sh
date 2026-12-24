@@ -103,6 +103,8 @@ has '^ODI-MIB::odiSafeModeActive.0 = INTEGER: false(2)$' "$T/walk"
 # vlan.mode auto: no manual PVID, no OLT VID read for it
 has '^ODI-MIB::odiGponPvid.0 = INTEGER: 0$' "$T/walk"
 has '^ODI-MIB::odiGponOltVid.0 = INTEGER: 0$' "$T/walk"
+lacks 'odiGponVlanFault\|odiGponVlanOltVid' "$T/walk" # nothing read yet
+has '^ODI-MIB::odiGponVlanChanges.0 = Counter32: 0$' "$T/walk"
 has '^ODI-MIB::odiGponSerial.0 = STRING: ABCD00000001$' "$T/walk"
 has '^ODI-MIB::odiRunningBank.0 = INTEGER: 0$' "$T/walk"
 has '^ODI-MIB::odiOmciAppRunning.0 = INTEGER: true(1)$' "$T/walk"
@@ -110,10 +112,11 @@ lacks 'Wrong Type\|Error\|Timeout\|OID not increasing' "$T/walk"
 # the walk of the whole tree ends where the MIB view does
 has '= No more variables left in this MIB View' "$T/walk"
 lacks 'Wrong Type\|Error\|Timeout\|OID not increasing' "$T/bulk"
-# every object (the fake makes them all readable), the same in either walk
+# every object (the fake makes them all readable but the two VLAN ones that
+# need the OLT's rules), the same in either walk
 sed -n '/No more variables/!s/ = .*//p' "$T/walk" >"$T/walk.names"
 sed -n '/No more variables/!s/ = .*//p' "$T/bulk" >"$T/bulk.names"
-if [ "$(grep -c . "$T/walk.names")" = 44 ]; then ok; else bad "want 44 objects in the walk"; cat "$T/walk" >&2; fi
+if [ "$(grep -c . "$T/walk.names")" = 45 ]; then ok; else bad "want 45 objects in the walk"; cat "$T/walk" >&2; fi
 if cmp -s "$T/walk.names" "$T/bulk.names"; then ok; else bad "walk and bulkwalk differ"; diff "$T/walk.names" "$T/bulk.names" >&2; fi
 
 # shellcheck disable=SC2086
@@ -149,6 +152,61 @@ has 'SNMPv2-MIB::snmpTrapOID.0 = OID: SNMPv2-MIB::coldStart' "$T/traps"
 has 'SNMPv2-MIB::snmpTrapOID.0 = OID: ODI-MIB::odiAlarmRaised' "$T/traps"
 has 'ODI-MIB::odiEventAlarm.0 = INTEGER: sd(5)' "$T/traps"
 has 'ODI-MIB::odiEventRepeat.0 = Gauge32: 0' "$T/traps"
+lacks 'Wrong Type\|Bad\|bad' "$T/traps"
+
+# the VLAN traps and objects: the daemon again, at 50 ms a pass, with the
+# rules a read of /proc/omci/l2 prints (tests/boot.sh, l2rules)
+mkfifo "$T/kmsg"
+exec 9<>"$T/kmsg"
+mkdir -p "$T/root/fake"
+vrule() { # <file> <C-VID> <PON VID>
+	printf '<4>%s\n' '=======L2 Rule for UNI===========' 'Index: 128' \
+		'      direction: Upstream' "         TagVID: $2" 'Ctag VID action: Assign' \
+		"Ctag VID: $3" '=======================================End.' >"$T/root/fake/$1"
+}
+stop_daemon() {
+	kill "$dpid"
+	wait "$dpid" 2>/dev/null
+}
+vlan_daemon() { # <what to wait for in the traps>
+	ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" ODI_DEVLOG="$T/devlog" \
+		ODI_PROCKMSG="$T/kmsg" ODI_DAEMON_TICK_MS=50 \
+		"$ODI" daemon --foreground >"$T/daemon" 2>&1 9>&- &
+	dpid=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		grep -q "$1" "$T/traps" && break
+		sleep 1
+	done
+	# shellcheck disable=SC2086
+	tools snmpwalk $S ODI-MIB::odiGpon >"$T/vlan" 2>&1
+}
+# auto: the PON VID is not the one an earlier boot kept
+vrule omci-l2 10 67
+echo 66 >"$T/cfg/odi.pvid"
+stop_daemon
+vlan_daemon odiVlanRulesChanged
+has 'snmpTrapOID.0 = OID: ODI-MIB::odiVlanRulesChanged' "$T/traps"
+has 'ODI-MIB::odiEventRulesOld.0 = STRING: PON 66 (in an earlier boot)' "$T/traps"
+has 'ODI-MIB::odiEventRulesNew.0 = STRING: C-VID 10 -> PON 67' "$T/traps"
+has '^ODI-MIB::odiGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
+has '^ODI-MIB::odiGponVlanChanges.0 = Counter32: 1$' "$T/vlan"
+lacks 'odiGponVlanFault' "$T/vlan"
+# pvid, pinned to 66: the OLT gives 67
+for a in "set vlan.mode pvid" "set vlan.vid 66"; do
+	# shellcheck disable=SC2086 # $a is the words of one odi command
+	ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" \
+		"$ODI" $a >"$T/cmd" 2>&1 || { bad "odi $a failed"; cat "$T/cmd" >&2; }
+done
+stop_daemon
+cp "$T/run/pending.toml" "$T/cfg/odi.toml"
+rm -rf "${T:?}/run"
+mkdir "$T/run"
+vlan_daemon odiEventVidFrom
+has 'snmpTrapOID.0 = OID: ODI-MIB::odiVlanVid' "$T/traps"
+has 'ODI-MIB::odiEventVlan.0 = INTEGER: mismatch(2)' "$T/traps"
+has 'ODI-MIB::odiEventVidFrom.0 = INTEGER: 0' "$T/traps"
+has '^ODI-MIB::odiGponVlanFault.0 = INTEGER: mismatch(2)$' "$T/vlan"
+has '^ODI-MIB::odiGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
 lacks 'Wrong Type\|Bad\|bad' "$T/traps"
 
 if [ "$fails" != 0 ]; then

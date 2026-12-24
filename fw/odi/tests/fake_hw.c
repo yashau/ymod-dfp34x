@@ -474,6 +474,7 @@ static int seq_up(const char *name, unsigned n)
 static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 {
 	uint8_t *b = vbuf;
+	const char *q;
 	int k;
 
 	(void)ctx;
@@ -501,6 +502,15 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 			rt_put32(b, ++fake.pon_reads <= str_num(getenv("FAKE_PON_AFTER"), 0, 1000000)
 					? 1
 					: 5);
+		/* $FAKE_PON_OUT="<n> <m>": O1 for m reads after the first n */
+		q = getenv("FAKE_PON_OUT");
+		if (q) {
+			const char *m = strchr(q, ' ');
+			long long from = str_num(q, 0, 1000000);
+			long long at = ++fake.pon_reads - from;
+
+			rt_put32(b, at > 0 && at <= (m ? str_num(m, 0, 1000000) : 0) ? 1 : 5);
+		}
 		fake.pon_now = (int)rt_be32(b);
 		break;
 	}
@@ -1060,16 +1070,20 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 	 * read: ODI_FAKE_ROOT/fake/omci-l2 goes into the fake /proc/kmsg, a
 	 * FIFO the test holds open; the read itself returns nothing. The rules
 	 * omci_app builds with its manual PVID at "off" or a VID
-	 * (fake/iotvlan) are in fake/omci-l2.<that>, when there is one. */
+	 * (fake/iotvlan) are in fake/omci-l2.<that>, when there is one; the
+	 * k-th read of a process gives fake/omci-l2.r<k>, when there is one. */
 	if (!strcmp(path, "/proc/omci/l2")) {
 		static char l2[8192];
+		static int reads;
 		char iot[16], alt[48];
 		long got = -1;
 		int fd;
 
 		logf_("read /proc/omci/l2");
 		r = root_file("/fake/iotvlan", iot, sizeof(iot) - 1);
-		if (r > 0) { /* the rules for that manual PVID, when there are */
+		snprintf(alt, sizeof(alt), "/fake/omci-l2.r%d", ++reads);
+		got = root_file(alt, l2, sizeof(l2) - 1);
+		if (got < 0 && r > 0) { /* the rules for that manual PVID, when there are */
 			iot[r] = 0;
 			snprintf(alt, sizeof(alt), "/fake/omci-l2.%s", iot);
 			got = root_file(alt, l2, sizeof(l2) - 1);

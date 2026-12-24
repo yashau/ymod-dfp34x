@@ -7,7 +7,8 @@
  * datagram bound. A kmsg input also goes, split at its newlines, through
  * the scan of the OLT's VLAN rules (l2hint.h): a count of 0 or more,
  * every kept rule's VIDs -1 or 0..4095, at most one first line taken for the
- * scan's own dump, and none with no scan running. */
+ * scan's own dump, and none with no scan running; its VID pairs sorted
+ * and different, their text within its bound. */
 #include "fuzz.h"
 
 #include "../src/l2hint.h"
@@ -23,6 +24,8 @@ static void scan(const char *text)
 	static const char first[] = "=======L2 Rule for UNI===========";
 	static char one[LOG_LINE_MAX + 1];
 	struct l2rule r[L2_MAX];
+	struct l2set set;
+	char t[L2_TEXT];
 	struct lrec rec;
 	const char *p = text, *nl;
 	long long kts;
@@ -44,6 +47,17 @@ static void scan(const char *text)
 	n = l2_scan_end(r);
 	FUZZ_ASSERT(n >= 0);
 	FUZZ_ASSERT(!l2_kmsg(first));
+	/* its pairs: bounded, sorted, different, and named within L2_TEXT */
+	(void)l2_scan_set(&set);
+	FUZZ_ASSERT(set.n >= 0 && set.n <= L2_SET && set.n <= n);
+	for (i = 1; i < set.n; i++)
+		FUZZ_ASSERT(
+		    set.v[i - 1].cvid < set.v[i].cvid ||
+		    (set.v[i - 1].cvid == set.v[i].cvid && set.v[i - 1].ponvid < set.v[i].ponvid));
+	i = l2set_vid(&set);
+	FUZZ_ASSERT(i >= 0 && i <= 4094);
+	l2set_text(&set, NULL, t, sizeof(t));
+	FUZZ_ASSERT(t[0] && strlen(t) < sizeof(t));
 	for (i = 0; i < n && i < L2_MAX; i++) {
 		FUZZ_ASSERT(r[i].cvid >= -1 && r[i].cvid <= 4095);
 		FUZZ_ASSERT(r[i].ponvid >= -1 && r[i].ponvid <= 4095);

@@ -39,6 +39,9 @@
  *     change is made this boot (it is used from the next one);
  *   - no rule, rules with several VIDs, or a VID that is
  *     management.vlan or RG's: an event, and the last known VID stays.
+ * A mismatch, no usable VID and a VID that did not take effect are
+ * faults: they hold (and are repeated) until the manual rule is there. A
+ * VID learned in place of another is said again once its rule is there.
  * Nothing changes during a trial-guard window or a MAC trial. vlan.mode
  * auto keeps its single translation's PON VID in odi.pvid, so a switch
  * to pvid starts with it. */
@@ -93,7 +96,14 @@ enum {
 	PVST_GONE        /* the manual rule is missing; a cycle is not due yet */
 };
 /* The events (odiEventVlan): */
-enum { PVE_NONE, PVE_LEARNED, PVE_MISMATCH, PVE_UNRESOLVED, PVE_NOTAPPLIED };
+enum {
+	PVE_NONE,
+	PVE_LEARNED,    /* the OLT's VID, new to odi */
+	PVE_MISMATCH,   /* a fault, as the next two are */
+	PVE_UNRESOLVED,
+	PVE_NOTAPPLIED,
+	PVE_INEFFECT    /* a VID learned in place of another has its rule */
+};
 /* What pv_step asks for: */
 enum { PVA_NONE, PVA_OFF, PVA_SET };
 
@@ -111,8 +121,12 @@ struct pvid {
 	int blocked; /* the last step wanted a change it could not make */
 	long long cycle_at; /* the last learning cycle started; -1 none */
 	int event;   /* the last step's PVE_* */
-	int ev_from; /* PVE_LEARNED: the VID before */
+	int ev_from; /* PVE_LEARNED, PVE_INEFFECT: the VID before; 0 none */
 	int ev_olt;  /* the OLT's VID the last mismatch event named */
+	int fault;   /* the PVE_* fault that holds, until the VID is right again */
+	int unsure;  /* a changed VID not yet seen in effect: the VID before; 0 none */
+	int seen;    /* the OLT's VID last known (from an earlier boot too); 0 none */
+	unsigned changes; /* times the OLT's VID became another one */
 };
 
 /* pinned: vlan.vid; known: what omci_app was started with. */
@@ -137,6 +151,8 @@ int pv_boot_vid(const struct cfg *c);
 int pv_publish(const struct pvid *p);
 /* The run file; -1 when there is none. */
 int pv_read(struct pvid *p);
+/* Why the OLT gives no usable VID (PVE_UNRESOLVED). */
+void pv_why(const struct pvid *p, char *b, size_t cap);
 /* One line, without the newline: "vid 66 (from the OLT, rule 128)". */
 void pv_text(const struct pvid *p, char *b, size_t cap);
 /* lead and that line, in vlan.mode pvid (c NULL: when the run file is

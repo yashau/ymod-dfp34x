@@ -66,6 +66,7 @@ void pv_init(struct pvid *p, int pinned, int known)
 	p->pinned = pinned;
 	p->known = pinned ? pinned : known;
 	p->cur = p->known;
+	p->seen = pinned ? 0 : known; /* a pinned VID says nothing of the OLT's */
 	p->rule = -1;
 	p->cycle_at = -1;
 	p->status = PVST_WAIT;
@@ -81,10 +82,19 @@ void pv_restarted(struct pvid *p, int vid)
 		p->phase = PH_RUN;
 }
 
+/* The OLT's VID, read (a manual rule that is there proves it too). */
+static void olt_vid(struct pvid *p, int vid)
+{
+	p->olt = vid;
+	if (p->seen && p->seen != vid)
+		p->changes++;
+	p->seen = vid;
+}
+
 static void ok(struct pvid *p, const struct pv_scan *s)
 {
 	p->missing = 0;
-	p->olt = s->vid;
+	olt_vid(p, s->vid);
 	/* omci_app's manual rule is there: the OLT's rule takes cur (a
 	 * ManualTagVid that is not its VID leaves no rule, pvid.h); which
 	 * rule that is, only a learning cycle sees */
@@ -92,9 +102,15 @@ static void ok(struct pvid *p, const struct pv_scan *s)
 	p->phase = PH_RUN;
 	p->why = PVS_MANUAL;
 	p->ev_olt = 0; /* the OLT agrees: a new mismatch is said again */
+	p->fault = PVE_NONE;
+	if (p->unsure && s->vid == p->known) {
+		p->event = PVE_INEFFECT;
+		p->ev_from = p->unsure;
+	}
+	p->unsure = 0;
 }
 
-/* The OLT gives no usable single VID: said once per reason, not on each
+/* The OLT gives no usable single VID: a new fault once per reason, not on each
  * learning cycle that finds it again. */
 static void unresolved(struct pvid *p, const struct pv_scan *s)
 {
@@ -102,6 +118,7 @@ static void unresolved(struct pvid *p, const struct pv_scan *s)
 
 	if (p->why != s->kind || p->why_vid != v)
 		p->event = PVE_UNRESOLVED;
+	p->fault = PVE_UNRESOLVED;
 	p->status = PVST_UNRESOLVED;
 	p->why = s->kind;
 	p->why_vid = v;
@@ -110,15 +127,16 @@ static void unresolved(struct pvid *p, const struct pv_scan *s)
 /* PVS_ONE: the VID the OLT's rule gives. Returns PVA_SET. */
 static int take(struct pvid *p, const struct pv_scan *s)
 {
-	p->olt = s->vid;
+	olt_vid(p, s->vid);
 	p->rule = s->rule;
 	p->missing = 0;
 	p->why = PVS_MANUAL;
 	if (p->pinned) {
 		p->cur = p->pinned;
 		if (s->vid != p->pinned) {
-			if (p->ev_olt != s->vid)
+			if (p->ev_olt != s->vid || p->fault != PVE_MISMATCH)
 				p->event = PVE_MISMATCH;
+			p->fault = PVE_MISMATCH;
 			p->ev_olt = s->vid;
 			p->status = PVST_MISMATCH;
 			p->phase = PH_RUN;
@@ -131,7 +149,7 @@ static int take(struct pvid *p, const struct pv_scan *s)
 	}
 	if (s->vid != p->known) {
 		p->event = PVE_LEARNED;
-		p->ev_from = p->known;
+		p->ev_from = p->unsure = p->known;
 		p->known = s->vid;
 	}
 	p->cur = s->vid;
@@ -166,7 +184,7 @@ int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now)
 		if (s->kind == PVS_MANUAL) {
 			ok(p, s);
 		} else {
-			p->event = PVE_NOTAPPLIED;
+			p->event = p->fault = PVE_NOTAPPLIED;
 			p->status = PVST_NOTAPPLIED;
 			p->phase = PH_STOP;
 		}
@@ -327,6 +345,11 @@ static size_t why_text(const struct pvid *p, char *b, size_t cap, size_t o)
 	if (p->why == PVS_BAD)
 		return put(b, cap, o, "the OLT's rule passes untagged frames as is");
 	return put(b, cap, o, "no OLT rule for the LAN port");
+}
+
+void pv_why(const struct pvid *p, char *b, size_t cap)
+{
+	(void)why_text(p, b, cap, 0);
 }
 
 void pv_text(const struct pvid *p, char *b, size_t cap)
