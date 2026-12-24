@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 odiMIB MODULE-IDENTITY
-    LAST-UPDATED "202612240000Z"
+    LAST-UPDATED "202612241200Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -30,6 +30,13 @@ odiMIB MODULE-IDENTITY
         Values read through the Realtek RTDRV interface are unverified
         until checked on a stick (docs/ymod-stick-tests.md, Testing on a
         stick)."
+    REVISION "202612241200Z"
+    DESCRIPTION
+        "What waits for or needs a reboot, and every other problem, in
+        words: odiRebootState, odiRebootReasons, odiProblems,
+        odiEventReason, odiEventText, odiEventAfter, odiRebootNeeded,
+        odiRebootCleared, odiProblem and odiProblemCleared; waiting(6)
+        in odiEventVlan and odiGponVlanFault."
     REVISION "202612240000Z"
     DESCRIPTION
         "A VLAN change by the OLT is told in every vlan.mode:
@@ -259,7 +266,8 @@ odiGponOltVid OBJECT-TYPE
 
 odiGponVlanFault OBJECT-TYPE
     SYNTAX      INTEGER {
-                    none(0), mismatch(2), unresolved(3), notApplied(4)
+                    none(0), mismatch(2), unresolved(3), notApplied(4),
+                    waiting(6)
                 }
     MAX-ACCESS  read-only
     STATUS      current
@@ -457,6 +465,36 @@ odiSafeModeActive OBJECT-TYPE
         runs on the built-in defaults until odi system safe-mode off."
     ::= { odiSystem 13 }
 
+odiRebootState OBJECT-TYPE
+    SYNTAX      INTEGER { no(0), yes(1), required(2) }
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Whether something waits for a reboot: yes, settings or an image
+        wait for one, or one would clear a leftover; required, a
+        function is down or wrong until one. odi reboots for none of
+        them by itself. No instance until all of them were looked at."
+    ::= { odiSystem 14 }
+
+odiRebootReasons OBJECT-TYPE
+    SYNTAX      DisplayString (SIZE (0..255))
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Why, as '<reason>: <text>', joined by '; ', the reasons named as
+        in odiEventReason; empty when odiRebootState is no. Ends in '...'
+        when cut. Settings are named, their values are not given."
+    ::= { odiSystem 15 }
+
+odiProblems OBJECT-TYPE
+    SYNTAX      DisplayString (SIZE (0..255))
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "Everything else that is not fine now, as odiRebootReasons; empty
+        when there is nothing."
+    ::= { odiSystem 16 }
+
 -- Objects sent in notifications only
 
 odiEventAlarm OBJECT-TYPE
@@ -502,7 +540,7 @@ odiEventAttempt OBJECT-TYPE
 odiEventVlan OBJECT-TYPE
     SYNTAX      INTEGER {
                     learned(1), mismatch(2), unresolved(3), notApplied(4),
-                    inEffect(5)
+                    inEffect(5), waiting(6)
                 }
     MAX-ACCESS  accessible-for-notify
     STATUS      current
@@ -515,7 +553,9 @@ odiEventVlan OBJECT-TYPE
         and the last known VID stays; notApplied, a VID was set and
         its rule did not appear (it is used from the next boot);
         inEffect, the rule for a VID learned in place of another is
-        there."
+        there; waiting, the OLT's rule and the VID in use differ and odi
+        holds back what it would do about it (the 600 s between two such
+        changes, a firmware trial or a MAC trial)."
     ::= { odiEvent 5 }
 
 odiEventVidFrom OBJECT-TYPE
@@ -546,6 +586,57 @@ odiEventRulesNew OBJECT-TYPE
         "The OLT's rules for the LAN port now, as odiEventRulesOld, the
         new ones first."
     ::= { odiEvent 8 }
+
+odiEventReason OBJECT-TYPE
+    SYNTAX      INTEGER {
+                    config(1), image(2), oldVlan(3), vlan(4), init(5),
+                    mgmtTrap(6), safeMode(7),
+                    trial(16), trialFailed(17), unconfirmed(18),
+                    configPartition(19), configFile(20), nextConfig(21),
+                    clock(22), logTarget(23), br0Port(24),
+                    rulesUnread(25), snmpPort(26), metricsPort(27),
+                    noIdentity(35)
+                }
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "What an odiRebootNeeded (1 to 7) or odiProblem (16 on) and their
+        clearing are about. config: changed settings wait for a reboot;
+        image: an image is armed for the next boot; oldVlan: the OLT
+        moved the service and the LAN port is still in the old VLAN;
+        vlan: a VID was set and did not take effect; init: a step of odi
+        init failed; mgmtTrap: the management trap did not stay in RG;
+        safeMode: this boot runs in safe mode; trial: an image that is
+        not committed runs; trialFailed: one was tried and is not
+        running; unconfirmed: a config apply waits for odi config
+        confirm; configPartition: it did not mount; configFile: odi.toml
+        could not be used at boot; nextConfig: odi.toml cannot be used
+        at the next boot; clock: no NTP time; logTarget: a log.targets
+        entry cannot be sent to; br0Port: eth0.2 is not in br0;
+        rulesUnread: the OLT's VLAN rules cannot be read; snmpPort,
+        metricsPort: the port could not be opened; noIdentity:
+        identity.gpon_sn was not set at boot, so omci_app does not run."
+    ::= { odiEvent 9 }
+
+odiEventText OBJECT-TYPE
+    SYNTAX      DisplayString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "What an odiRebootNeeded or odiProblem reports, in words: what
+        happened, the cause as far as it was read, what it means until it
+        ends, and what ends it."
+    ::= { odiEvent 10 }
+
+odiEventAfter OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "seconds"
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "How long what an odiRebootCleared or odiProblemCleared ends
+        lasted."
+    ::= { odiEvent 11 }
 
 -- Notifications
 
@@ -680,6 +771,41 @@ odiVlanRulesChanged NOTIFICATION-TYPE
         LAN port; two reads in a row found the new ones."
     ::= { odiTraps 16 }
 
+odiRebootNeeded NOTIFICATION-TYPE
+    OBJECTS     { odiEventReason, odiRebootState, odiEventText,
+                  odiEventRepeat }
+    STATUS      current
+    DESCRIPTION
+        "Something waits for a reboot, or needs one; one notification
+        for each reason, and again when its text changes. Repeated: vlan,
+        init, mgmtTrap and safeMode every snmp.trap_repeat, the others
+        once a day."
+    ::= { odiTraps 17 }
+
+odiRebootCleared NOTIFICATION-TYPE
+    OBJECTS     { odiEventReason, odiRebootState, odiEventAfter,
+                  odiEventRepeat }
+    STATUS      current
+    DESCRIPTION
+        "That reason is over without a reboot."
+    ::= { odiTraps 18 }
+
+odiProblem NOTIFICATION-TYPE
+    OBJECTS     { odiEventReason, odiEventText, odiEventRepeat }
+    STATUS      current
+    DESCRIPTION
+        "A state that is not fine and has no notification of its own.
+        Repeated while it lasts: trial and trialFailed once a day, the
+        others every snmp.trap_repeat."
+    ::= { odiTraps 19 }
+
+odiProblemCleared NOTIFICATION-TYPE
+    OBJECTS     { odiEventReason, odiEventAfter, odiEventRepeat }
+    STATUS      current
+    DESCRIPTION
+        "That state is over."
+    ::= { odiTraps 20 }
+
 -- Conformance
 
 odiCompliances OBJECT IDENTIFIER ::= { odiConformance 1 }
@@ -710,7 +836,8 @@ odiStatusGroup OBJECT-GROUP
         odiCommittedBank, odiFirmwareTrial, odiDaemonUptime,
         odiOmciAppRunning, odiOmciAppRestarts, odiConfigState,
         odiConfigLastEvent, odiConfigLastEventTime, odiHostLinkDropped,
-        odiSafeModeActive
+        odiSafeModeActive, odiRebootState, odiRebootReasons,
+        odiProblems
     }
     STATUS      current
     DESCRIPTION
@@ -720,7 +847,8 @@ odiStatusGroup OBJECT-GROUP
 odiEventGroup OBJECT-GROUP
     OBJECTS     { odiEventAlarm, odiEventRepeat, odiEventAction,
                   odiEventAttempt, odiEventVlan, odiEventVidFrom,
-                  odiEventRulesOld, odiEventRulesNew }
+                  odiEventRulesOld, odiEventRulesNew, odiEventReason,
+                  odiEventText, odiEventAfter }
     STATUS      current
     DESCRIPTION
         "Objects sent in notifications only."
@@ -732,7 +860,8 @@ odiNotificationGroup NOTIFICATION-GROUP
         odiOmciAppDown, odiOmciAppUp, odiConfigRollback,
         odiRxPowerLow, odiRxPowerNormal, odiHostLinkDown,
         odiHostLinkRestored, odiPonRecovery, odiSafeMode, odiVlanVid,
-        odiVlanVidNormal, odiVlanRulesChanged
+        odiVlanVidNormal, odiVlanRulesChanged, odiRebootNeeded,
+        odiRebootCleared, odiProblem, odiProblemCleared
     }
     STATUS      current
     DESCRIPTION
