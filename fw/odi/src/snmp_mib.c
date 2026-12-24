@@ -1,4 +1,4 @@
-/* The MIB table and request handling; see snmp_mib.h and ODI-MIB.txt. */
+/* The MIB table and request handling; see snmp_mib.h and YMOD-MIB.txt. */
 #include "snmp_mib.h"
 
 #include <string.h>
@@ -67,7 +67,7 @@ enum {
 	E_AFTER /* E_*: accessible-for-notify, in traps only */
 };
 
-/* pfx 0: system (1.3.6.1.2.1.1.a.0); 1: odiObjects (PEN.1.a.b.0). */
+/* pfx 0: system (1.3.6.1.2.1.1.a.0); 1: ymodObjects (PEN.1.a.b.0). */
 struct ent {
 	uint8_t pfx, a, b, id;
 };
@@ -408,7 +408,7 @@ size_t snmp_answer(const uint8_t *in, size_t len, uint8_t *out, size_t cap, cons
 }
 
 /* Each notification's objects (besides sysUpTime.0 and snmpTrapOID.0;
- * odiEventRepeat ends every one of ours; odiVlanVid appends one more, as
+ * ymodEventRepeat ends every one of ours; ymodVlanVid appends one more, as
  * RFC 3416 4.2.6 allows, since its OBJECTS can no longer change). */
 #define TRAP_OBJS 3
 static const uint8_t trap_objs[TRAP_N][TRAP_OBJS] = {

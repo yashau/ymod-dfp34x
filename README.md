@@ -75,7 +75,7 @@ in `odi show` have not been proven on a stick yet.
 
 **📈 Monitoring**
 
-- SNMPv2c with ODI-MIB and traps
+- SNMPv2c with YMOD-MIB and traps
 - Prometheus `/metrics` on TCP 9100
 - Syslog (RFC 5424 / 3164) and a RAM log ring
 
@@ -145,7 +145,7 @@ in `odi show` have not been proven on a stick yet.
 
 #### Monitoring ([monitoring.md](docs/monitoring.md))
 
-- SNMPv2c agent, read-only, with ODI-MIB (GPON state and alarms, optics,
+- SNMPv2c agent, read-only, with YMOD-MIB (GPON state and alarms, optics,
   firmware banks, `omci_app`, config state) and traps
   ([SNMP](docs/monitoring.md#snmp)).
 - Prometheus `/metrics` on TCP 9100
@@ -263,7 +263,7 @@ odi config apply                       # reboot-class: used from the next boot
 | [odi-cli.md](docs/odi-cli.md) | every `odi` command: synopsis, behaviour, output, exit codes |
 | [odi-toml.md](docs/odi-toml.md) | `odi.toml`: files, format, apply classes, every table, full example |
 | [odi-reference.md](docs/odi-reference.md) | every command and key, generated from the source |
-| [monitoring.md](docs/monitoring.md) | SNMP agent, ODI-MIB OIDs and traps, Prometheus metrics, syslog, events, time, DNS |
+| [monitoring.md](docs/monitoring.md) | SNMP agent, YMOD-MIB OIDs and traps, Prometheus metrics, syslog, events, time, DNS |
 | [first-flash.md](docs/first-flash.md) | runbook: first flash, trial boot, commit, going back, debug image |
 | [ymod-stick-tests.md](docs/ymod-stick-tests.md) | what only a stick can settle, and how to test on one |
 | **Design and build** | |
@@ -298,7 +298,7 @@ odi config apply                       # reboot-class: used from the next boot
 
 ```text
 fw/                yMod: toolchain, BusyBox, dropbear, odi, image assembly (fw/README.md)
-fw/odi/            the odi program, its tests, fuzzers and ODI-MIB (fw/odi/mib)
+fw/odi/            the odi program, its tests, fuzzers and YMOD-MIB (fw/odi/mib)
 fw/image/          files laid into the image (inittab, rcS, patches, keep list, debug overlay)
 tools/             host and stick scripts (SSH/telnet helpers, flashing, MD5, checks)
 stick/, examples/  the stock-firmware boot hook and rc.local scripts

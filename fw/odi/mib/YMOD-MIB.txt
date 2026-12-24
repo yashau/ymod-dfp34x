@@ -1,4 +1,4 @@
-ODI-MIB DEFINITIONS ::= BEGIN
+YMOD-MIB DEFINITIONS ::= BEGIN
 
 IMPORTS
     MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE,
@@ -10,13 +10,13 @@ IMPORTS
     MODULE-COMPLIANCE, OBJECT-GROUP, NOTIFICATION-GROUP
         FROM SNMPv2-CONF;
 
-odiMIB MODULE-IDENTITY
-    LAST-UPDATED "202612241200Z"
+ymodMIB MODULE-IDENTITY
+    LAST-UPDATED "202612241651Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
     DESCRIPTION
-        "Status of a DFP-34X-2IY3 GPON ONU stick running the odi
+        "Status of a DFP-34X-2IY3 GPON ONU stick running the yMod
         firmware: the GPON state and alarms, the optics (DOM), and odi
         itself, with notifications for every failure.
 
@@ -30,23 +30,28 @@ odiMIB MODULE-IDENTITY
         Values read through the Realtek RTDRV interface are unverified
         until checked on a stick (docs/ymod-stick-tests.md, Testing on a
         stick)."
+    REVISION "202612241651Z"
+    DESCRIPTION
+        "The module's name and every descriptor start with ymod where
+        they started with odi, after the firmware's name; no OID, syntax
+        or access changes."
     REVISION "202612241200Z"
     DESCRIPTION
         "What waits for or needs a reboot, and every other problem, in
-        words: odiRebootState, odiRebootReasons, odiProblems,
-        odiEventReason, odiEventText, odiEventAfter, odiRebootNeeded,
-        odiRebootCleared, odiProblem and odiProblemCleared; waiting(6)
-        in odiEventVlan and odiGponVlanFault."
+        words: ymodRebootState, ymodRebootReasons, ymodProblems,
+        ymodEventReason, ymodEventText, ymodEventAfter, ymodRebootNeeded,
+        ymodRebootCleared, ymodProblem and ymodProblemCleared; waiting(6)
+        in ymodEventVlan and ymodGponVlanFault."
     REVISION "202612240000Z"
     DESCRIPTION
         "A VLAN change by the OLT is told in every vlan.mode:
-        odiGponVlanFault, odiGponVlanOltVid, odiGponVlanChanges,
-        odiEventVidFrom, odiEventRulesOld, odiEventRulesNew,
-        odiVlanVidNormal and odiVlanRulesChanged; inEffect(5) in
-        odiEventVlan; the faults odiVlanVid reports are repeated."
+        ymodGponVlanFault, ymodGponVlanOltVid, ymodGponVlanChanges,
+        ymodEventVidFrom, ymodEventRulesOld, ymodEventRulesNew,
+        ymodVlanVidNormal and ymodVlanRulesChanged; inEffect(5) in
+        ymodEventVlan; the faults ymodVlanVid reports are repeated."
     REVISION "202612200000Z"
     DESCRIPTION
-        "odiGponPvid, odiGponOltVid, odiEventVlan and odiVlanVid
+        "ymodGponPvid, ymodGponOltVid, ymodEventVlan and ymodVlanVid
         (vlan.mode pvid's VID from the OLT's rule)."
     REVISION "202612190000Z"
     DESCRIPTION
@@ -54,33 +59,33 @@ odiMIB MODULE-IDENTITY
         CONTACT-INFO); no object changes."
     REVISION "202612181200Z"
     DESCRIPTION
-        "odiFirmwareVersion renamed odiStockBase (same OID): odi is
+        "ymodFirmwareVersion renamed ymodStockBase (same OID): odi is
         the firmware; the object is the stock release it is built on."
     REVISION "202612161200Z"
     DESCRIPTION
-        "odiSafeModeActive and odiSafeMode (boot-loop safe mode)."
+        "ymodSafeModeActive and ymodSafeMode (boot-loop safe mode)."
     REVISION "202612160000Z"
     DESCRIPTION
-        "PON stall recovery: odiGponRecoveryState,
-        odiGponRecoveryActions, odiEventAction, odiEventAttempt and
-        odiPonRecovery."
+        "PON stall recovery: ymodGponRecoveryState,
+        ymodGponRecoveryActions, ymodEventAction, ymodEventAttempt and
+        ymodPonRecovery."
     REVISION "202612150000Z"
     DESCRIPTION
         "First version."
     ::= { enterprises 1187710599 }
 
-odiObjects       OBJECT IDENTIFIER ::= { odiMIB 1 }
-odiNotifications OBJECT IDENTIFIER ::= { odiMIB 2 }
-odiConformance   OBJECT IDENTIFIER ::= { odiMIB 3 }
+ymodObjects       OBJECT IDENTIFIER ::= { ymodMIB 1 }
+ymodNotifications OBJECT IDENTIFIER ::= { ymodMIB 2 }
+ymodConformance   OBJECT IDENTIFIER ::= { ymodMIB 3 }
 
-odiGpon   OBJECT IDENTIFIER ::= { odiObjects 1 }
-odiOptics OBJECT IDENTIFIER ::= { odiObjects 2 }
-odiSystem OBJECT IDENTIFIER ::= { odiObjects 3 }
-odiEvent  OBJECT IDENTIFIER ::= { odiObjects 4 }
+ymodGpon   OBJECT IDENTIFIER ::= { ymodObjects 1 }
+ymodOptics OBJECT IDENTIFIER ::= { ymodObjects 2 }
+ymodSystem OBJECT IDENTIFIER ::= { ymodObjects 3 }
+ymodEvent  OBJECT IDENTIFIER ::= { ymodObjects 4 }
 
 -- GPON
 
-odiGponState OBJECT-TYPE
+ymodGponState OBJECT-TYPE
     SYNTAX      INTEGER {
                     unknown(0), o1Initial(1), o2Standby(2),
                     o3SerialNumber(3), o4Ranging(4), o5Operation(5),
@@ -91,116 +96,116 @@ odiGponState OBJECT-TYPE
     DESCRIPTION
         "The ONU activation state (ITU-T G.984.3). Only o5Operation
         carries traffic. rtk_gpon_ponStatus_get."
-    ::= { odiGpon 1 }
+    ::= { ymodGpon 1 }
 
-odiGponStateDuration OBJECT-TYPE
+ymodGponStateDuration OBJECT-TYPE
     SYNTAX      Gauge32
     UNITS       "seconds"
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Seconds since odiGponState last changed (or since the agent
+        "Seconds since ymodGponState last changed (or since the agent
         started, if it has not changed)."
-    ::= { odiGpon 2 }
+    ::= { ymodGpon 2 }
 
-odiGponLastChange OBJECT-TYPE
+ymodGponLastChange OBJECT-TYPE
     SYNTAX      TimeTicks
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "sysUpTime when odiGponState last changed."
-    ::= { odiGpon 3 }
+        "sysUpTime when ymodGponState last changed."
+    ::= { ymodGpon 3 }
 
-odiGponAlarmLos OBJECT-TYPE
+ymodGponAlarmLos OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Loss of signal. rtk_gpon_alarmStatus_get type 1."
-    ::= { odiGpon 4 }
+    ::= { ymodGpon 4 }
 
-odiGponAlarmLof OBJECT-TYPE
+ymodGponAlarmLof OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Loss of frame. Alarm type 2."
-    ::= { odiGpon 5 }
+    ::= { ymodGpon 5 }
 
-odiGponAlarmLom OBJECT-TYPE
+ymodGponAlarmLom OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Loss of PLOAM message synchronisation. Alarm type 3."
-    ::= { odiGpon 6 }
+    ::= { ymodGpon 6 }
 
-odiGponAlarmSf OBJECT-TYPE
+ymodGponAlarmSf OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Signal fail (BER above the SF threshold). Alarm type 4."
-    ::= { odiGpon 7 }
+    ::= { ymodGpon 7 }
 
-odiGponAlarmSd OBJECT-TYPE
+ymodGponAlarmSd OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Signal degrade (BER above the SD threshold). Alarm type 5."
-    ::= { odiGpon 8 }
+    ::= { ymodGpon 8 }
 
-odiGponAlarmTxTooLong OBJECT-TYPE
+ymodGponAlarmTxTooLong OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Transmitter on too long (a rogue-ONU symptom). Alarm type 6."
-    ::= { odiGpon 9 }
+    ::= { ymodGpon 9 }
 
-odiGponAlarmTxMismatch OBJECT-TYPE
+ymodGponAlarmTxMismatch OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Transmitter mismatch. Alarm type 7."
-    ::= { odiGpon 10 }
+    ::= { ymodGpon 10 }
 
-odiGponOltMode OBJECT-TYPE
+ymodGponOltMode OBJECT-TYPE
     SYNTAX      INTEGER { generic(0), huawei(1), zte(2), custom(3) }
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "omci.olt_mode in the applied configuration."
-    ::= { odiGpon 11 }
+    ::= { ymodGpon 11 }
 
-odiGponSerial OBJECT-TYPE
+ymodGponSerial OBJECT-TYPE
     SYNTAX      DisplayString (SIZE (0..12))
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "identity.gpon_sn in the applied configuration; empty while it
         is unset."
-    ::= { odiGpon 12 }
+    ::= { ymodGpon 12 }
 
-odiGponSignalDetect OBJECT-TYPE
+ymodGponSignalDetect OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "The PON receiver detects light. rtk_ponmac_linkState_get."
-    ::= { odiGpon 13 }
+    ::= { ymodGpon 13 }
 
-odiGponSync OBJECT-TYPE
+ymodGponSync OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "The PON receiver is synchronised. rtk_ponmac_linkState_get."
-    ::= { odiGpon 14 }
+    ::= { ymodGpon 14 }
 
-odiGponInOctets OBJECT-TYPE
+ymodGponInOctets OBJECT-TYPE
     SYNTAX      Counter64
     UNITS       "octets"
     MAX-ACCESS  read-only
@@ -208,9 +213,9 @@ odiGponInOctets OBJECT-TYPE
     DESCRIPTION
         "Octets received on the switch's PON port (downstream).
         rtk_stat_port_get port 2, ifInOctets."
-    ::= { odiGpon 15 }
+    ::= { ymodGpon 15 }
 
-odiGponOutOctets OBJECT-TYPE
+ymodGponOutOctets OBJECT-TYPE
     SYNTAX      Counter64
     UNITS       "octets"
     MAX-ACCESS  read-only
@@ -218,9 +223,9 @@ odiGponOutOctets OBJECT-TYPE
     DESCRIPTION
         "Octets sent on the switch's PON port (upstream).
         rtk_stat_port_get port 2, ifOutOctets."
-    ::= { odiGpon 16 }
+    ::= { ymodGpon 16 }
 
-odiGponRecoveryState OBJECT-TYPE
+ymodGponRecoveryState OBJECT-TYPE
     SYNTAX      INTEGER {
                     idle(1), stalled(2), recovering(3), blocked(4),
                     disabled(5)
@@ -234,18 +239,18 @@ odiGponRecoveryState OBJECT-TYPE
         due later; blocked, stuck but no action allowed now (a
         trial-guard window, a MAC trial, or omci_app not running);
         disabled, pon.recovery.enable is off."
-    ::= { odiGpon 17 }
+    ::= { ymodGpon 17 }
 
-odiGponRecoveryActions OBJECT-TYPE
+ymodGponRecoveryActions OBJECT-TYPE
     SYNTAX      Counter32
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "PON stall recovery actions (omci_app restarts and PON
         re-activations) since odi daemon started."
-    ::= { odiGpon 18 }
+    ::= { ymodGpon 18 }
 
-odiGponPvid OBJECT-TYPE
+ymodGponPvid OBJECT-TYPE
     SYNTAX      Integer32 (0..4094)
     MAX-ACCESS  read-only
     STATUS      current
@@ -253,18 +258,18 @@ odiGponPvid OBJECT-TYPE
         "vlan.mode pvid: the VID of omci_app's manual PVID, the one
         untagged LAN frames get towards the PON; 0 when it is off (not
         pvid mode, safe mode, or no VID known yet)."
-    ::= { odiGpon 19 }
+    ::= { ymodGpon 19 }
 
-odiGponOltVid OBJECT-TYPE
+ymodGponOltVid OBJECT-TYPE
     SYNTAX      Integer32 (0..4094)
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "vlan.mode pvid: the VID the OLT's own rule for the LAN port
         gives, as last seen since odi daemon started; 0 not seen."
-    ::= { odiGpon 20 }
+    ::= { ymodGpon 20 }
 
-odiGponVlanFault OBJECT-TYPE
+ymodGponVlanFault OBJECT-TYPE
     SYNTAX      INTEGER {
                     none(0), mismatch(2), unresolved(3), notApplied(4),
                     waiting(6)
@@ -273,11 +278,11 @@ odiGponVlanFault OBJECT-TYPE
     STATUS      current
     DESCRIPTION
         "vlan.mode pvid: the VLAN fault that holds now, numbered as in
-        odiEventVlan. No instance in another mode, and until the OLT's
+        ymodEventVlan. No instance in another mode, and until the OLT's
         rules have been read."
-    ::= { odiGpon 21 }
+    ::= { ymodGpon 21 }
 
-odiGponVlanOltVid OBJECT-TYPE
+ymodGponVlanOltVid OBJECT-TYPE
     SYNTAX      Integer32 (1..4094)
     MAX-ACCESS  read-only
     STATUS      current
@@ -285,9 +290,9 @@ odiGponVlanOltVid OBJECT-TYPE
         "Any vlan.mode: the one VID the OLT's rules for the LAN port
         use towards the PON, as last read. No instance until they have
         been read, and when they give none or several."
-    ::= { odiGpon 22 }
+    ::= { ymodGpon 22 }
 
-odiGponVlanChanges OBJECT-TYPE
+ymodGponVlanChanges OBJECT-TYPE
     SYNTAX      Counter32
     MAX-ACCESS  read-only
     STATUS      current
@@ -296,12 +301,12 @@ odiGponVlanChanges OBJECT-TYPE
         the LAN port (vlan.mode pvid), or of its rules for that port
         (auto). The first VID or rules are not a change, unless they
         differ from the VID kept from an earlier boot."
-    ::= { odiGpon 23 }
+    ::= { ymodGpon 23 }
 
 -- Optics (DOM), rtk_ponmac_transceiver_get, the SFF-8472 words as the
 -- transceiver reports them, read every 5 seconds.
 
-odiOpticsTemperature OBJECT-TYPE
+ymodOpticsTemperature OBJECT-TYPE
     SYNTAX      Integer32
     UNITS       "0.1 degrees Celsius"
     MAX-ACCESS  read-only
@@ -310,55 +315,55 @@ odiOpticsTemperature OBJECT-TYPE
         "Transceiver temperature: the module's own SFF-8472 word. The
         vendor's diag replaces it with a made-up value built with
         rand(); this is the real word, so it can differ from diag."
-    ::= { odiOptics 1 }
+    ::= { ymodOptics 1 }
 
-odiOpticsVoltage OBJECT-TYPE
+ymodOpticsVoltage OBJECT-TYPE
     SYNTAX      Integer32
     UNITS       "millivolts"
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Transceiver supply voltage."
-    ::= { odiOptics 2 }
+    ::= { ymodOptics 2 }
 
-odiOpticsBias OBJECT-TYPE
+ymodOpticsBias OBJECT-TYPE
     SYNTAX      Integer32
     UNITS       "microamperes"
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Laser bias current."
-    ::= { odiOptics 3 }
+    ::= { ymodOptics 3 }
 
-odiOpticsTxPower OBJECT-TYPE
+ymodOpticsTxPower OBJECT-TYPE
     SYNTAX      Integer32
     UNITS       "0.01 dBm"
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Transmitted optical power; -4000 when the word is 0."
-    ::= { odiOptics 4 }
+    ::= { ymodOptics 4 }
 
-odiOpticsRxPower OBJECT-TYPE
+ymodOpticsRxPower OBJECT-TYPE
     SYNTAX      Integer32
     UNITS       "0.01 dBm"
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Received optical power; -4000 when the word is 0."
-    ::= { odiOptics 5 }
+    ::= { ymodOptics 5 }
 
 -- odi
 
-odiVersion OBJECT-TYPE
+ymodVersion OBJECT-TYPE
     SYNTAX      DisplayString
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "The odi build."
-    ::= { odiSystem 1 }
+    ::= { ymodSystem 1 }
 
-odiStockBase OBJECT-TYPE
+ymodStockBase OBJECT-TYPE
     SYNTAX      DisplayString
     MAX-ACCESS  read-only
     STATUS      current
@@ -366,96 +371,96 @@ odiStockBase OBJECT-TYPE
         "The stock release odi is built on: the first word of the
         stock /etc/version (e.g. V1.1.4-250620). Not what the OLT is
         told: that is omci.sw_version or the U-Boot sw_version0/1."
-    ::= { odiSystem 2 }
+    ::= { ymodSystem 2 }
 
-odiRunningBank OBJECT-TYPE
+ymodRunningBank OBJECT-TYPE
     SYNTAX      Integer32 (-1..1)
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "The firmware bank running now, from the kernel command line;
         -1 if unknown."
-    ::= { odiSystem 3 }
+    ::= { ymodSystem 3 }
 
-odiCommittedBank OBJECT-TYPE
+ymodCommittedBank OBJECT-TYPE
     SYNTAX      Integer32 (-1..1)
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "sw_commit in the U-Boot environment, read at start and every 5
         minutes; -1 if unknown."
-    ::= { odiSystem 4 }
+    ::= { ymodSystem 4 }
 
-odiFirmwareTrial OBJECT-TYPE
+ymodFirmwareTrial OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "The running bank is not the committed one: a trial boot of new
         firmware, which a power cycle undoes."
-    ::= { odiSystem 5 }
+    ::= { ymodSystem 5 }
 
-odiDaemonUptime OBJECT-TYPE
+ymodDaemonUptime OBJECT-TYPE
     SYNTAX      TimeTicks
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Time since odi daemon (which is the agent) started; the same as
         sysUpTime."
-    ::= { odiSystem 6 }
+    ::= { ymodSystem 6 }
 
-odiOmciAppRunning OBJECT-TYPE
+ymodOmciAppRunning OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "omci_app was running at the daemon's last check (every 5
         seconds, while identity.gpon_sn is set)."
-    ::= { odiSystem 7 }
+    ::= { ymodSystem 7 }
 
-odiOmciAppRestarts OBJECT-TYPE
+ymodOmciAppRestarts OBJECT-TYPE
     SYNTAX      Counter32
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "How often odi daemon restarted omci_app since it started."
-    ::= { odiSystem 8 }
+    ::= { ymodSystem 8 }
 
-odiConfigState OBJECT-TYPE
+ymodConfigState OBJECT-TYPE
     SYNTAX      INTEGER { idle(0), armed(1), trial(2) }
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "The config apply --confirm state: armed waits for odi config
         confirm, trial is the boot after a reboot-class apply."
-    ::= { odiSystem 9 }
+    ::= { ymodSystem 9 }
 
-odiConfigLastEvent OBJECT-TYPE
+ymodConfigLastEvent OBJECT-TYPE
     SYNTAX      INTEGER { none(0), applied(1), confirmed(2), rolledBack(3) }
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "The last change to the running configuration the daemon saw."
-    ::= { odiSystem 10 }
+    ::= { ymodSystem 10 }
 
-odiConfigLastEventTime OBJECT-TYPE
+ymodConfigLastEventTime OBJECT-TYPE
     SYNTAX      TimeTicks
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "sysUpTime of odiConfigLastEvent; 0 if none."
-    ::= { odiSystem 11 }
+        "sysUpTime of ymodConfigLastEvent; 0 if none."
+    ::= { ymodSystem 11 }
 
-odiHostLinkDropped OBJECT-TYPE
+ymodHostLinkDropped OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "odi has taken the SFP host link down because GPON is down
         (pon.link_drop)."
-    ::= { odiSystem 12 }
+    ::= { ymodSystem 12 }
 
-odiSafeModeActive OBJECT-TYPE
+ymodSafeModeActive OBJECT-TYPE
     SYNTAX      TruthValue
     MAX-ACCESS  read-only
     STATUS      current
@@ -463,9 +468,9 @@ odiSafeModeActive OBJECT-TYPE
         "This boot runs in boot-loop safe mode: odi.toml was ignored
         after several boots in a row that were not healthy; the stick
         runs on the built-in defaults until odi system safe-mode off."
-    ::= { odiSystem 13 }
+    ::= { ymodSystem 13 }
 
-odiRebootState OBJECT-TYPE
+ymodRebootState OBJECT-TYPE
     SYNTAX      INTEGER { no(0), yes(1), required(2) }
     MAX-ACCESS  read-only
     STATUS      current
@@ -474,30 +479,30 @@ odiRebootState OBJECT-TYPE
         wait for one, or one would clear a leftover; required, a
         function is down or wrong until one. odi reboots for none of
         them by itself. No instance until all of them were looked at."
-    ::= { odiSystem 14 }
+    ::= { ymodSystem 14 }
 
-odiRebootReasons OBJECT-TYPE
+ymodRebootReasons OBJECT-TYPE
     SYNTAX      DisplayString (SIZE (0..255))
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
         "Why, as '<reason>: <text>', joined by '; ', the reasons named as
-        in odiEventReason; empty when odiRebootState is no. Ends in '...'
+        in ymodEventReason; empty when ymodRebootState is no. Ends in '...'
         when cut. Settings are named, their values are not given."
-    ::= { odiSystem 15 }
+    ::= { ymodSystem 15 }
 
-odiProblems OBJECT-TYPE
+ymodProblems OBJECT-TYPE
     SYNTAX      DisplayString (SIZE (0..255))
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Everything else that is not fine now, as odiRebootReasons; empty
+        "Everything else that is not fine now, as ymodRebootReasons; empty
         when there is nothing."
-    ::= { odiSystem 16 }
+    ::= { ymodSystem 16 }
 
 -- Objects sent in notifications only
 
-odiEventAlarm OBJECT-TYPE
+ymodEventAlarm OBJECT-TYPE
     SYNTAX      INTEGER {
                     los(1), lof(2), lom(3), sf(4), sd(5), txTooLong(6),
                     txMismatch(7)
@@ -505,39 +510,39 @@ odiEventAlarm OBJECT-TYPE
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "The alarm an odiAlarmRaised or odiAlarmCleared is about."
-    ::= { odiEvent 1 }
+        "The alarm a ymodAlarmRaised or ymodAlarmCleared is about."
+    ::= { ymodEvent 1 }
 
-odiEventRepeat OBJECT-TYPE
+ymodEventRepeat OBJECT-TYPE
     SYNTAX      Unsigned32
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
         "0 for the first report of a condition; n for its n-th repeat
         while it is still active (snmp.trap_repeat). Always 0 in
-        odiPonRecovery, and in an odiVlanVid that reports learned or
+        ymodPonRecovery, and in a ymodVlanVid that reports learned or
         inEffect."
-    ::= { odiEvent 2 }
+    ::= { ymodEvent 2 }
 
-odiEventAction OBJECT-TYPE
+ymodEventAction OBJECT-TYPE
     SYNTAX      INTEGER { omciRestart(1), ponReset(2) }
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "The action an odiPonRecovery reports: omci_app restarted, or
+        "The action a ymodPonRecovery reports: omci_app restarted, or
         the PON reset as stock boa does it: rtk_gpon_deActivate, an
         OMCI MIB reset, rtk_gpon_activate from O1."
-    ::= { odiEvent 3 }
+    ::= { ymodEvent 3 }
 
-odiEventAttempt OBJECT-TYPE
+ymodEventAttempt OBJECT-TYPE
     SYNTAX      Unsigned32
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
         "The number of the action within the current stall, from 1."
-    ::= { odiEvent 4 }
+    ::= { ymodEvent 4 }
 
-odiEventVlan OBJECT-TYPE
+ymodEventVlan OBJECT-TYPE
     SYNTAX      INTEGER {
                     learned(1), mismatch(2), unresolved(3), notApplied(4),
                     inEffect(5), waiting(6)
@@ -545,7 +550,7 @@ odiEventVlan OBJECT-TYPE
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "What an odiVlanVid reports (vlan.mode pvid): learned, the
+        "What a ymodVlanVid reports (vlan.mode pvid): learned, the
         OLT's rule gives a new VID and omci_app's manual PVID follows
         it; mismatch, vlan.vid is pinned and the OLT's rule gives
         another VID; unresolved, the OLT's rules give no single usable
@@ -556,38 +561,38 @@ odiEventVlan OBJECT-TYPE
         there; waiting, the OLT's rule and the VID in use differ and odi
         holds back what it would do about it (the 600 s between two such
         changes, a firmware trial or a MAC trial)."
-    ::= { odiEvent 5 }
+    ::= { ymodEvent 5 }
 
-odiEventVidFrom OBJECT-TYPE
+ymodEventVidFrom OBJECT-TYPE
     SYNTAX      Integer32 (0..4094)
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "The VID before the one an odiVlanVid reports as learned or
+        "The VID before the one a ymodVlanVid reports as learned or
         inEffect; 0 when there was none, and for a fault."
-    ::= { odiEvent 6 }
+    ::= { ymodEvent 6 }
 
-odiEventRulesOld OBJECT-TYPE
+ymodEventRulesOld OBJECT-TYPE
     SYNTAX      DisplayString (SIZE (0..95))
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "The OLT's rules for the LAN port before an odiVlanRulesChanged,
+        "The OLT's rules for the LAN port before a ymodVlanRulesChanged,
         such as 'C-VID 10 -> PON 66, untagged -> PON 77', those that are
         gone first; 'no rule'; or the PON VID kept from an earlier boot.
         A list that does not fit ends in ', ...'."
-    ::= { odiEvent 7 }
+    ::= { ymodEvent 7 }
 
-odiEventRulesNew OBJECT-TYPE
+ymodEventRulesNew OBJECT-TYPE
     SYNTAX      DisplayString (SIZE (0..95))
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "The OLT's rules for the LAN port now, as odiEventRulesOld, the
+        "The OLT's rules for the LAN port now, as ymodEventRulesOld, the
         new ones first."
-    ::= { odiEvent 8 }
+    ::= { ymodEvent 8 }
 
-odiEventReason OBJECT-TYPE
+ymodEventReason OBJECT-TYPE
     SYNTAX      INTEGER {
                     config(1), image(2), oldVlan(3), vlan(4), init(5),
                     mgmtTrap(6), safeMode(7),
@@ -600,7 +605,7 @@ odiEventReason OBJECT-TYPE
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "What an odiRebootNeeded (1 to 7) or odiProblem (16 on) and their
+        "What a ymodRebootNeeded (1 to 7) or ymodProblem (16 on) and their
         clearing are about. config: changed settings wait for a reboot;
         image: an image is armed for the next boot; oldVlan: the OLT
         moved the service and the LAN port is still in the old VLAN;
@@ -616,256 +621,256 @@ odiEventReason OBJECT-TYPE
         rulesUnread: the OLT's VLAN rules cannot be read; snmpPort,
         metricsPort: the port could not be opened; noIdentity:
         identity.gpon_sn was not set at boot, so omci_app does not run."
-    ::= { odiEvent 9 }
+    ::= { ymodEvent 9 }
 
-odiEventText OBJECT-TYPE
+ymodEventText OBJECT-TYPE
     SYNTAX      DisplayString (SIZE (0..255))
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "What an odiRebootNeeded or odiProblem reports, in words: what
+        "What a ymodRebootNeeded or ymodProblem reports, in words: what
         happened, the cause as far as it was read, what it means until it
         ends, and what ends it."
-    ::= { odiEvent 10 }
+    ::= { ymodEvent 10 }
 
-odiEventAfter OBJECT-TYPE
+ymodEventAfter OBJECT-TYPE
     SYNTAX      Gauge32
     UNITS       "seconds"
     MAX-ACCESS  accessible-for-notify
     STATUS      current
     DESCRIPTION
-        "How long what an odiRebootCleared or odiProblemCleared ends
+        "How long what a ymodRebootCleared or ymodProblemCleared ends
         lasted."
-    ::= { odiEvent 11 }
+    ::= { ymodEvent 11 }
 
 -- Notifications
 
-odiTraps OBJECT IDENTIFIER ::= { odiNotifications 0 }
+ymodTraps OBJECT IDENTIFIER ::= { ymodNotifications 0 }
 
-odiGponDown NOTIFICATION-TYPE
-    OBJECTS     { odiGponState, odiGponLastChange, odiEventRepeat }
+ymodGponDown NOTIFICATION-TYPE
+    OBJECTS     { ymodGponState, ymodGponLastChange, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "The ONU left O5 (or has not reached it 180 s after the agent
         started). Repeated while it lasts."
-    ::= { odiTraps 1 }
+    ::= { ymodTraps 1 }
 
-odiGponUp NOTIFICATION-TYPE
-    OBJECTS     { odiGponState, odiGponLastChange, odiEventRepeat }
+ymodGponUp NOTIFICATION-TYPE
+    OBJECTS     { ymodGponState, ymodGponLastChange, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "The ONU is back in O5."
-    ::= { odiTraps 2 }
+    ::= { ymodTraps 2 }
 
-odiAlarmRaised NOTIFICATION-TYPE
-    OBJECTS     { odiEventAlarm, odiEventRepeat }
+ymodAlarmRaised NOTIFICATION-TYPE
+    OBJECTS     { ymodEventAlarm, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "A GPON alarm was raised. Repeated while it lasts."
-    ::= { odiTraps 3 }
+    ::= { ymodTraps 3 }
 
-odiAlarmCleared NOTIFICATION-TYPE
-    OBJECTS     { odiEventAlarm, odiEventRepeat }
+ymodAlarmCleared NOTIFICATION-TYPE
+    OBJECTS     { ymodEventAlarm, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "A GPON alarm cleared."
-    ::= { odiTraps 4 }
+    ::= { ymodTraps 4 }
 
-odiOmciAppDown NOTIFICATION-TYPE
-    OBJECTS     { odiOmciAppRestarts, odiEventRepeat }
+ymodOmciAppDown NOTIFICATION-TYPE
+    OBJECTS     { ymodOmciAppRestarts, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "omci_app, the OMCI stack, is not running. Repeated while it
         lasts."
-    ::= { odiTraps 5 }
+    ::= { ymodTraps 5 }
 
-odiOmciAppUp NOTIFICATION-TYPE
-    OBJECTS     { odiOmciAppRestarts, odiEventRepeat }
+ymodOmciAppUp NOTIFICATION-TYPE
+    OBJECTS     { ymodOmciAppRestarts, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "omci_app runs again, or was restarted between two checks."
-    ::= { odiTraps 6 }
+    ::= { ymodTraps 6 }
 
-odiConfigRollback NOTIFICATION-TYPE
-    OBJECTS     { odiConfigState, odiEventRepeat }
+ymodConfigRollback NOTIFICATION-TYPE
+    OBJECTS     { ymodConfigState, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "A config apply --confirm was rolled back."
-    ::= { odiTraps 7 }
+    ::= { ymodTraps 7 }
 
-odiRxPowerLow NOTIFICATION-TYPE
-    OBJECTS     { odiOpticsRxPower, odiEventRepeat }
+ymodRxPowerLow NOTIFICATION-TYPE
+    OBJECTS     { ymodOpticsRxPower, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "Received optical power fell below snmp.rx_power_low. Repeated
         while it lasts."
-    ::= { odiTraps 8 }
+    ::= { ymodTraps 8 }
 
-odiRxPowerNormal NOTIFICATION-TYPE
-    OBJECTS     { odiOpticsRxPower, odiEventRepeat }
+ymodRxPowerNormal NOTIFICATION-TYPE
+    OBJECTS     { ymodOpticsRxPower, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "Received optical power is 1 dB or more above snmp.rx_power_low
         again."
-    ::= { odiTraps 9 }
+    ::= { ymodTraps 9 }
 
-odiHostLinkDown NOTIFICATION-TYPE
-    OBJECTS     { odiGponState, odiEventRepeat }
+ymodHostLinkDown NOTIFICATION-TYPE
+    OBJECTS     { ymodGponState, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "odi is taking the SFP host link down (pon.link_drop). Sent
         just before, while the link can still carry it."
-    ::= { odiTraps 10 }
+    ::= { ymodTraps 10 }
 
-odiHostLinkRestored NOTIFICATION-TYPE
-    OBJECTS     { odiGponState, odiEventRepeat }
+ymodHostLinkRestored NOTIFICATION-TYPE
+    OBJECTS     { ymodGponState, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "odi brought the SFP host link back up; sent a few seconds after,
         once the host can receive it."
-    ::= { odiTraps 11 }
+    ::= { ymodTraps 11 }
 
-odiPonRecovery NOTIFICATION-TYPE
-    OBJECTS     { odiEventAction, odiEventAttempt, odiEventRepeat }
+ymodPonRecovery NOTIFICATION-TYPE
+    OBJECTS     { ymodEventAction, ymodEventAttempt, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "The ONU has been stuck in O2..O4 (pon.recovery.stall) and odi
         took a recovery action. Sent just after the action."
-    ::= { odiTraps 12 }
+    ::= { ymodTraps 12 }
 
-odiSafeMode NOTIFICATION-TYPE
-    OBJECTS     { odiSafeModeActive, odiEventRepeat }
+ymodSafeMode NOTIFICATION-TYPE
+    OBJECTS     { ymodSafeModeActive, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "The stick booted in boot-loop safe mode (odi.toml ignored).
         Repeated while it lasts; it ends only with a reboot."
-    ::= { odiTraps 13 }
+    ::= { ymodTraps 13 }
 
-odiVlanVid NOTIFICATION-TYPE
-    OBJECTS     { odiEventVlan, odiGponPvid, odiGponOltVid,
-                  odiEventRepeat }
+ymodVlanVid NOTIFICATION-TYPE
+    OBJECTS     { ymodEventVlan, ymodGponPvid, ymodGponOltVid,
+                  ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "vlan.mode pvid: the VID of the OLT's rule was learned, does not
         match a pinned vlan.vid, could not be resolved, or was set and
-        did not take effect (odiEventVlan). mismatch, unresolved and
+        did not take effect (ymodEventVlan). mismatch, unresolved and
         notApplied are repeated while they last. A VID learned in place
         of another is sent twice: learned when it is found, inEffect
-        when its rule is there. odiEventVidFrom follows
-        odiEventRepeat."
-    ::= { odiTraps 14 }
+        when its rule is there. ymodEventVidFrom follows
+        ymodEventRepeat."
+    ::= { ymodTraps 14 }
 
-odiVlanVidNormal NOTIFICATION-TYPE
-    OBJECTS     { odiGponPvid, odiGponOltVid, odiEventRepeat }
+ymodVlanVidNormal NOTIFICATION-TYPE
+    OBJECTS     { ymodGponPvid, ymodGponOltVid, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
-        "vlan.mode pvid: the fault an odiVlanVid reported is over; the
+        "vlan.mode pvid: the fault a ymodVlanVid reported is over; the
         LAN port has the rule for the OLT's VID."
-    ::= { odiTraps 15 }
+    ::= { ymodTraps 15 }
 
-odiVlanRulesChanged NOTIFICATION-TYPE
-    OBJECTS     { odiEventRulesOld, odiEventRulesNew, odiEventRepeat }
+ymodVlanRulesChanged NOTIFICATION-TYPE
+    OBJECTS     { ymodEventRulesOld, ymodEventRulesNew, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "vlan.mode auto: the OLT changed its upstream VLAN rules for the
         LAN port; two reads in a row found the new ones."
-    ::= { odiTraps 16 }
+    ::= { ymodTraps 16 }
 
-odiRebootNeeded NOTIFICATION-TYPE
-    OBJECTS     { odiEventReason, odiRebootState, odiEventText,
-                  odiEventRepeat }
+ymodRebootNeeded NOTIFICATION-TYPE
+    OBJECTS     { ymodEventReason, ymodRebootState, ymodEventText,
+                  ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "Something waits for a reboot, or needs one; one notification
         for each reason, and again when its text changes. Repeated: vlan,
         init, mgmtTrap and safeMode every snmp.trap_repeat, the others
         once a day."
-    ::= { odiTraps 17 }
+    ::= { ymodTraps 17 }
 
-odiRebootCleared NOTIFICATION-TYPE
-    OBJECTS     { odiEventReason, odiRebootState, odiEventAfter,
-                  odiEventRepeat }
+ymodRebootCleared NOTIFICATION-TYPE
+    OBJECTS     { ymodEventReason, ymodRebootState, ymodEventAfter,
+                  ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "That reason is over without a reboot."
-    ::= { odiTraps 18 }
+    ::= { ymodTraps 18 }
 
-odiProblem NOTIFICATION-TYPE
-    OBJECTS     { odiEventReason, odiEventText, odiEventRepeat }
+ymodProblem NOTIFICATION-TYPE
+    OBJECTS     { ymodEventReason, ymodEventText, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "A state that is not fine and has no notification of its own.
         Repeated while it lasts: trial and trialFailed once a day, the
         others every snmp.trap_repeat."
-    ::= { odiTraps 19 }
+    ::= { ymodTraps 19 }
 
-odiProblemCleared NOTIFICATION-TYPE
-    OBJECTS     { odiEventReason, odiEventAfter, odiEventRepeat }
+ymodProblemCleared NOTIFICATION-TYPE
+    OBJECTS     { ymodEventReason, ymodEventAfter, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
         "That state is over."
-    ::= { odiTraps 20 }
+    ::= { ymodTraps 20 }
 
 -- Conformance
 
-odiCompliances OBJECT IDENTIFIER ::= { odiConformance 1 }
-odiGroups      OBJECT IDENTIFIER ::= { odiConformance 2 }
+ymodCompliances OBJECT IDENTIFIER ::= { ymodConformance 1 }
+ymodGroups      OBJECT IDENTIFIER ::= { ymodConformance 2 }
 
-odiCompliance MODULE-COMPLIANCE
+ymodCompliance MODULE-COMPLIANCE
     STATUS      current
     DESCRIPTION
         "What odi implements."
     MODULE
-        MANDATORY-GROUPS { odiStatusGroup, odiEventGroup,
-                           odiNotificationGroup }
-    ::= { odiCompliances 1 }
+        MANDATORY-GROUPS { ymodStatusGroup, ymodEventGroup,
+                           ymodNotificationGroup }
+    ::= { ymodCompliances 1 }
 
-odiStatusGroup OBJECT-GROUP
+ymodStatusGroup OBJECT-GROUP
     OBJECTS {
-        odiGponState, odiGponStateDuration, odiGponLastChange,
-        odiGponAlarmLos, odiGponAlarmLof, odiGponAlarmLom,
-        odiGponAlarmSf, odiGponAlarmSd, odiGponAlarmTxTooLong,
-        odiGponAlarmTxMismatch, odiGponOltMode, odiGponSerial,
-        odiGponSignalDetect, odiGponSync, odiGponInOctets,
-        odiGponOutOctets, odiGponRecoveryState, odiGponRecoveryActions,
-        odiGponPvid, odiGponOltVid, odiGponVlanFault,
-        odiGponVlanOltVid, odiGponVlanChanges,
-        odiOpticsTemperature, odiOpticsVoltage, odiOpticsBias,
-        odiOpticsTxPower, odiOpticsRxPower,
-        odiVersion, odiStockBase, odiRunningBank,
-        odiCommittedBank, odiFirmwareTrial, odiDaemonUptime,
-        odiOmciAppRunning, odiOmciAppRestarts, odiConfigState,
-        odiConfigLastEvent, odiConfigLastEventTime, odiHostLinkDropped,
-        odiSafeModeActive, odiRebootState, odiRebootReasons,
-        odiProblems
+        ymodGponState, ymodGponStateDuration, ymodGponLastChange,
+        ymodGponAlarmLos, ymodGponAlarmLof, ymodGponAlarmLom,
+        ymodGponAlarmSf, ymodGponAlarmSd, ymodGponAlarmTxTooLong,
+        ymodGponAlarmTxMismatch, ymodGponOltMode, ymodGponSerial,
+        ymodGponSignalDetect, ymodGponSync, ymodGponInOctets,
+        ymodGponOutOctets, ymodGponRecoveryState, ymodGponRecoveryActions,
+        ymodGponPvid, ymodGponOltVid, ymodGponVlanFault,
+        ymodGponVlanOltVid, ymodGponVlanChanges,
+        ymodOpticsTemperature, ymodOpticsVoltage, ymodOpticsBias,
+        ymodOpticsTxPower, ymodOpticsRxPower,
+        ymodVersion, ymodStockBase, ymodRunningBank,
+        ymodCommittedBank, ymodFirmwareTrial, ymodDaemonUptime,
+        ymodOmciAppRunning, ymodOmciAppRestarts, ymodConfigState,
+        ymodConfigLastEvent, ymodConfigLastEventTime, ymodHostLinkDropped,
+        ymodSafeModeActive, ymodRebootState, ymodRebootReasons,
+        ymodProblems
     }
     STATUS      current
     DESCRIPTION
         "The readable objects."
-    ::= { odiGroups 1 }
+    ::= { ymodGroups 1 }
 
-odiEventGroup OBJECT-GROUP
-    OBJECTS     { odiEventAlarm, odiEventRepeat, odiEventAction,
-                  odiEventAttempt, odiEventVlan, odiEventVidFrom,
-                  odiEventRulesOld, odiEventRulesNew, odiEventReason,
-                  odiEventText, odiEventAfter }
+ymodEventGroup OBJECT-GROUP
+    OBJECTS     { ymodEventAlarm, ymodEventRepeat, ymodEventAction,
+                  ymodEventAttempt, ymodEventVlan, ymodEventVidFrom,
+                  ymodEventRulesOld, ymodEventRulesNew, ymodEventReason,
+                  ymodEventText, ymodEventAfter }
     STATUS      current
     DESCRIPTION
         "Objects sent in notifications only."
-    ::= { odiGroups 2 }
+    ::= { ymodGroups 2 }
 
-odiNotificationGroup NOTIFICATION-GROUP
+ymodNotificationGroup NOTIFICATION-GROUP
     NOTIFICATIONS {
-        odiGponDown, odiGponUp, odiAlarmRaised, odiAlarmCleared,
-        odiOmciAppDown, odiOmciAppUp, odiConfigRollback,
-        odiRxPowerLow, odiRxPowerNormal, odiHostLinkDown,
-        odiHostLinkRestored, odiPonRecovery, odiSafeMode, odiVlanVid,
-        odiVlanVidNormal, odiVlanRulesChanged, odiRebootNeeded,
-        odiRebootCleared, odiProblem, odiProblemCleared
+        ymodGponDown, ymodGponUp, ymodAlarmRaised, ymodAlarmCleared,
+        ymodOmciAppDown, ymodOmciAppUp, ymodConfigRollback,
+        ymodRxPowerLow, ymodRxPowerNormal, ymodHostLinkDown,
+        ymodHostLinkRestored, ymodPonRecovery, ymodSafeMode, ymodVlanVid,
+        ymodVlanVidNormal, ymodVlanRulesChanged, ymodRebootNeeded,
+        ymodRebootCleared, ymodProblem, ymodProblemCleared
     }
     STATUS      current
     DESCRIPTION
         "The notifications."
-    ::= { odiGroups 3 }
+    ::= { ymodGroups 3 }
 
 END

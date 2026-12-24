@@ -194,9 +194,9 @@ In `pvid` mode the `pvid` line follows `vlan.vid`
 |---|---|
 | `vid 66 (from the OLT, rule 128)` | `vlan.vid = 0`: the OLT's rule 128 gives 66, and `omci_app`'s manual rule for it is there (`from the OLT` alone: from `odi.pvid`, its rule not read this boot) |
 | `vid 66 (pinned; OLT agrees)` | `vlan.vid = 66`, and the manual rule is there |
-| `vid 66 (pinned; OLT now says 67, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`odiVlanVid` mismatch) |
+| `vid 66 (pinned; OLT now says 67, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`ymodVlanVid` mismatch) |
 | `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or RG's) |
-| `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard or a MAC trial (`odiVlanVid` waiting) |
+| `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard or a MAC trial (`ymodVlanVid` waiting) |
 | `vid 66: its rule is missing; reading the OLT's (manual PVID off for now)` | a learning cycle, about 10 s |
 | `vid 67 (from the OLT, rule 128): set, not checked yet` | set live; the next scan, 10 s later, checks it |
 | `vid 68 (...): did not take effect; used from the next boot` | no further change this boot |
@@ -697,7 +697,7 @@ not need the serial console to undo.
   syslog server and the trap receivers.
 - Loud: `odi init` prints `SAFE MODE: 3 boots in a row were not healthy
   ...` at kernel level crit; the daemon logs it at alert and sends
-  `odiSafeMode` (repeated every `snmp.trap_repeat` s); `odi show status`
+  `ymodSafeMode` (repeated every `snmp.trap_repeat` s); `odi show status`
   starts with a `SAFE MODE` line, and `odi show system` says why, the count
   and the banks.
 - The config commands still work, on `odi.toml`: `odi set` edits a pending

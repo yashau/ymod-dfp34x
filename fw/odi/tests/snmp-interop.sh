@@ -1,7 +1,7 @@
 #!/bin/sh
 # Interop: net-snmp and libsmi (tests/snmp/Dockerfile, pinned) against
-# odi-host's agent on the fake backend. smilint checks mib/ODI-MIB.txt;
-# snmpwalk and snmpbulkwalk read the whole MIB through ODI-MIB; snmpget
+# odi-host's agent on the fake backend. smilint checks mib/YMOD-MIB.txt;
+# snmpwalk and snmpbulkwalk read the whole MIB through YMOD-MIB; snmpget
 # with a wrong community gets no answer; snmpset is refused; snmptrapd
 # receives and decodes the daemon's traps. Needs Docker; host-side only.
 # usage: sh tests/snmp-interop.sh ./odi-host
@@ -35,15 +35,16 @@ docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build -q -t "$IMAGE" "$H
 	{ echo "snmp-interop: cannot build $IMAGE" >&2; exit 1; }
 
 # The MIB: smilint at its strictest level prints nothing.
-tools smilint -l 9 -s /mib/ODI-MIB.txt >"$T/smilint" 2>&1
+tools smilint -l 9 -s /mib/YMOD-MIB.txt >"$T/smilint" 2>&1
 if [ -s "$T/smilint" ]; then bad "smilint"; cat "$T/smilint" >&2; else ok; fi
+lacks '\bodi[A-Z]\|ODI-MIB' "$MIB/YMOD-MIB.txt" # every name starts with ymod
 
 # snmptrapd first, so it sees the coldStart.
 cat >"$T/snmptrapd.conf" <<'EOF'
 disableAuthorization yes
 EOF
 trapd=$(docker run -d --network host -u "$(id -u):$(id -g)" -v "$MIB:/mib:ro" -v "$T:/t" "$IMAGE" \
-	snmptrapd -f -C -c /t/snmptrapd.conf -Lf /t/traps -m +ODI-MIB -M +/mib \
+	snmptrapd -f -C -c /t/snmptrapd.conf -Lf /t/traps -m +YMOD-MIB -M +/mib \
 	"udp:127.0.0.1:$TPORT") || { echo "snmp-interop: snmptrapd" >&2; exit 1; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do
 	grep -q 'NET-SNMP version' "$T/traps" 2>/dev/null && break
@@ -85,34 +86,34 @@ done
 has "SNMP agent on udp port $PORT" "$T/daemon"
 sleep 6 # the first omci_app check is at the 5th pass
 
-S="-v2c -c c0mm -m +ODI-MIB -M +/mib -r1 -t2 127.0.0.1:$PORT"
+S="-v2c -c c0mm -m +YMOD-MIB -M +/mib -r1 -t2 127.0.0.1:$PORT"
 # shellcheck disable=SC2086
 tools snmpwalk $S .1.3.6.1 >"$T/walk" 2>&1
 # shellcheck disable=SC2086
 tools snmpbulkwalk -Cr7 $S .1.3.6.1 >"$T/bulk" 2>&1
-has '^SNMPv2-MIB::sysDescr.0 = STRING: DFP-34X-2IY3 GPON ONU stick, odi [^ ]*, stock base V1.1.4-250620$' "$T/walk"
-has '^SNMPv2-MIB::sysObjectID.0 = OID: ODI-MIB::odiMIB$' "$T/walk"
+has '^SNMPv2-MIB::sysDescr.0 = STRING: DFP-34X-2IY3 GPON ONU stick, yMod [^ ]*, stock base V1.1.4-250620$' "$T/walk"
+has '^SNMPv2-MIB::sysObjectID.0 = OID: YMOD-MIB::ymodMIB$' "$T/walk"
 has '^SNMPv2-MIB::sysName.0 = STRING: stick$' "$T/walk"
-has '^ODI-MIB::odiGponState.0 = INTEGER: o5Operation(5)$' "$T/walk"
-has '^ODI-MIB::odiGponRecoveryState.0 = INTEGER: disabled(5)$' "$T/walk"
-has '^ODI-MIB::odiGponAlarmSd.0 = INTEGER: true(1)$' "$T/walk"
-has '^ODI-MIB::odiGponAlarmLos.0 = INTEGER: false(2)$' "$T/walk"
-has '^ODI-MIB::odiGponInOctets.0 = Counter64: ' "$T/walk"
-has '^ODI-MIB::odiOpticsRxPower.0 = INTEGER: -2000 0.01 dBm$' "$T/walk"
-has '^ODI-MIB::odiOpticsTemperature.0 = INTEGER: 455 0.1 degrees Celsius$' "$T/walk"
-has '^ODI-MIB::odiStockBase.0 = STRING: V1.1.4-250620$' "$T/walk"
-has '^ODI-MIB::odiHostLinkDropped.0 = INTEGER: false(2)$' "$T/walk"
-has '^ODI-MIB::odiSafeModeActive.0 = INTEGER: false(2)$' "$T/walk"
-has '^ODI-MIB::odiRebootState.0 = INTEGER: no(0)$' "$T/walk"
-has '^ODI-MIB::odiRebootReasons.0 = STRING: $' "$T/walk"
+has '^YMOD-MIB::ymodGponState.0 = INTEGER: o5Operation(5)$' "$T/walk"
+has '^YMOD-MIB::ymodGponRecoveryState.0 = INTEGER: disabled(5)$' "$T/walk"
+has '^YMOD-MIB::ymodGponAlarmSd.0 = INTEGER: true(1)$' "$T/walk"
+has '^YMOD-MIB::ymodGponAlarmLos.0 = INTEGER: false(2)$' "$T/walk"
+has '^YMOD-MIB::ymodGponInOctets.0 = Counter64: ' "$T/walk"
+has '^YMOD-MIB::ymodOpticsRxPower.0 = INTEGER: -2000 0.01 dBm$' "$T/walk"
+has '^YMOD-MIB::ymodOpticsTemperature.0 = INTEGER: 455 0.1 degrees Celsius$' "$T/walk"
+has '^YMOD-MIB::ymodStockBase.0 = STRING: V1.1.4-250620$' "$T/walk"
+has '^YMOD-MIB::ymodHostLinkDropped.0 = INTEGER: false(2)$' "$T/walk"
+has '^YMOD-MIB::ymodSafeModeActive.0 = INTEGER: false(2)$' "$T/walk"
+has '^YMOD-MIB::ymodRebootState.0 = INTEGER: no(0)$' "$T/walk"
+has '^YMOD-MIB::ymodRebootReasons.0 = STRING: $' "$T/walk"
 # vlan.mode auto: no manual PVID, no OLT VID read for it
-has '^ODI-MIB::odiGponPvid.0 = INTEGER: 0$' "$T/walk"
-has '^ODI-MIB::odiGponOltVid.0 = INTEGER: 0$' "$T/walk"
-lacks 'odiGponVlanFault\|odiGponVlanOltVid' "$T/walk" # nothing read yet
-has '^ODI-MIB::odiGponVlanChanges.0 = Counter32: 0$' "$T/walk"
-has '^ODI-MIB::odiGponSerial.0 = STRING: ABCD00000001$' "$T/walk"
-has '^ODI-MIB::odiRunningBank.0 = INTEGER: 0$' "$T/walk"
-has '^ODI-MIB::odiOmciAppRunning.0 = INTEGER: true(1)$' "$T/walk"
+has '^YMOD-MIB::ymodGponPvid.0 = INTEGER: 0$' "$T/walk"
+has '^YMOD-MIB::ymodGponOltVid.0 = INTEGER: 0$' "$T/walk"
+lacks 'ymodGponVlanFault\|ymodGponVlanOltVid' "$T/walk" # nothing read yet
+has '^YMOD-MIB::ymodGponVlanChanges.0 = Counter32: 0$' "$T/walk"
+has '^YMOD-MIB::ymodGponSerial.0 = STRING: ABCD00000001$' "$T/walk"
+has '^YMOD-MIB::ymodRunningBank.0 = INTEGER: 0$' "$T/walk"
+has '^YMOD-MIB::ymodOmciAppRunning.0 = INTEGER: true(1)$' "$T/walk"
 lacks 'Wrong Type\|Error\|Timeout\|OID not increasing' "$T/walk"
 # the walk of the whole tree ends where the MIB view does
 has '= No more variables left in this MIB View' "$T/walk"
@@ -125,10 +126,10 @@ if [ "$(grep -c . "$T/walk.names")" = 48 ]; then ok; else bad "want 48 objects i
 if cmp -s "$T/walk.names" "$T/bulk.names"; then ok; else bad "walk and bulkwalk differ"; diff "$T/walk.names" "$T/bulk.names" >&2; fi
 
 # shellcheck disable=SC2086
-tools snmpget $S sysUpTime.0 odiGponSerial.0 odiConfigState.0 >"$T/get" 2>&1
-has '^ODI-MIB::odiConfigState.0 = INTEGER: idle(0)$' "$T/get"
-tools snmpget -v2c -c c0mm -m +ODI-MIB -M +/mib -r0 -t2 "127.0.0.1:$PORT" \
-	odiGponState.7 >"$T/inst" 2>&1
+tools snmpget $S sysUpTime.0 ymodGponSerial.0 ymodConfigState.0 >"$T/get" 2>&1
+has '^YMOD-MIB::ymodConfigState.0 = INTEGER: idle(0)$' "$T/get"
+tools snmpget -v2c -c c0mm -m +YMOD-MIB -M +/mib -r0 -t2 "127.0.0.1:$PORT" \
+	ymodGponState.7 >"$T/inst" 2>&1
 has 'No Such Instance' "$T/inst"
 tools snmpget -v2c -c wrong -r0 -t2 "127.0.0.1:$PORT" 1.3.6.1.2.1.1.5.0 >"$T/wrong" 2>&1
 has 'Timeout' "$T/wrong"
@@ -150,13 +151,13 @@ has 'STRING: "\{0,1\}edge-1"\{0,1\}$' "$T/name"
 
 # traps: coldStart, then the fake's raised SD alarm
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-	grep -q 'odiAlarmRaised' "$T/traps" && break
+	grep -q 'ymodAlarmRaised' "$T/traps" && break
 	sleep 1
 done
 has 'SNMPv2-MIB::snmpTrapOID.0 = OID: SNMPv2-MIB::coldStart' "$T/traps"
-has 'SNMPv2-MIB::snmpTrapOID.0 = OID: ODI-MIB::odiAlarmRaised' "$T/traps"
-has 'ODI-MIB::odiEventAlarm.0 = INTEGER: sd(5)' "$T/traps"
-has 'ODI-MIB::odiEventRepeat.0 = Gauge32: 0' "$T/traps"
+has 'SNMPv2-MIB::snmpTrapOID.0 = OID: YMOD-MIB::ymodAlarmRaised' "$T/traps"
+has 'YMOD-MIB::ymodEventAlarm.0 = INTEGER: sd(5)' "$T/traps"
+has 'YMOD-MIB::ymodEventRepeat.0 = Gauge32: 0' "$T/traps"
 lacks 'Wrong Type\|Bad\|bad' "$T/traps"
 
 # a setting that waits for a reboot: the trap, the objects; then not
@@ -165,7 +166,7 @@ wait_trap() {
 		grep -q "$1" "$T/traps" && break
 		sleep 1
 	done
-	has "snmpTrapOID.0 = OID: ODI-MIB::$1" "$T/traps"
+	has "snmpTrapOID.0 = OID: YMOD-MIB::$1" "$T/traps"
 }
 reboot_key() {
 	for a in "set vlan.mode $1" "config apply" "config save"; do
@@ -175,17 +176,17 @@ reboot_key() {
 	done
 }
 reboot_key pvid
-wait_trap odiRebootNeeded
-has 'ODI-MIB::odiEventReason.0 = INTEGER: config(1)' "$T/traps"
-has 'ODI-MIB::odiRebootState.0 = INTEGER: yes(1)' "$T/traps"
-has 'ODI-MIB::odiEventText.0 = STRING: changed settings: vlan.mode; a reboot puts them into use' "$T/traps"
+wait_trap ymodRebootNeeded
+has 'YMOD-MIB::ymodEventReason.0 = INTEGER: config(1)' "$T/traps"
+has 'YMOD-MIB::ymodRebootState.0 = INTEGER: yes(1)' "$T/traps"
+has 'YMOD-MIB::ymodEventText.0 = STRING: changed settings: vlan.mode; a reboot puts them into use' "$T/traps"
 # shellcheck disable=SC2086
-tools snmpwalk $S ODI-MIB::odiSystem >"$T/sys" 2>&1
-has '^ODI-MIB::odiRebootState.0 = INTEGER: yes(1)$' "$T/sys"
-has '^ODI-MIB::odiRebootReasons.0 = STRING: config: changed settings: vlan.mode; ' "$T/sys"
+tools snmpwalk $S YMOD-MIB::ymodSystem >"$T/sys" 2>&1
+has '^YMOD-MIB::ymodRebootState.0 = INTEGER: yes(1)$' "$T/sys"
+has '^YMOD-MIB::ymodRebootReasons.0 = STRING: config: changed settings: vlan.mode; ' "$T/sys"
 reboot_key auto
-wait_trap odiRebootCleared
-has 'ODI-MIB::odiEventAfter.0 = Gauge32: [0-9]* seconds' "$T/traps"
+wait_trap ymodRebootCleared
+has 'YMOD-MIB::ymodEventAfter.0 = Gauge32: [0-9]* seconds' "$T/traps"
 lacks 'Wrong Type\|Bad\|bad' "$T/traps"
 
 # the VLAN traps and objects: the daemon again, at 50 ms a pass, with the
@@ -212,19 +213,19 @@ vlan_daemon() { # <what to wait for in the traps>
 		sleep 1
 	done
 	# shellcheck disable=SC2086
-	tools snmpwalk $S ODI-MIB::odiGpon >"$T/vlan" 2>&1
+	tools snmpwalk $S YMOD-MIB::ymodGpon >"$T/vlan" 2>&1
 }
 # auto: the PON VID is not the one an earlier boot kept
 vrule omci-l2 10 67
 echo 66 >"$T/cfg/odi.pvid"
 stop_daemon
-vlan_daemon odiVlanRulesChanged
-has 'snmpTrapOID.0 = OID: ODI-MIB::odiVlanRulesChanged' "$T/traps"
-has 'ODI-MIB::odiEventRulesOld.0 = STRING: PON 66 (in an earlier boot)' "$T/traps"
-has 'ODI-MIB::odiEventRulesNew.0 = STRING: C-VID 10 -> PON 67' "$T/traps"
-has '^ODI-MIB::odiGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
-has '^ODI-MIB::odiGponVlanChanges.0 = Counter32: 1$' "$T/vlan"
-lacks 'odiGponVlanFault' "$T/vlan"
+vlan_daemon ymodVlanRulesChanged
+has 'snmpTrapOID.0 = OID: YMOD-MIB::ymodVlanRulesChanged' "$T/traps"
+has 'YMOD-MIB::ymodEventRulesOld.0 = STRING: PON 66 (in an earlier boot)' "$T/traps"
+has 'YMOD-MIB::ymodEventRulesNew.0 = STRING: C-VID 10 -> PON 67' "$T/traps"
+has '^YMOD-MIB::ymodGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
+has '^YMOD-MIB::ymodGponVlanChanges.0 = Counter32: 1$' "$T/vlan"
+lacks 'ymodGponVlanFault' "$T/vlan"
 # pvid, pinned to 66: the OLT gives 67
 for a in "set vlan.mode pvid" "set vlan.vid 66"; do
 	# shellcheck disable=SC2086 # $a is the words of one odi command
@@ -235,12 +236,12 @@ stop_daemon
 cp "$T/run/pending.toml" "$T/cfg/odi.toml"
 rm -rf "${T:?}/run"
 mkdir "$T/run"
-vlan_daemon odiEventVidFrom
-has 'snmpTrapOID.0 = OID: ODI-MIB::odiVlanVid' "$T/traps"
-has 'ODI-MIB::odiEventVlan.0 = INTEGER: mismatch(2)' "$T/traps"
-has 'ODI-MIB::odiEventVidFrom.0 = INTEGER: 0' "$T/traps"
-has '^ODI-MIB::odiGponVlanFault.0 = INTEGER: mismatch(2)$' "$T/vlan"
-has '^ODI-MIB::odiGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
+vlan_daemon ymodEventVidFrom
+has 'snmpTrapOID.0 = OID: YMOD-MIB::ymodVlanVid' "$T/traps"
+has 'YMOD-MIB::ymodEventVlan.0 = INTEGER: mismatch(2)' "$T/traps"
+has 'YMOD-MIB::ymodEventVidFrom.0 = INTEGER: 0' "$T/traps"
+has '^YMOD-MIB::ymodGponVlanFault.0 = INTEGER: mismatch(2)$' "$T/vlan"
+has '^YMOD-MIB::ymodGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
 lacks 'Wrong Type\|Bad\|bad' "$T/traps"
 
 if [ "$fails" != 0 ]; then

@@ -22,7 +22,7 @@ static const char *const labels[L_N] = { "SAFE MODE", "FAULT",          "REBOOT 
 
 static const struct {
 	const char *name, *label;
-	uint8_t num;    /* odiEventReason: never renumbered */
+	uint8_t num;    /* ymodEventReason: never renumbered */
 	uint8_t kind;   /* L_* */
 	uint8_t reboot;
 	uint8_t sev;

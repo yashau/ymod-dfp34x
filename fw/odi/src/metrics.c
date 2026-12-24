@@ -238,118 +238,119 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 	if (!cap)
 		return 0;
 	buf[0] = 0;
-	head(&o, "odi_info", "gauge", "odi's version and the stock release it is built on.");
-	put(&o, "odi_info{version=\"");
+	head(&o, "ymod_info", "gauge", "odi's version and the stock release it is built on.");
+	put(&o, "ymod_info{version=\"");
 	label_value(&o, m->odi_version);
 	put(&o, "\",stock_base=\"");
 	label_value(&o, m->stock_base);
 	put(&o, "\"} 1\n");
-	metric(&o, "odi_daemon_uptime_seconds", "gauge", "Seconds since odi daemon started.",
+	metric(&o, "ymod_daemon_uptime_seconds", "gauge", "Seconds since odi daemon started.",
 	       m->uptime, 0);
 
 	if (s->pon_rc == 0 && s->pon_known) {
-		metric(&o, "odi_gpon_state", "gauge", "ONU state: 1..7 for O1..O7; 5 is operation.",
-		       s->pon, 0);
-		metric(&o, "odi_gpon_state_seconds", "gauge", "Seconds in the current ONU state.",
+		metric(&o, "ymod_gpon_state", "gauge",
+		       "ONU state: 1..7 for O1..O7; 5 is operation.", s->pon, 0);
+		metric(&o, "ymod_gpon_state_seconds", "gauge", "Seconds in the current ONU state.",
 		       s->t - s->pon_since, 0);
 	}
 	if (s->alarm_rc == 0) {
-		head(&o, "odi_gpon_alarm", "gauge", "GPON alarm raised (1) or not (0).");
+		head(&o, "ymod_gpon_alarm", "gauge", "GPON alarm raised (1) or not (0).");
 		for (t = 1; t <= 7; t++) {
 			snprintf(lab, sizeof(lab), "{alarm=\"%s\"}", alarms[t]);
-			sample(&o, "odi_gpon_alarm", lab, s->alarms >> t & 1, 0);
+			sample(&o, "ymod_gpon_alarm", lab, s->alarms >> t & 1, 0);
 		}
 	}
 	if (s->link_rc == 0) {
-		metric(&o, "odi_gpon_signal_detect", "gauge", "Optical signal detected.",
+		metric(&o, "ymod_gpon_signal_detect", "gauge", "Optical signal detected.",
 		       s->sd != 0, 0);
-		metric(&o, "odi_gpon_sync", "gauge", "Downstream sync.", s->sync != 0, 0);
+		metric(&o, "ymod_gpon_sync", "gauge", "Downstream sync.", s->sync != 0, 0);
 	}
 	if (m->octets && !m->octets(m->octx, 0, &u))
-		metric(&o, "odi_gpon_receive_bytes_total", "counter",
+		metric(&o, "ymod_gpon_receive_bytes_total", "counter",
 		       "Octets received on the PON port.", (long long)u, 0);
 	if (m->octets && !m->octets(m->octx, 1, &u))
-		metric(&o, "odi_gpon_transmit_bytes_total", "counter",
+		metric(&o, "ymod_gpon_transmit_bytes_total", "counter",
 		       "Octets sent on the PON port.", (long long)u, 0);
 	if (s->rec_state > 0 && s->rec_state < 6) {
-		head(&o, "odi_gpon_recovery_state", "gauge",
+		head(&o, "ymod_gpon_recovery_state", "gauge",
 		     "PON stall recovery state (pon.recovery).");
 		for (t = 1; t < 6; t++) {
 			snprintf(lab, sizeof(lab), "{state=\"%s\"}", rstates[t]);
-			sample(&o, "odi_gpon_recovery_state", lab, s->rec_state == t, 0);
+			sample(&o, "ymod_gpon_recovery_state", lab, s->rec_state == t, 0);
 		}
 	}
-	metric(&o, "odi_gpon_recovery_actions_total", "counter",
+	metric(&o, "ymod_gpon_recovery_actions_total", "counter",
 	       "PON stall recovery actions (omci_app restarts, PON re-activations).",
 	       s->rec_actions, 0);
 
 	if (s->vlan_vid > 0)
-		metric(&o, "odi_vlan_vid", "gauge",
+		metric(&o, "ymod_vlan_vid", "gauge",
 		       "VID of omci_app's manual PVID (vlan.mode pvid).", s->vlan_vid, 0);
 	if (s->vlan_pon > 0)
-		metric(&o, "odi_vlan_olt_vid", "gauge",
+		metric(&o, "ymod_vlan_olt_vid", "gauge",
 		       "PON VID of the OLT's rules for the LAN port, as last read.", s->vlan_pon, 0);
 	if (s->vlan_checked) {
-		head(&o, "odi_vlan_fault", "gauge",
+		head(&o, "ymod_vlan_fault", "gauge",
 		     "VLAN fault raised (1) or not (0) (vlan.mode pvid).");
 		for (t = PVE_MISMATCH; t <= PVE_WAITING; t++) {
 			if (t == PVE_INEFFECT) /* no fault */
 				continue;
 			snprintf(lab, sizeof(lab), "{reason=\"%s\"}", vfaults[t - PVE_MISMATCH]);
-			sample(&o, "odi_vlan_fault", lab, s->vlan_fault == t, 0);
+			sample(&o, "ymod_vlan_fault", lab, s->vlan_fault == t, 0);
 		}
 	}
-	metric(&o, "odi_vlan_changes_total", "counter",
+	metric(&o, "ymod_vlan_changes_total", "counter",
 	       "Changes of the LAN port's VLAN by the OLT.", s->vlan_changes, 0);
 
 	if (s->optics_rc == 0) {
-		metric(&o, "odi_optics_temperature_celsius", "gauge", "Transceiver temperature.",
+		metric(&o, "ymod_optics_temperature_celsius", "gauge", "Transceiver temperature.",
 		       s->temp_dc, 1);
-		metric(&o, "odi_optics_voltage_volts", "gauge", "Transceiver supply voltage.",
+		metric(&o, "ymod_optics_voltage_volts", "gauge", "Transceiver supply voltage.",
 		       s->volt_mv, 3);
-		metric(&o, "odi_optics_bias_amperes", "gauge", "Laser bias current.", s->bias_ua, 6);
-		metric(&o, "odi_optics_tx_power_dbm", "gauge", "Optical TX power.", s->tx_cdbm, 2);
-		metric(&o, "odi_optics_rx_power_dbm", "gauge", "Optical RX power.", s->rx_cdbm, 2);
+		metric(&o, "ymod_optics_bias_amperes", "gauge", "Laser bias current.", s->bias_ua, 6);
+		metric(&o, "ymod_optics_tx_power_dbm", "gauge", "Optical TX power.", s->tx_cdbm, 2);
+		metric(&o, "ymod_optics_rx_power_dbm", "gauge", "Optical RX power.", s->rx_cdbm, 2);
 	}
 
 	if (s->omci_pid >= 0)
-		metric(&o, "odi_omci_app_up", "gauge", "omci_app is running.", s->omci_pid > 0, 0);
-	metric(&o, "odi_omci_app_restarts_total", "counter",
+		metric(&o, "ymod_omci_app_up", "gauge", "omci_app is running.", s->omci_pid > 0, 0);
+	metric(&o, "ymod_omci_app_restarts_total", "counter",
 	       "omci_app restarts by odi daemon's supervision.", s->omci_restarts, 0);
-	metric(&o, "odi_config_rollbacks_total", "counter", "Config applies rolled back.",
+	metric(&o, "ymod_config_rollbacks_total", "counter", "Config applies rolled back.",
 	       s->cfg_rollbacks, 0);
-	metric(&o, "odi_host_link_dropped", "gauge",
+	metric(&o, "ymod_host_link_dropped", "gauge",
 	       "odi took the SFP host link down (pon.link_drop).", s->link_dropped != 0, 0);
 	if (s->bank_running >= 0 || s->bank_committed >= 0) {
-		head(&o, "odi_firmware_bank", "gauge", "Firmware bank, running and committed.");
+		head(&o, "ymod_firmware_bank", "gauge", "Firmware bank, running and committed.");
 		if (s->bank_running >= 0)
-			sample(&o, "odi_firmware_bank", "{bank=\"running\"}", s->bank_running, 0);
+			sample(&o, "ymod_firmware_bank", "{bank=\"running\"}", s->bank_running, 0);
 		if (s->bank_committed >= 0)
-			sample(&o, "odi_firmware_bank", "{bank=\"committed\"}", s->bank_committed, 0);
+			sample(&o, "ymod_firmware_bank", "{bank=\"committed\"}", s->bank_committed,
+			       0);
 	}
 	for (t = 0; t < AT_N; t++) {
 		if (t == 0)
-			head(&o, "odi_reboot", "gauge",
+			head(&o, "ymod_reboot", "gauge",
 			     "A reboot is needed (1) or not (0) for this reason: required, advised "
 			     "or "
 			     "pending.");
 		if (at_reboot(t) && at_on(t) >= 0) {
 			snprintf(lab, sizeof(lab), "{reason=\"%s\",need=\"%s\"}", at_label(t),
 				 at_need(t));
-			sample(&o, "odi_reboot", lab, at_on(t), 0);
+			sample(&o, "ymod_reboot", lab, at_on(t), 0);
 		}
 	}
-	head(&o, "odi_problem", "gauge", "Something is not fine (1), or is (0).");
+	head(&o, "ymod_problem", "gauge", "Something is not fine (1), or is (0).");
 	for (t = 0; t < AT_N; t++)
 		if (!at_reboot(t) && at_on(t) >= 0) {
 			snprintf(lab, sizeof(lab), "{reason=\"%s\"}", at_label(t));
-			sample(&o, "odi_problem", lab, at_on(t), 0);
+			sample(&o, "ymod_problem", lab, at_on(t), 0);
 		}
-	head(&o, "odi_reasserts_total", "counter",
+	head(&o, "ymod_reasserts_total", "counter",
 	     "Settings something else on the stick changed and odi put back.");
 	for (t = 0; t < RA_N; t++) {
 		snprintf(lab, sizeof(lab), "{what=\"%s\"}", again[t]);
-		sample(&o, "odi_reasserts_total", lab, s->reasserts[t], 0);
+		sample(&o, "ymod_reasserts_total", lab, s->reasserts[t], 0);
 	}
 	return o.full ? 0 : o.n;
 }

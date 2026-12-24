@@ -101,7 +101,7 @@ enum {
 	PVST_NOTAPPLIED, /* the VID set did not take effect */
 	PVST_GONE        /* the manual rule is missing; a cycle is not due yet */
 };
-/* The events (odiEventVlan): */
+/* The events (ymodEventVlan): */
 enum {
 	PVE_NONE,
 	PVE_LEARNED,    /* the OLT's VID, new to odi */

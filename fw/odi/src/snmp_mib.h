@@ -1,6 +1,6 @@
 /* The MIB odi's SNMP agent serves: a static table sorted by OID (the
- * discovery scalars of the SNMPv2-MIB system group, then ODI-MIB,
- * fw/odi/mib/ODI-MIB.txt), answered from the daemon's status snapshot.
+ * discovery scalars of the SNMPv2-MIB system group, then YMOD-MIB,
+ * fw/odi/mib/YMOD-MIB.txt), answered from the daemon's status snapshot.
  * snmp_answer() is a pure function from request bytes to response
  * bytes, like the codec, so it can be fuzzed as a whole. */
 #ifndef ODI_SNMP_MIB_H
@@ -15,7 +15,7 @@
 /* The enterprise arc: 1187710599 is an unregistered private number, not
  * an IANA Private Enterprise Number: a random value far above the assigned
  * range, below 2^31 because net-snmp's MIB parser misreads larger
- * sub-identifiers. Change it here and in ODI-MIB.txt together. */
+ * sub-identifiers. Change it here and in YMOD-MIB.txt together. */
 #define ODI_PEN 1187710599u
 
 /* GetBulk max-repetitions is capped at this. */

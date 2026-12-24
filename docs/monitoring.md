@@ -57,7 +57,7 @@ wake-up. The parser is strict: definite lengths of at most 2 bytes,
 integers that fit their type, nothing after the message.
 
 Requests are answered from the snapshot, so a walk costs no hardware access
-except the two octet counters, read when asked. `odiGponSerial` hands the
+except the two octet counters, read when asked. `ymodGponSerial` hands the
 GPON serial to anyone with the community; `sysName` and the metrics labels
 never carry it. The committed bank comes from the U-Boot environment, mapped
 for the read at start and every 5 minutes and unmapped again. Cost: 29 KB of
@@ -67,108 +67,108 @@ A host build answering walks has 20 KB more anonymous memory than one
 without the agent.
 
 ```sh
-snmpwalk -v2c -c <community> -m +ODI-MIB -M +fw/odi/mib 10.0.2.1 .1.3.6.1.4.1.1187710599
+snmpwalk -v2c -c <community> -m +YMOD-MIB -M +fw/odi/mib 10.0.2.1 .1.3.6.1.4.1.1187710599
 ```
 
 ### MIB
 
-[`fw/odi/mib/ODI-MIB.txt`](../fw/odi/mib/ODI-MIB.txt) (module `ODI-MIB`).
+[`fw/odi/mib/YMOD-MIB.txt`](../fw/odi/mib/YMOD-MIB.txt) (module `YMOD-MIB`).
 The enterprise arc `1.3.6.1.4.1.1187710599` is an unregistered private
 number, not an IANA Private Enterprise Number: a random value far above the
 assigned range, chosen so that a collision is practically impossible. It is
 below 2^31 because net-snmp's MIB parser (5.9.4) sign-extends larger
 sub-identifiers, so `snmpwalk`, `snmptrapd` and tools built on net-snmp
-could not resolve ODI-MIB names. One constant, `ODI_PEN` in
-`fw/odi/src/snmp_mib.h`, and the MIB. Below, `ODI` = `1.3.6.1.4.1.1187710599`.
+could not resolve YMOD-MIB names. One constant, `ODI_PEN` in
+`fw/odi/src/snmp_mib.h`, and the MIB. Below, `YMOD` = `1.3.6.1.4.1.1187710599`.
 Every object is a scalar (`.0`).
 
 SNMPv2-MIB system group:
 
 | OID | Object | Value |
 |---|---|---|
-| `1.3.6.1.2.1.1.1.0` | `sysDescr` | `DFP-34X-2IY3 GPON ONU stick, odi <version>, stock base <base>` |
-| `1.3.6.1.2.1.1.2.0` | `sysObjectID` | `ODI` |
+| `1.3.6.1.2.1.1.1.0` | `sysDescr` | `DFP-34X-2IY3 GPON ONU stick, yMod <version>, stock base <base>` |
+| `1.3.6.1.2.1.1.2.0` | `sysObjectID` | `YMOD` |
 | `1.3.6.1.2.1.1.3.0` | `sysUpTime` | the daemon's uptime, not the kernel's |
 | `1.3.6.1.2.1.1.4.0` | `sysContact` | `snmp.sys_contact` |
 | `1.3.6.1.2.1.1.5.0` | `sysName` | `snmp.sys_name`, else `system.hostname` |
 | `1.3.6.1.2.1.1.6.0` | `sysLocation` | `snmp.sys_location` |
 
-`odiGpon` (`ODI.1.1`):
+`ymodGpon` (`YMOD.1.1`):
 
 | OID | Object | Syntax | Value |
 |---|---|---|---|
-| `ODI.1.1.1.0` | `odiGponState` | INTEGER | ONU state: 1..7 = O1 initial, O2 standby, O3 serial number, O4 ranging, O5 operation, O6 popup, O7 emergency stop |
-| `ODI.1.1.2.0` | `odiGponStateDuration` | Gauge32, s | seconds in the current state |
-| `ODI.1.1.3.0` | `odiGponLastChange` | TimeTicks | `sysUpTime` at the last state change |
-| `ODI.1.1.4.0` .. `ODI.1.1.10.0` | `odiGponAlarmLos`, `Lof`, `Lom`, `Sf`, `Sd`, `TxTooLong`, `TxMismatch` | TruthValue | the 7 PON alarms (`rtk_gpon_alarmStatus_get` types 1..7) |
-| `ODI.1.1.11.0` | `odiGponOltMode` | INTEGER | `omci.olt_mode`: generic(0), huawei(1), zte(2), custom(3) |
-| `ODI.1.1.12.0` | `odiGponSerial` | DisplayString | `identity.gpon_sn` (anyone with the community reads it) |
-| `ODI.1.1.13.0` | `odiGponSignalDetect` | TruthValue | PON receiver sees light |
-| `ODI.1.1.14.0` | `odiGponSync` | TruthValue | PON receiver synchronised |
-| `ODI.1.1.15.0` | `odiGponInOctets` | Counter64 | octets received on the PON port (downstream), read when asked |
-| `ODI.1.1.16.0` | `odiGponOutOctets` | Counter64 | octets sent on the PON port (upstream), read when asked |
-| `ODI.1.1.17.0` | `odiGponRecoveryState` | INTEGER | [PON stall recovery](ymod-daemon.md#pon-stall-recovery): idle(1), stalled(2), recovering(3), blocked(4), disabled(5) |
-| `ODI.1.1.18.0` | `odiGponRecoveryActions` | Counter32 | recovery actions since the daemon started |
-| `ODI.1.1.19.0` | `odiGponPvid` | Integer32 | `vlan.mode = "pvid"`: the VID of `omci_app`'s manual PVID; 0 off (auto, safe mode, none known yet) |
-| `ODI.1.1.20.0` | `odiGponOltVid` | Integer32 | `vlan.mode = "pvid"`: the VID the OLT's rule gives, as last seen this boot; 0 not seen |
-| `ODI.1.1.21.0` | `odiGponVlanFault` | INTEGER | `vlan.mode = "pvid"`, once the OLT's rules were read: none(0), mismatch(2), unresolved(3), notApplied(4), waiting(6) |
-| `ODI.1.1.22.0` | `odiGponVlanOltVid` | Integer32 | either mode: the one PON VID of the OLT's rules for the LAN port, as last read; no instance when not read, none or several |
-| `ODI.1.1.23.0` | `odiGponVlanChanges` | Counter32 | changes of the OLT's VID (`pvid`) or rules (`auto`) since the daemon started |
+| `YMOD.1.1.1.0` | `ymodGponState` | INTEGER | ONU state: 1..7 = O1 initial, O2 standby, O3 serial number, O4 ranging, O5 operation, O6 popup, O7 emergency stop |
+| `YMOD.1.1.2.0` | `ymodGponStateDuration` | Gauge32, s | seconds in the current state |
+| `YMOD.1.1.3.0` | `ymodGponLastChange` | TimeTicks | `sysUpTime` at the last state change |
+| `YMOD.1.1.4.0` .. `YMOD.1.1.10.0` | `ymodGponAlarmLos`, `Lof`, `Lom`, `Sf`, `Sd`, `TxTooLong`, `TxMismatch` | TruthValue | the 7 PON alarms (`rtk_gpon_alarmStatus_get` types 1..7) |
+| `YMOD.1.1.11.0` | `ymodGponOltMode` | INTEGER | `omci.olt_mode`: generic(0), huawei(1), zte(2), custom(3) |
+| `YMOD.1.1.12.0` | `ymodGponSerial` | DisplayString | `identity.gpon_sn` (anyone with the community reads it) |
+| `YMOD.1.1.13.0` | `ymodGponSignalDetect` | TruthValue | PON receiver sees light |
+| `YMOD.1.1.14.0` | `ymodGponSync` | TruthValue | PON receiver synchronised |
+| `YMOD.1.1.15.0` | `ymodGponInOctets` | Counter64 | octets received on the PON port (downstream), read when asked |
+| `YMOD.1.1.16.0` | `ymodGponOutOctets` | Counter64 | octets sent on the PON port (upstream), read when asked |
+| `YMOD.1.1.17.0` | `ymodGponRecoveryState` | INTEGER | [PON stall recovery](ymod-daemon.md#pon-stall-recovery): idle(1), stalled(2), recovering(3), blocked(4), disabled(5) |
+| `YMOD.1.1.18.0` | `ymodGponRecoveryActions` | Counter32 | recovery actions since the daemon started |
+| `YMOD.1.1.19.0` | `ymodGponPvid` | Integer32 | `vlan.mode = "pvid"`: the VID of `omci_app`'s manual PVID; 0 off (auto, safe mode, none known yet) |
+| `YMOD.1.1.20.0` | `ymodGponOltVid` | Integer32 | `vlan.mode = "pvid"`: the VID the OLT's rule gives, as last seen this boot; 0 not seen |
+| `YMOD.1.1.21.0` | `ymodGponVlanFault` | INTEGER | `vlan.mode = "pvid"`, once the OLT's rules were read: none(0), mismatch(2), unresolved(3), notApplied(4), waiting(6) |
+| `YMOD.1.1.22.0` | `ymodGponVlanOltVid` | Integer32 | either mode: the one PON VID of the OLT's rules for the LAN port, as last read; no instance when not read, none or several |
+| `YMOD.1.1.23.0` | `ymodGponVlanChanges` | Counter32 | changes of the OLT's VID (`pvid`) or rules (`auto`) since the daemon started |
 
-`odiOptics` (`ODI.1.2`), the SFF-8472 words of `rtk_ponmac_transceiver_get`,
+`ymodOptics` (`YMOD.1.2`), the SFF-8472 words of `rtk_ponmac_transceiver_get`,
 read every 5 s:
 
 | OID | Object | Syntax | Unit |
 |---|---|---|---|
-| `ODI.1.2.1.0` | `odiOpticsTemperature` | Integer32 | 0.1 °C (the module's word; stock `diag` invents its own) |
-| `ODI.1.2.2.0` | `odiOpticsVoltage` | Integer32 | mV |
-| `ODI.1.2.3.0` | `odiOpticsBias` | Integer32 | µA |
-| `ODI.1.2.4.0` | `odiOpticsTxPower` | Integer32 | 0.01 dBm; -4000 when the word is 0 |
-| `ODI.1.2.5.0` | `odiOpticsRxPower` | Integer32 | 0.01 dBm; -4000 when the word is 0 |
+| `YMOD.1.2.1.0` | `ymodOpticsTemperature` | Integer32 | 0.1 °C (the module's word; stock `diag` invents its own) |
+| `YMOD.1.2.2.0` | `ymodOpticsVoltage` | Integer32 | mV |
+| `YMOD.1.2.3.0` | `ymodOpticsBias` | Integer32 | µA |
+| `YMOD.1.2.4.0` | `ymodOpticsTxPower` | Integer32 | 0.01 dBm; -4000 when the word is 0 |
+| `YMOD.1.2.5.0` | `ymodOpticsRxPower` | Integer32 | 0.01 dBm; -4000 when the word is 0 |
 
-`odiSystem` (`ODI.1.3`):
+`ymodSystem` (`YMOD.1.3`):
 
 | OID | Object | Syntax | Value |
 |---|---|---|---|
-| `ODI.1.3.1.0` | `odiVersion` | DisplayString | yMod (odi) version |
-| `ODI.1.3.2.0` | `odiStockBase` | DisplayString | first word of the stock `/etc/version` |
-| `ODI.1.3.3.0` | `odiRunningBank` | Integer32 | running bank, from `/proc/cmdline`; -1 unknown |
-| `ODI.1.3.4.0` | `odiCommittedBank` | Integer32 | U-Boot `sw_commit`, read at start and every 5 min; -1 unknown |
-| `ODI.1.3.5.0` | `odiFirmwareTrial` | TruthValue | running bank is not the committed one |
-| `ODI.1.3.6.0` | `odiDaemonUptime` | TimeTicks | same as `sysUpTime` |
-| `ODI.1.3.7.0` | `odiOmciAppRunning` | TruthValue | `omci_app` at the last check (every 5 s, while `identity.gpon_sn` is set) |
-| `ODI.1.3.8.0` | `odiOmciAppRestarts` | Counter32 | `omci_app` restarts by the daemon |
-| `ODI.1.3.9.0` | `odiConfigState` | INTEGER | `config apply --confirm`: idle(0), armed(1), trial(2) |
-| `ODI.1.3.10.0` | `odiConfigLastEvent` | INTEGER | none(0), applied(1), confirmed(2), rolledBack(3) |
-| `ODI.1.3.11.0` | `odiConfigLastEventTime` | TimeTicks | `sysUpTime` of that event; 0 if none |
-| `ODI.1.3.12.0` | `odiHostLinkDropped` | TruthValue | [host link drop](ymod-daemon.md#host-link-drop) has the link down |
-| `ODI.1.3.13.0` | `odiSafeModeActive` | TruthValue | this boot runs in safe mode |
-| `ODI.1.3.14.0` | `odiRebootState` | INTEGER | no(0), yes(1): something waits for a reboot, or one would clean up; required(2): a function is down or wrong until one |
-| `ODI.1.3.15.0` | `odiRebootReasons` | DisplayString | why: `<reason>: <text>; ...` ([What is not fine](#what-is-not-fine)); empty when none |
-| `ODI.1.3.16.0` | `odiProblems` | DisplayString | everything else that is not fine, the same way |
+| `YMOD.1.3.1.0` | `ymodVersion` | DisplayString | yMod (odi) version |
+| `YMOD.1.3.2.0` | `ymodStockBase` | DisplayString | first word of the stock `/etc/version` |
+| `YMOD.1.3.3.0` | `ymodRunningBank` | Integer32 | running bank, from `/proc/cmdline`; -1 unknown |
+| `YMOD.1.3.4.0` | `ymodCommittedBank` | Integer32 | U-Boot `sw_commit`, read at start and every 5 min; -1 unknown |
+| `YMOD.1.3.5.0` | `ymodFirmwareTrial` | TruthValue | running bank is not the committed one |
+| `YMOD.1.3.6.0` | `ymodDaemonUptime` | TimeTicks | same as `sysUpTime` |
+| `YMOD.1.3.7.0` | `ymodOmciAppRunning` | TruthValue | `omci_app` at the last check (every 5 s, while `identity.gpon_sn` is set) |
+| `YMOD.1.3.8.0` | `ymodOmciAppRestarts` | Counter32 | `omci_app` restarts by the daemon |
+| `YMOD.1.3.9.0` | `ymodConfigState` | INTEGER | `config apply --confirm`: idle(0), armed(1), trial(2) |
+| `YMOD.1.3.10.0` | `ymodConfigLastEvent` | INTEGER | none(0), applied(1), confirmed(2), rolledBack(3) |
+| `YMOD.1.3.11.0` | `ymodConfigLastEventTime` | TimeTicks | `sysUpTime` of that event; 0 if none |
+| `YMOD.1.3.12.0` | `ymodHostLinkDropped` | TruthValue | [host link drop](ymod-daemon.md#host-link-drop) has the link down |
+| `YMOD.1.3.13.0` | `ymodSafeModeActive` | TruthValue | this boot runs in safe mode |
+| `YMOD.1.3.14.0` | `ymodRebootState` | INTEGER | no(0), yes(1): something waits for a reboot, or one would clean up; required(2): a function is down or wrong until one |
+| `YMOD.1.3.15.0` | `ymodRebootReasons` | DisplayString | why: `<reason>: <text>; ...` ([What is not fine](#what-is-not-fine)); empty when none |
+| `YMOD.1.3.16.0` | `ymodProblems` | DisplayString | everything else that is not fine, the same way |
 
-`odiEvent` (`ODI.1.4`), accessible-for-notify (in traps only):
+`ymodEvent` (`YMOD.1.4`), accessible-for-notify (in traps only):
 
 | OID | Object | Value |
 |---|---|---|
-| `ODI.1.4.1.0` | `odiEventAlarm` | los(1), lof(2), lom(3), sf(4), sd(5), txTooLong(6), txMismatch(7) |
-| `ODI.1.4.2.0` | `odiEventRepeat` | Unsigned32: 0 first report, n the n-th repeat; always 0 in `odiPonRecovery` and in an `odiVlanVid` learned or inEffect |
-| `ODI.1.4.3.0` | `odiEventAction` | omciRestart(1), ponReset(2) |
-| `ODI.1.4.4.0` | `odiEventAttempt` | Unsigned32: the action's number in this stall, from 1 |
-| `ODI.1.4.5.0` | `odiEventVlan` | learned(1), mismatch(2), unresolved(3), notApplied(4), inEffect(5), waiting(6) |
-| `ODI.1.4.6.0` | `odiEventVidFrom` | Integer32: the VID before, for learned and inEffect; else 0 |
-| `ODI.1.4.7.0`, `ODI.1.4.8.0` | `odiEventRulesOld`, `odiEventRulesNew` | DisplayString: `C-VID 10 -> PON 66, untagged -> PON 77` (what changed first, `, ...` when cut), `no rule`, or `PON 66 (in an earlier boot)` |
-| `ODI.1.4.9.0` | `odiEventReason` | INTEGER: the reason, numbered as in [What is not fine](#what-is-not-fine) |
-| `ODI.1.4.10.0` | `odiEventText` | DisplayString: the log line's text |
-| `ODI.1.4.11.0` | `odiEventAfter` | Gauge32, s: how long what is over lasted |
+| `YMOD.1.4.1.0` | `ymodEventAlarm` | los(1), lof(2), lom(3), sf(4), sd(5), txTooLong(6), txMismatch(7) |
+| `YMOD.1.4.2.0` | `ymodEventRepeat` | Unsigned32: 0 first report, n the n-th repeat; always 0 in `ymodPonRecovery` and in a `ymodVlanVid` learned or inEffect |
+| `YMOD.1.4.3.0` | `ymodEventAction` | omciRestart(1), ponReset(2) |
+| `YMOD.1.4.4.0` | `ymodEventAttempt` | Unsigned32: the action's number in this stall, from 1 |
+| `YMOD.1.4.5.0` | `ymodEventVlan` | learned(1), mismatch(2), unresolved(3), notApplied(4), inEffect(5), waiting(6) |
+| `YMOD.1.4.6.0` | `ymodEventVidFrom` | Integer32: the VID before, for learned and inEffect; else 0 |
+| `YMOD.1.4.7.0`, `YMOD.1.4.8.0` | `ymodEventRulesOld`, `ymodEventRulesNew` | DisplayString: `C-VID 10 -> PON 66, untagged -> PON 77` (what changed first, `, ...` when cut), `no rule`, or `PON 66 (in an earlier boot)` |
+| `YMOD.1.4.9.0` | `ymodEventReason` | INTEGER: the reason, numbered as in [What is not fine](#what-is-not-fine) |
+| `YMOD.1.4.10.0` | `ymodEventText` | DisplayString: the log line's text |
+| `YMOD.1.4.11.0` | `ymodEventAfter` | Gauge32, s: how long what is over lasted |
 
 ### Traps
 
 SNMPv2-Trap PDUs from the agent's socket (so they leave from
 `snmp.port`) to every `snmp.trap_receivers` entry, with the community.
 Varbinds: `sysUpTime.0`, `snmpTrapOID.0`, then the objects listed in
-[Events](#events), then `odiEventRepeat` (and `odiEventVidFrom` in
-`odiVlanVid`). An object that can't be read at
+[Events](#events), then `ymodEventRepeat` (and `ymodEventVidFrom` in
+`ymodVlanVid`). An object that can't be read at
 that moment is sent as NULL.
 
 - `coldStart` (`1.3.6.1.6.3.1.1.5.1`) is sent when the daemon starts: the
@@ -204,7 +204,7 @@ a pure function, fuzzed (`fw/odi/fuzz/fuzz_metrics.c`), and checked against
 
 ```yaml
 scrape_configs:
-  - job_name: odi
+  - job_name: ymod
     static_configs:
       - targets: ["10.0.2.1:9100"]
 ```
@@ -213,48 +213,48 @@ Every metric, in output order:
 
 | Metric | Type | Labels | Meaning | Present |
 |---|---|---|---|---|
-| `odi_info` | gauge, always 1 | `version`, `stock_base` | yMod version, stock base | always |
-| `odi_daemon_uptime_seconds` | gauge | | seconds since `odi daemon` started | always |
-| `odi_gpon_state` | gauge | | ONU state 1..7 (O1..O7; 5 = operation) | state read |
-| `odi_gpon_state_seconds` | gauge | | seconds in the current state | state read |
-| `odi_gpon_alarm` | gauge | `alarm`: `los`, `lof`, `lom`, `sf`, `sd`, `tx_too_long`, `tx_mismatch` | 1 raised, 0 not | alarms read |
-| `odi_gpon_signal_detect` | gauge | | 1 light detected | link read |
-| `odi_gpon_sync` | gauge | | 1 downstream sync | link read |
-| `odi_gpon_receive_bytes_total` | counter | | octets received on the PON port | counter read |
-| `odi_gpon_transmit_bytes_total` | counter | | octets sent on the PON port | counter read |
-| `odi_gpon_recovery_state` | gauge (state set) | `state`: `idle`, `stalled`, `recovering`, `blocked`, `disabled` | 1 for the current state, 0 for the others | recovery state known |
-| `odi_gpon_recovery_actions_total` | counter | | PON stall recovery actions | always |
-| `odi_vlan_vid` | gauge | | the VID of `omci_app`'s manual PVID | `vlan.mode = "pvid"`, while it is on |
-| `odi_vlan_olt_vid` | gauge | | the one PON VID of the OLT's rules for the LAN port, as last read | rules read, and they give one VID |
-| `odi_vlan_fault` | gauge | `reason`: `mismatch`, `unresolved`, `not_applied`, `waiting` | 1 while that fault holds | `vlan.mode = "pvid"`, rules read |
-| `odi_vlan_changes_total` | counter | | changes of the OLT's VID (`pvid`) or rules (`auto`) | always |
-| `odi_optics_temperature_celsius` | gauge | | transceiver temperature, °C | optics read |
-| `odi_optics_voltage_volts` | gauge | | supply voltage, V | optics read |
-| `odi_optics_bias_amperes` | gauge | | laser bias, A | optics read |
-| `odi_optics_tx_power_dbm` | gauge | | TX power, dBm (-40 when the word is 0) | optics read |
-| `odi_optics_rx_power_dbm` | gauge | | RX power, dBm (-40 when the word is 0) | optics read |
-| `odi_omci_app_up` | gauge | | 1 `omci_app` running at the last check | after the first check |
-| `odi_omci_app_restarts_total` | counter | | `omci_app` restarts by the daemon | always |
-| `odi_config_rollbacks_total` | counter | | `config apply --confirm` rollbacks the daemon saw | always |
-| `odi_host_link_dropped` | gauge | | 1 while odi holds the host link down | always |
-| `odi_firmware_bank` | gauge | `bank`: `running`, `committed` | bank number, 0 or 1 | per label, when known |
-| `odi_reboot` | gauge | `reason`, `need`: `required`, `advised`, `pending` | 1 while a reboot is needed for that [reason](#what-is-not-fine) | per reason, when known |
-| `odi_problem` | gauge | `reason` | 1 while that [state](#what-is-not-fine) holds | per reason, when known |
-| `odi_reasserts_total` | counter | `what`: `storm_control`, `mac_table`, `br0_port`, `mgmt_trap` | what something else on the stick changed and odi put back | always |
+| `ymod_info` | gauge, always 1 | `version`, `stock_base` | yMod version, stock base | always |
+| `ymod_daemon_uptime_seconds` | gauge | | seconds since `odi daemon` started | always |
+| `ymod_gpon_state` | gauge | | ONU state 1..7 (O1..O7; 5 = operation) | state read |
+| `ymod_gpon_state_seconds` | gauge | | seconds in the current state | state read |
+| `ymod_gpon_alarm` | gauge | `alarm`: `los`, `lof`, `lom`, `sf`, `sd`, `tx_too_long`, `tx_mismatch` | 1 raised, 0 not | alarms read |
+| `ymod_gpon_signal_detect` | gauge | | 1 light detected | link read |
+| `ymod_gpon_sync` | gauge | | 1 downstream sync | link read |
+| `ymod_gpon_receive_bytes_total` | counter | | octets received on the PON port | counter read |
+| `ymod_gpon_transmit_bytes_total` | counter | | octets sent on the PON port | counter read |
+| `ymod_gpon_recovery_state` | gauge (state set) | `state`: `idle`, `stalled`, `recovering`, `blocked`, `disabled` | 1 for the current state, 0 for the others | recovery state known |
+| `ymod_gpon_recovery_actions_total` | counter | | PON stall recovery actions | always |
+| `ymod_vlan_vid` | gauge | | the VID of `omci_app`'s manual PVID | `vlan.mode = "pvid"`, while it is on |
+| `ymod_vlan_olt_vid` | gauge | | the one PON VID of the OLT's rules for the LAN port, as last read | rules read, and they give one VID |
+| `ymod_vlan_fault` | gauge | `reason`: `mismatch`, `unresolved`, `not_applied`, `waiting` | 1 while that fault holds | `vlan.mode = "pvid"`, rules read |
+| `ymod_vlan_changes_total` | counter | | changes of the OLT's VID (`pvid`) or rules (`auto`) | always |
+| `ymod_optics_temperature_celsius` | gauge | | transceiver temperature, °C | optics read |
+| `ymod_optics_voltage_volts` | gauge | | supply voltage, V | optics read |
+| `ymod_optics_bias_amperes` | gauge | | laser bias, A | optics read |
+| `ymod_optics_tx_power_dbm` | gauge | | TX power, dBm (-40 when the word is 0) | optics read |
+| `ymod_optics_rx_power_dbm` | gauge | | RX power, dBm (-40 when the word is 0) | optics read |
+| `ymod_omci_app_up` | gauge | | 1 `omci_app` running at the last check | after the first check |
+| `ymod_omci_app_restarts_total` | counter | | `omci_app` restarts by the daemon | always |
+| `ymod_config_rollbacks_total` | counter | | `config apply --confirm` rollbacks the daemon saw | always |
+| `ymod_host_link_dropped` | gauge | | 1 while odi holds the host link down | always |
+| `ymod_firmware_bank` | gauge | `bank`: `running`, `committed` | bank number, 0 or 1 | per label, when known |
+| `ymod_reboot` | gauge | `reason`, `need`: `required`, `advised`, `pending` | 1 while a reboot is needed for that [reason](#what-is-not-fine) | per reason, when known |
+| `ymod_problem` | gauge | `reason` | 1 while that [state](#what-is-not-fine) holds | per reason, when known |
+| `ymod_reasserts_total` | counter | `what`: `storm_control`, `mac_table`, `br0_port`, `mgmt_trap` | what something else on the stick changed and odi put back | always |
 
 The daemon's own counters restart at 0 with it; the PON byte counters are
 the switch's and do not. Label values are printable ASCII
 with `\` and `"` escaped. Useful expressions:
 
 ```
-odi_gpon_state != 5                                  # not in operation
-max by (instance) (odi_gpon_alarm) == 1              # any PON alarm
-odi_optics_rx_power_dbm < -27                        # weak signal
-increase(odi_vlan_changes_total[1h]) > 0             # the OLT changed the VLAN
-max by (instance) (odi_vlan_fault) == 1              # VLAN fault: no or doubtful service
-max by (instance) (odi_reboot{need="required"}) == 1 # down or wrong until a reboot
-odi_problem == 1                                     # everything else that is not fine
-odi_firmware_bank{bank="running"} != ignoring(bank) odi_firmware_bank{bank="committed"}   # trial boot
+ymod_gpon_state != 5                                  # not in operation
+max by (instance) (ymod_gpon_alarm) == 1              # any PON alarm
+ymod_optics_rx_power_dbm < -27                        # weak signal
+increase(ymod_vlan_changes_total[1h]) > 0             # the OLT changed the VLAN
+max by (instance) (ymod_vlan_fault) == 1              # VLAN fault: no or doubtful service
+max by (instance) (ymod_reboot{need="required"}) == 1 # down or wrong until a reboot
+ymod_problem == 1                                     # everything else that is not fine
+ymod_firmware_bank{bank="running"} != ignoring(bank) ymod_firmware_bank{bank="committed"}   # trial boot
 ```
 
 ## Syslog
@@ -335,7 +335,7 @@ sends the line to `/dev/log`. Besides the [events](#events):
 | `gpon` | notice when O5 is entered or left, else info | `state`, `prev` (`O1`..`O7`) | every ONU state change (checked every 2 s) |
 | `ntp` | notice for the first sync and a step, info for a slew | `server`, `addr`, `offset`, `delay`, `stratum`, `action` (`step`, `slew`), `delayIs` | each sync. `delayIs="upperBound"`: the round trip was shorter than the clock's step (10 ms, the kernel's tick), so `delay` is that step, not a measurement |
 | `ntp` | warning | `error` | a round in which no server answered |
-| `reassert` | warning | `what` (`stormControl`, `macTable`, `br0Port`), `count` | odi put back what something else changed; said the 1st, 2nd, 4th, 8th... time, for the OLT may undo it at every provisioning (`odi_reasserts_total` counts all) |
+| `reassert` | warning | `what` (`stormControl`, `macTable`, `br0Port`), `count` | odi put back what something else changed; said the 1st, 2nd, 4th, 8th... time, for the OLT may undo it at every provisioning (`ymod_reasserts_total` counts all) |
 | `vlanScan` | warning | | once: more than 32 different VLAN rules for the LAN port, so a change of the others is not seen |
 | `trapReceiver` | warning, notice | | a trap receiver name stops or starts resolving |
 | `log`, `clock`, `boot`, `sfpapp` | notice, info, info, warning | | ring resized; clock saved; boot healthy (safe-mode count cleared); stock SFP app redirect |
@@ -345,46 +345,46 @@ sends the line to `/dev/log`. Besides the [events](#events):
 `odi daemon` turns failures and recoveries into events. Each event is one
 log line (facility `daemon`, MSGID and SD-ID = the event's name) and, with
 `[snmp]` on, one trap. A condition still active is repeated every
-`snmp.trap_repeat` s (default 300; 0 = never) with `odiEventRepeat`
+`snmp.trap_repeat` s (default 300; 0 = never) with `ymodEventRepeat`
 counting up and ` (still active, report N)` in the log message, so a lost
 datagram doesn't hide an outage. Each line says what happened, the value or
 cause as read, what it means and what odi does about it; one that ends
 something says after how long (SD `after`, in seconds).
 
-| Trap (`ODI.2.0.n`) | Log MSGID, severity | Raised when | Trap objects | Repeats |
+| Trap (`YMOD.2.0.n`) | Log MSGID, severity | Raised when | Trap objects | Repeats |
 |---|---|---|---|---|
-| `odiGponDown` (1) | `gponDown`, crit | ONU leaves O5, or has not reached O5 180 s after the daemon started; SD `state`, `since` (s in that state), `alarms` | `odiGponState`, `odiGponLastChange` | yes |
-| `odiGponUp` (2) | `gponUp`, notice | back in O5 | `odiGponState`, `odiGponLastChange` | |
-| `odiAlarmRaised` (3) | `alarmRaised`, err | a PON alarm is raised; SD `alarm` = `LOS`, `LOF`, `LOM`, `SF`, `SD`, `TxTooLong`, `TxMismatch` | `odiEventAlarm` | yes |
-| `odiAlarmCleared` (4) | `alarmCleared`, notice | that alarm cleared | `odiEventAlarm` | |
-| `odiOmciAppDown` (5) | `omciAppDown`, crit | `omci_app` gone at a check (every 5 s, while `identity.gpon_sn` is set and not in a MAC trial) | `odiOmciAppRestarts` | yes |
-| `odiOmciAppUp` (6) | `omciAppUp`, notice | running again, or a new pid between two checks (not after a recovery restart, which has its own trap) | `odiOmciAppRestarts` | |
-| `odiConfigRollback` (7) | `configRollback`, warning | a `config apply --confirm` was rolled back; SD `why`: not confirmed in time, a reboot before the confirm, `omci_app` stopped after a MAC change, or `odi config rollback`. One that reboots the stick is reported after the reboot | `odiConfigState` | |
-| `odiRxPowerLow` (8) | `rxPowerLow`, err | RX power below `snmp.rx_power_low` (empty = off) | `odiOpticsRxPower` | yes |
-| `odiRxPowerNormal` (9) | `rxPowerNormal`, notice | RX power 1 dB or more above the threshold | `odiOpticsRxPower` | |
-| `odiHostLinkDown` (10) | `hostLinkDropped`, crit | [`pon.link_drop`](odi-toml.md#pon) takes the host link down; sent just before | `odiGponState` | no |
-| `odiHostLinkRestored` (11) | `hostLinkRestored`, notice | 5 s after the link is back, so the host can receive it | `odiGponState` | |
-| `odiPonRecovery` (12) | `ponRecovery`, err | a [`pon.recovery`](odi-toml.md#pon) action, just after it; SD `action`, `attempt`, `state`, `next` | `odiEventAction`, `odiEventAttempt` | no |
-| `odiSafeMode` (13) | `safeMode`, alert | the stick booted in safe mode; SD `boots` | `odiSafeModeActive` | yes; never cleared (ends with a reboot) |
-| `odiVlanVid` (14) | `vlanVid`; learned: notice (first VID) or warning (a change), in effect: warning, faults: err | [`vlan.mode = "pvid"`](ymod-vlan.md#the-vid-from-the-olt). Learned: the OLT's VID, new to odi and set. In effect: a VID learned in place of another has its rule. Faults: a pinned `vlan.vid` the OLT disagrees with, no single usable VID (the last one stays), a VID set that did not take effect, or a learning cycle that has to wait (`waiting`: the 600 s between two, a firmware or MAC trial). SD `reason`, `vid`, `olt`, `from`, `rule` | `odiEventVlan`, `odiGponPvid`, `odiGponOltVid`; `odiEventVidFrom` after `odiEventRepeat` | faults; another fault, or a mismatch with another VID, is a new first report |
-| `odiVlanVidNormal` (15) | `vlanVidNormal`, notice | that fault is over: the LAN port has the rule for the OLT's VID; SD `vid`, `olt` | `odiGponPvid`, `odiGponOltVid` | |
-| `odiVlanRulesChanged` (16) | `vlanRules`, warning | `vlan.mode = "auto"`: the OLT [changed its upstream rules](ymod-vlan.md#what-the-olt-changes) for the LAN port, or took them away; SD `old`, `new` | `odiEventRulesOld`, `odiEventRulesNew` | no |
-| `odiRebootNeeded` (17) | `rebootNeeded`; required: err, else notice | a [reason](#what-is-not-fine) for a reboot, one event each, and again when its text changes; SD `reason`, `need` | `odiEventReason`, `odiRebootState`, `odiEventText` | required: yes; else once a day |
-| `odiRebootCleared` (18) | `rebootCleared`, notice | that reason is over without a reboot; SD `reason`, `after` | `odiEventReason`, `odiRebootState`, `odiEventAfter` | |
-| `odiProblem` (19) | `problem`, err, warning or notice | another [state that is not fine](#what-is-not-fine) and has no event above; SD `reason` | `odiEventReason`, `odiEventText` | yes; `trial` and `trialFailed` once a day |
-| `odiProblemCleared` (20) | `problemCleared`, notice | that state is over; SD `reason`, `after` | `odiEventReason`, `odiEventAfter` | |
+| `ymodGponDown` (1) | `gponDown`, crit | ONU leaves O5, or has not reached O5 180 s after the daemon started; SD `state`, `since` (s in that state), `alarms` | `ymodGponState`, `ymodGponLastChange` | yes |
+| `ymodGponUp` (2) | `gponUp`, notice | back in O5 | `ymodGponState`, `ymodGponLastChange` | |
+| `ymodAlarmRaised` (3) | `alarmRaised`, err | a PON alarm is raised; SD `alarm` = `LOS`, `LOF`, `LOM`, `SF`, `SD`, `TxTooLong`, `TxMismatch` | `ymodEventAlarm` | yes |
+| `ymodAlarmCleared` (4) | `alarmCleared`, notice | that alarm cleared | `ymodEventAlarm` | |
+| `ymodOmciAppDown` (5) | `omciAppDown`, crit | `omci_app` gone at a check (every 5 s, while `identity.gpon_sn` is set and not in a MAC trial) | `ymodOmciAppRestarts` | yes |
+| `ymodOmciAppUp` (6) | `omciAppUp`, notice | running again, or a new pid between two checks (not after a recovery restart, which has its own trap) | `ymodOmciAppRestarts` | |
+| `ymodConfigRollback` (7) | `configRollback`, warning | a `config apply --confirm` was rolled back; SD `why`: not confirmed in time, a reboot before the confirm, `omci_app` stopped after a MAC change, or `odi config rollback`. One that reboots the stick is reported after the reboot | `ymodConfigState` | |
+| `ymodRxPowerLow` (8) | `rxPowerLow`, err | RX power below `snmp.rx_power_low` (empty = off) | `ymodOpticsRxPower` | yes |
+| `ymodRxPowerNormal` (9) | `rxPowerNormal`, notice | RX power 1 dB or more above the threshold | `ymodOpticsRxPower` | |
+| `ymodHostLinkDown` (10) | `hostLinkDropped`, crit | [`pon.link_drop`](odi-toml.md#pon) takes the host link down; sent just before | `ymodGponState` | no |
+| `ymodHostLinkRestored` (11) | `hostLinkRestored`, notice | 5 s after the link is back, so the host can receive it | `ymodGponState` | |
+| `ymodPonRecovery` (12) | `ponRecovery`, err | a [`pon.recovery`](odi-toml.md#pon) action, just after it; SD `action`, `attempt`, `state`, `next` | `ymodEventAction`, `ymodEventAttempt` | no |
+| `ymodSafeMode` (13) | `safeMode`, alert | the stick booted in safe mode; SD `boots` | `ymodSafeModeActive` | yes; never cleared (ends with a reboot) |
+| `ymodVlanVid` (14) | `vlanVid`; learned: notice (first VID) or warning (a change), in effect: warning, faults: err | [`vlan.mode = "pvid"`](ymod-vlan.md#the-vid-from-the-olt). Learned: the OLT's VID, new to odi and set. In effect: a VID learned in place of another has its rule. Faults: a pinned `vlan.vid` the OLT disagrees with, no single usable VID (the last one stays), a VID set that did not take effect, or a learning cycle that has to wait (`waiting`: the 600 s between two, a firmware or MAC trial). SD `reason`, `vid`, `olt`, `from`, `rule` | `ymodEventVlan`, `ymodGponPvid`, `ymodGponOltVid`; `ymodEventVidFrom` after `ymodEventRepeat` | faults; another fault, or a mismatch with another VID, is a new first report |
+| `ymodVlanVidNormal` (15) | `vlanVidNormal`, notice | that fault is over: the LAN port has the rule for the OLT's VID; SD `vid`, `olt` | `ymodGponPvid`, `ymodGponOltVid` | |
+| `ymodVlanRulesChanged` (16) | `vlanRules`, warning | `vlan.mode = "auto"`: the OLT [changed its upstream rules](ymod-vlan.md#what-the-olt-changes) for the LAN port, or took them away; SD `old`, `new` | `ymodEventRulesOld`, `ymodEventRulesNew` | no |
+| `ymodRebootNeeded` (17) | `rebootNeeded`; required: err, else notice | a [reason](#what-is-not-fine) for a reboot, one event each, and again when its text changes; SD `reason`, `need` | `ymodEventReason`, `ymodRebootState`, `ymodEventText` | required: yes; else once a day |
+| `ymodRebootCleared` (18) | `rebootCleared`, notice | that reason is over without a reboot; SD `reason`, `after` | `ymodEventReason`, `ymodRebootState`, `ymodEventAfter` | |
+| `ymodProblem` (19) | `problem`, err, warning or notice | another [state that is not fine](#what-is-not-fine) and has no event above; SD `reason` | `ymodEventReason`, `ymodEventText` | yes; `trial` and `trialFailed` once a day |
+| `ymodProblemCleared` (20) | `problemCleared`, notice | that state is over; SD `reason`, `after` | `ymodEventReason`, `ymodEventAfter` | |
 | `coldStart` | `coldStart`, info | the daemon started; SD `version`, `bank` | | no |
 
 ### What is not fine
 
-`odi daemon` keeps one list of it. The events above, `odiRebootState`,
-`odiRebootReasons` and `odiProblems`, `odi_reboot` and `odi_problem`, `odi
+`odi daemon` keeps one list of it. The events above, `ymodRebootState`,
+`ymodRebootReasons` and `ymodProblems`, `ymod_reboot` and `ymod_problem`, `odi
 show status` and the [login message](ymod-ssh.md#login-message) all read
 that list. It names config keys, never their values. odi never reboots by
 itself for anything on it. The metrics' label is the reason with
 underscores (`old_vlan`).
 
-| Reason (`odiEventReason`) | Reboot | Holds while |
+| Reason (`ymodEventReason`) | Reboot | Holds while |
 |---|---|---|
 | `config` (1) | pending | reboot-class keys in `odi.toml` differ from what this boot runs; the text names them |
 | `image` (2) | pending | a bank is armed (`sw_tryactive`): its version and what the next two boots do |
@@ -392,7 +392,7 @@ underscores (`old_vlan`).
 | `vlan` (4) | required | `vlan.mode = "pvid"`: a VID was set, its rule did not appear, and odi changes nothing more this boot |
 | `init` (5) | required | a step of `odi init` failed; the text names it |
 | `mgmtTrap` (6) | required | RG lost the [management trap](ymod-management.md#rg-init-and-the-lan-interface) at 3 checks in a row |
-| `safeMode` (7) | required, after `odi system safe-mode off` | [safe mode](odi-cli.md#system-safe-mode) (also `odiSafeMode`) |
+| `safeMode` (7) | required, after `odi system safe-mode off` | [safe mode](odi-cli.md#system-safe-mode) (also `ymodSafeMode`) |
 | `trial` (16) | | the running bank is not committed: a reboot goes back to the other |
 | `trialFailed` (17) | | the last trial went back: its version, and the trial guard's reason if it gave one ([Reporting a failed trial](ymod-upgrade.md#reporting-a-failed-trial)); until the next install or `--commit` |
 | `unconfirmed` (18) | | a `config apply --confirm` waits for `odi config confirm` |
@@ -406,7 +406,7 @@ underscores (`old_vlan`).
 | `snmpPort` (26), `metricsPort` (27) | | the port could not be opened |
 | `noIdentity` (35) | | `identity.gpon_sn` was not set at boot: `omci_app` was not started |
 
-`odi_problem`, `odiProblems`, `show status` and the login message also have
+`ymod_problem`, `ymodProblems`, `show status` and the login message also have
 the states with an event of their own: `trapReceiver`, `gponDown`, `alarm`,
 `omciApp`, `rxPowerLow`, `vlanFault`, `hostLink`.
 
@@ -415,7 +415,7 @@ Notes:
 - A syslog datagram that is sent and lost, or a trap nobody receives, leaves
   no trace on the stick: UDP. Only a name that does not resolve and a send
   the kernel refuses are seen.
-- The 180 s grace on `odiGponDown` covers a normal power-up to O5 (about
+- The 180 s grace on `ymodGponDown` covers a normal power-up to O5 (about
   3 minutes); once O5 was seen, leaving it is reported at once.
 - Dying gasp, rogue ONU and PLOAM disable have no RTDRV status call among
   the ones decoded; TX too long is the rogue symptom.

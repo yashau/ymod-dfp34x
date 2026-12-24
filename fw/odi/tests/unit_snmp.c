@@ -31,7 +31,7 @@ static const uint8_t fx_bulk[] = {
 };
 /*   snmptrap -v2c -c public 12345 .1.3.6.1.4.1.1187710599.2.0.3
  *            .1.3.6.1.4.1.1187710599.1.4.1.0 i 5 .1.3.6.1.4.1.1187710599.1.4.2.0 u 2
- * = odiAlarmRaised for SD (5), the second repeat, at sysUpTime 12345. */
+ * = ymodAlarmRaised for SD (5), the second repeat, at sysUpTime 12345. */
 static const uint8_t fx_trap[] = {
 	0x30, 0x72, 0x02, 0x01, 0x01, 0x04, 0x06, 0x70, 0x75, 0x62, 0x6C, 0x69, 0x63, 0xA7, 0x65,
 	0x02, 0x04, 0x63, 0x0F, 0xE4, 0x6E, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00, 0x30, 0x57, 0x30,
@@ -419,7 +419,7 @@ static void test_mib(void)
 
 	ctx_init(&c);
 	for (k = 0; k < AT_N; k++)
-		at_set(k, 0, "-"); /* odiRebootState is readable then */
+		at_set(k, 0, "-"); /* ymodRebootState is readable then */
 	/* the table is strictly sorted: the walk order */
 	for (k = 0; k + 1 < mib_size(); k++) {
 		mib_oid(k, &a);
@@ -601,7 +601,7 @@ static void test_trap(void)
 	n = snmp_trap(out, sizeof(out), &c, &ev, 3);
 	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.vb[2].v.type == SNMP_NULL);
 	CHECK(snmp_trap(out, 50, &c, &ev, 3) == 0);
-	/* safe mode: odiSafeMode (odiTraps.13) with odiSafeModeActive.0 */
+	/* safe mode: ymodSafeMode (ymodTraps.13) with ymodSafeModeActive.0 */
 	tst.safe_mode = 1;
 	ev.trap = TRAP_SAFE_MODE;
 	ev.repeat = 0;
@@ -615,7 +615,7 @@ static void test_trap(void)
 	}
 	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.3.13.0") && sm.vb[2].v.i == 1);
 	tst.safe_mode = 0;
-	/* vlan.mode pvid: odiVlanVid (odiTraps.14) with odiEventVlan.0, the
+	/* vlan.mode pvid: ymodVlanVid (ymodTraps.14) with ymodEventVlan.0, the
 	 * VID in use and the OLT's */
 	tst.vlan_vid = 66;
 	tst.vlan_olt = 67;
@@ -642,12 +642,12 @@ static void test_trap(void)
 	n = snmp_trap(out, sizeof(out), &c, &ev, 6);
 	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 7);
 	CHECK(sm.vb[2].v.i == 5 && sm.vb[6].v.i == 65);
-	/* the fault is over: odiVlanVidNormal (odiTraps.15) */
+	/* the fault is over: ymodVlanVidNormal (ymodTraps.15) */
 	ev.trap = TRAP_VLAN_NORMAL;
 	n = snmp_trap(out, sizeof(out), &c, &ev, 7);
 	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 5);
 	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[2].v.i == 66);
-	/* auto: odiVlanRulesChanged (odiTraps.16), the longest texts */
+	/* auto: ymodVlanRulesChanged (ymodTraps.16), the longest texts */
 	memset(tst.vlan_old, 'o', sizeof(tst.vlan_old) - 1);
 	memset(tst.vlan_new, 'n', sizeof(tst.vlan_new) - 1);
 	ev.trap = TRAP_VLAN_RULES;
