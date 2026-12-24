@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612241800Z"
+    LAST-UPDATED "202612241651Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -30,7 +30,7 @@ ymodMIB MODULE-IDENTITY
         Values read through the Realtek RTDRV interface are unverified
         until checked on a stick (docs/ymod-stick-tests.md, Testing on a
         stick)."
-    REVISION "202612241800Z"
+    REVISION "202612241651Z"
     DESCRIPTION
         "The module's name and every descriptor start with ymod where
         they started with odi, after the firmware's name; no OID, syntax

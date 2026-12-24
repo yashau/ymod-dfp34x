@@ -558,7 +558,7 @@ static void test_metrics_socket(void)
 	fd = connect_local(port);
 	CHECK(fd >= 0);
 	exchange(fd, "GET /metrics HTTP/1.1\r\nHost: x\r\n\r\n", resp, sizeof(resp), 50);
-	CHECK(!strncmp(resp, "HTTP/1.1 200 OK\r\n", 17) && strstr(resp, "\nodi_gpon_state 5\n"));
+	CHECK(!strncmp(resp, "HTTP/1.1 200 OK\r\n", 17) && strstr(resp, "\nymod_gpon_state 5\n"));
 	close(fd);
 	/* the request in pieces */
 	fd = connect_local(port);
