@@ -288,15 +288,25 @@ static int nv_set(const struct hw *h, const char *name, int bank, FILE *o)
 	return 0;
 }
 
+/* sw_commit is the running bank b, as the environment on flash has it. */
+static int committed(const struct hw_ro *h, int b)
+{
+	const struct envblob *env = env_now(h);
+	const char *c = env ? env_get(env, "sw_commit") : NULL;
+
+	return c && c[0] == '0' + b && !c[1];
+}
+
 int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o)
 {
 	struct hw_ro ro = hw_readonly(h);
 	const struct envblob *env;
 	const char *ta;
+	struct gstate g;
 	struct banks b;
 	unsigned long size, es, ksize, kes, dsize, des, off, img = 0;
 	char err[128], got[33], want[33], t_s[40];
-	int t, rfd = -1, ksrc = -1, kdst = -1, rc = 1;
+	int t, rfd = -1, ksrc = -1, kdst = -1, rc = 1, fixed = 0;
 
 	/* The build's sidecar says what the image is and for which stick;
 	 * its padded MD5 then binds it to the bytes written. */
@@ -313,9 +323,17 @@ int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o)
 		m->device);
 	if (fw_banks(&ro, &b, err, sizeof(err)))
 		return fail(o, "%s", err);
-	env = env_now(&ro);
-	if (env && (ta = env_get(env, "sw_tryactive")) && (!strcmp(ta, "0") || !strcmp(ta, "1")))
+	if (!(env = env_now(&ro)))
+		return fail(o, "%s", "the U-Boot environment is not readable; nothing written");
+	if ((ta = env_get(env, "sw_tryactive")) && (!strcmp(ta, "0") || !strcmp(ta, "1")))
 		return fail(o, "a trial boot of bank %s is already armed; reboot into it first", ta);
+	/* Writing the other bank commits this one (below), which an unproven
+	 * trial must not get in passing: that would call off its guard. */
+	if (!committed(&ro, b.running) && guard_load(&g) == 0 && (g.st == G_ARMED || g.st == G_REBOOT))
+		return fail(o,
+			    "bank %d is on trial and its guard has not passed it yet: wait, or "
+			    "odi system firmware install --commit; nothing written",
+			    b.running);
 	t = 1 - b.running;
 	fprintf(o, "running bank %d; writing bank %d (mtd%d kernel, mtd%d rootfs)\n", b.running, t,
 		b.kmtd[t], b.rmtd[t]);
@@ -348,6 +366,20 @@ int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o)
 		if (off + es > size) {
 			fprintf(o, "odi: the image is larger than the partition (%lu bytes)\n", size);
 			goto bad_bank;
+		}
+		/* From the first erase on, sw_commit must not name bank t: a
+		 * power cut would leave the stick booting a partial image. */
+		if (off == 0 && !committed(&ro, b.running)) {
+			if (nv_set(h, "sw_commit", b.running, o) || !committed(&ro, b.running)) {
+				fprintf(o,
+					"odi: cannot set sw_commit to the running bank %d; "
+					"nothing written\n",
+					b.running);
+				goto out;
+			}
+			fixed = 1;
+			guard_stop();
+			fprintf(o, "sw_commit was not the running bank: set to %d\n", b.running);
 		}
 		memset(blk + n, 0xff, es - (unsigned long)n);
 		if (h->mtd_erase(h->ctx, rfd, off, es) || lseek(rfd, (off_t)off, SEEK_SET) < 0 ||
@@ -416,8 +448,8 @@ int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o)
 	rc = 0;
 	goto out;
 bad_bank:
-	fprintf(o, "odi: bank %d is not usable now; boot settings untouched (bank %d stays)\n", t,
-		b.running);
+	fprintf(o, "odi: bank %d is not usable now; %s (bank %d stays)\n", t,
+		fixed ? "only sw_commit changed" : "boot settings untouched", b.running);
 out:
 	if (rfd >= 0)
 		close(rfd);

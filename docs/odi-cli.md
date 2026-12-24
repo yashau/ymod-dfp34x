@@ -47,7 +47,7 @@ the proven ones.
 | | `odi config keys [--markdown]` | no |
 | | `odi config boot`, `odi config tick` | internal |
 | [import](#import) | `odi import` | pending config only |
-| [system firmware](#system-firmware) | `odi system firmware install --manifest <file> [<image>]` | inactive bank |
+| [system firmware](#system-firmware) | `odi system firmware install --manifest <file> [<image>]` | inactive bank, `sw_tryactive`, `sw_commit` if not the running bank |
 | | `odi system firmware install --commit` | `sw_commit` |
 | | `odi system firmware status` | no |
 | [system safe-mode](#system-safe-mode) | `odi system safe-mode [off]` | `off` clears the boot count |
@@ -611,6 +611,11 @@ and the running kernel is copied to the inactive kernel partition and
 checked. Only then is `sw_tryactive` set. Refused when a trial is already
 armed. Any failure leaves the boot settings alone (`bank N is not usable now;
 boot settings untouched`).
+
+On a trial boot not committed yet, the inactive bank is the committed one, so
+install first commits the running bank (`sw_commit was not the running bank:
+set to N`). If that fails, or the trial guard has not passed the running bank
+yet, nothing is written.
 
 ```sh
 scp rootfs.bin.manifest root@10.0.2.1:/var/tmp/rootfs.manifest

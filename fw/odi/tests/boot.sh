@@ -1611,8 +1611,54 @@ echo "root=31:7" >"$R/proc/cmdline"
 : >"$T/log"
 run 0 system firmware install --commit
 has '^run /bin/nv.real setenv sw_commit 1$' "$T/log"
+rm "$R/fake/sw_commit"
 FAKE_RUN_RC=1 run 1 system firmware install --commit
 has 'failed' "$T/out"
+# install while the running bank (1 here) is not sw_commit (0): bank 0 is the
+# one written, so sw_commit is made 1 first
+: >"$T/log"
+cp "$R/dev/mtd4" "$T/mtd4.before"
+cp "$R/dev/mtd5" "$T/mtd5.before"
+untouched() { same "$T/mtd4.before" "$R/dev/mtd4"; same "$T/mtd5.before" "$R/dev/mtd5"; lacks '^erase ' "$T/log"; }
+# refused without writing: sw_commit is left alone too
+run 1 system firmware install --manifest "$T/m4" "$T/img"
+run 1 system firmware install --manifest "$T/img.manifest" /dev/null
+has 'no image on the input' "$T/out"
+has 'boot settings untouched' "$T/out"
+FAKE_TRYACTIVE=0 run 1 system firmware install --manifest "$T/img.manifest" "$T/img"
+has 'already armed' "$T/out"
+lacks 'nv.real' "$T/log"
+untouched
+# it can't be set (nv fails), or does not stick (nv says it did)
+FAKE_RUN_RC=5 run 1 system firmware install --manifest "$T/img.manifest" "$T/img"
+has 'cannot set sw_commit to the running bank 1; nothing written' "$T/out"
+untouched
+FAKE_NV_LOST=1 run 1 system firmware install --manifest "$T/img.manifest" "$T/img"
+has 'cannot set sw_commit to the running bank 1; nothing written' "$T/out"
+untouched
+# the environment can't be read: nothing to confirm it with
+cp "$R/proc/mtd" "$T/proc-mtd"
+sed '/"env"/d' "$T/proc-mtd" >"$R/proc/mtd"
+run 1 system firmware install --manifest "$T/img.manifest" "$T/img"
+has 'environment is not readable; nothing written' "$T/out"
+cp "$T/proc-mtd" "$R/proc/mtd"
+untouched
+# set before the first erase; a failure after it says what changed
+: >"$T/log"
+run 1 system firmware install --manifest "$T/m6" "$T/img"
+has '^sw_commit was not the running bank: set to 1$' "$T/out"
+has 'bank 0 is not usable now; only sw_commit changed (bank 1 stays)' "$T/out"
+case $(grep -E '^(erase|run) ' "$T/log" | head -n 1) in
+'run /bin/nv.real setenv sw_commit 1') ok ;;
+*) bad "sw_commit not set before the first erase" ;;
+esac
+# now it is right: left as it is, and not mentioned
+: >"$T/log"
+run 0 system firmware install --manifest "$T/img.manifest" "$T/img"
+lacks 'sw_commit' "$T/out"
+lacks 'setenv sw_commit' "$T/log"
+has 'armed: the next boot tries bank 0 once; a power cycle after it returns to bank 1' "$T/out"
+rm "$R/fake/sw_commit"
 # the OLT's own bank changes go nowhere
 ln -s "$ODI" "$T/nv"
 "$T/nv" setenv sw_tryactive 0 >"$T/out" 2>&1 9>&-

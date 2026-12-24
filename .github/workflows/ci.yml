@@ -76,6 +76,8 @@ jobs:
         run: sh tools/check-conflicts.sh
       - name: Shell scripts (sh -n, shellcheck)
         run: sh tools/check-shell.sh
+      - name: Bank flashing script (stub nv and flash_eraseall)
+        run: sh tools/test-flash-inactive-bank.sh
       - name: Workflows (actionlint)
         run: actionlint
       - name: Python tools compile
