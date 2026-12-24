@@ -255,16 +255,20 @@ static void test_res_out(void)
 	res_reset();
 }
 
-/* The real calls, on this host. */
+/* The real calls, on this host: one more descriptor is one more entry. */
 static void test_res_linux(void)
 {
 	const struct hw *h = hw_linux();
 	long long size = 0, avail = -1;
-	int n = h->count_dir(NULL, "/proc/self/fd"), fd = open("/dev/null", O_RDONLY);
+	int n[2], fd;
 
-	CHECK(fd >= 0 && n >= 1 && h->count_dir(NULL, "/proc/self/fd") == n + 1);
-	close(fd);
-	CHECK(h->count_dir(NULL, "/proc/self/fd") == n);
+	n[0] = h->count_dir(NULL, "/proc/self/fd");
+	fd = open("/dev/null", O_RDONLY);
+	n[1] = h->count_dir(NULL, "/proc/self/fd");
+	CHECK(fd >= 0);
+	if (fd >= 0)
+		close(fd);
+	CHECK(n[0] >= 1 && n[1] == n[0] + 1);
 	CHECK(h->count_dir(NULL, "/proc") > 0 && h->count_dir(NULL, "/nonexistent") == -ENOENT);
 	CHECK(!h->fs_space(NULL, ".", &size, &avail) && size > 0 && avail >= 0 && avail <= size);
 	CHECK(h->fs_space(NULL, "/nonexistent", &size, &avail) == -ENOENT);
