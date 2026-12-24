@@ -43,7 +43,8 @@ int pin_port_present(long (*read_file)(void *, const char *, char *, unsigned lo
  * the bridge receives unicast only to its ports' MACs), eth0.2 is
  * added back with the bridge op, and it must then be promiscuous (the
  * kernel's br_add_if makes it so). 0 it was there, 1 added back (said
- * on o with the uptime, counted in the run directory), -1 the add
+ * with the uptime at the 1st, 2nd, 4th... time, counted in the run
+ * directory), -1 the add
  * failed: *fails goes up and the line is printed at the 1st, 2nd,
  * 4th... failure in a row. */
 int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails);

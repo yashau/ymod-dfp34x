@@ -19,7 +19,7 @@ int pv_usable(int v, int mgmt)
 	return v >= 1 && v <= 4094 && v != mgmt && !rt_rg_vlan_use(v);
 }
 
-void pv_classify(const struct l2rule *r, int n, int cur, int mgmt, struct pv_scan *s)
+static void classify(const struct l2rule *r, int n, int cur, int mgmt, struct pv_scan *s)
 {
 	int vids[L2_MAX], nv = 0, k = n < L2_MAX ? n : L2_MAX, i, j;
 
@@ -57,6 +57,17 @@ void pv_classify(const struct l2rule *r, int n, int cur, int mgmt, struct pv_sca
 	} else {
 		s->vid = vids[0];
 		s->kind = pv_usable(vids[0], mgmt) ? PVS_ONE : PVS_BAD;
+	}
+}
+
+void pv_classify(const struct l2rule *r, int n, int whole, int cur, int mgmt, struct pv_scan *s)
+{
+	classify(r, n, cur, mgmt, s);
+	/* a rule that was read is there; any other answer needs them all */
+	if (!whole && s->kind != PVS_MANUAL) {
+		memset(s, 0, sizeof(*s));
+		s->kind = PVS_UNREAD;
+		s->rule = -1;
 	}
 }
 
@@ -172,12 +183,36 @@ static int learn(struct pvid *p, const struct pv_scan *s)
 	return PVA_SET;
 }
 
+/* A learning cycle (or the VID it gave) waits: said at once, unless a
+ * fault that says more holds. */
+static void waiting(struct pvid *p, int blocked)
+{
+	p->blocked = blocked;
+	if (p->fault == PVE_NONE)
+		p->event = p->fault = PVE_WAITING;
+}
+
+/* A dump not read whole. In a learning cycle the manual PVID is off, so
+ * the known VID goes back; the rule stays missing until a scan shows it. */
+static int unread(struct pvid *p)
+{
+	if (p->phase != PH_LEARN)
+		return PVA_NONE;
+	p->phase = PH_RUN;
+	p->status = PVST_GONE;
+	p->missing = PV_MISSING;
+	p->cur = p->known;
+	return p->cur ? PVA_SET : PVA_NONE;
+}
+
 int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now)
 {
 	int limited;
 
 	p->event = PVE_NONE;
-	p->blocked = 0;
+	if (s->kind == PVS_UNREAD)
+		return unread(p);
+	p->blocked = PVB_NONE;
 	switch (p->phase) {
 	case PH_LEARN: return learn(p, s);
 	case PH_APPLY:
@@ -200,7 +235,9 @@ int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now)
 		if (s->kind == PVS_ONE) {
 			if (!blocked)
 				return take(p, s);
-			p->blocked = 1;
+			olt_vid(p, s->vid);
+			p->rule = s->rule;
+			waiting(p, blocked);
 		} else if (++p->missing >= PV_MISSING) {
 			unresolved(p, s);
 		}
@@ -217,7 +254,7 @@ int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now)
 		/* what the last cycle found (a mismatch, no usable VID) says more */
 		if (p->status != PVST_MISMATCH && p->status != PVST_UNRESOLVED)
 			p->status = PVST_GONE;
-		p->blocked = !limited; /* a change is due, and held */
+		waiting(p, limited ? PVB_NONE : blocked);
 		return PVA_NONE;
 	}
 	p->cycle_at = now;
@@ -349,7 +386,13 @@ static size_t why_text(const struct pvid *p, char *b, size_t cap, size_t o)
 
 void pv_why(const struct pvid *p, char *b, size_t cap)
 {
-	(void)why_text(p, b, cap, 0);
+	if (p->fault == PVE_WAITING && p->blocked)
+		snprintf(b, cap, "%s",
+			 p->blocked == PVB_FW ? "a firmware trial's guard runs" : "a MAC trial runs");
+	else if (p->fault == PVE_WAITING)
+		snprintf(b, cap, "one learning cycle in %d s at most", PV_CYCLE);
+	else
+		(void)why_text(p, b, cap, 0);
 }
 
 void pv_text(const struct pvid *p, char *b, size_t cap)
@@ -411,7 +454,8 @@ void pv_text(const struct pvid *p, char *b, size_t cap)
 		break;
 	}
 	if (p->blocked)
-		(void)put(b, cap, o, "; a change waits for the trial guard");
+		(void)put(b, cap, o, "; a change waits for %s",
+			  p->blocked == PVB_FW ? "the trial guard" : "the MAC trial");
 }
 
 void pv_line(const struct cfg *c, const char *lead, FILE *out)

@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "attn.h"
 #include "ctl.h"
 #include "pvid.h"
 #include "snmp_agent.h"
@@ -224,7 +225,10 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 					       "sf", "sd",  "tx_too_long", "tx_mismatch" };
 	static const char *const rstates[6] = { "",           "idle",    "stalled",
 						"recovering", "blocked", "disabled" };
-	static const char *const vfaults[] = { "mismatch", "unresolved", "not_applied" };
+	static const char *const vfaults[] = { "mismatch", "unresolved", "not_applied", "",
+					       "waiting" };
+	static const char *const again[RA_N] = { "storm_control", "mac_table", "br0_port",
+						 "mgmt_trap" };
 	const struct odi_stat *s = m->st;
 	struct out o = { buf, 0, cap, 0 };
 	char lab[48];
@@ -288,7 +292,9 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 	if (s->vlan_checked) {
 		head(&o, "odi_vlan_fault", "gauge",
 		     "VLAN fault raised (1) or not (0) (vlan.mode pvid).");
-		for (t = PVE_MISMATCH; t <= PVE_NOTAPPLIED; t++) {
+		for (t = PVE_MISMATCH; t <= PVE_WAITING; t++) {
+			if (t == PVE_INEFFECT) /* no fault */
+				continue;
 			snprintf(lab, sizeof(lab), "{reason=\"%s\"}", vfaults[t - PVE_MISMATCH]);
 			sample(&o, "odi_vlan_fault", lab, s->vlan_fault == t, 0);
 		}
@@ -320,6 +326,30 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 			sample(&o, "odi_firmware_bank", "{bank=\"running\"}", s->bank_running, 0);
 		if (s->bank_committed >= 0)
 			sample(&o, "odi_firmware_bank", "{bank=\"committed\"}", s->bank_committed, 0);
+	}
+	for (t = 0; t < AT_N; t++) {
+		if (t == 0)
+			head(&o, "odi_reboot", "gauge",
+			     "A reboot is needed (1) or not (0) for this reason: required, advised "
+			     "or "
+			     "pending.");
+		if (at_reboot(t) && at_on(t) >= 0) {
+			snprintf(lab, sizeof(lab), "{reason=\"%s\",need=\"%s\"}", at_label(t),
+				 at_need(t));
+			sample(&o, "odi_reboot", lab, at_on(t), 0);
+		}
+	}
+	head(&o, "odi_problem", "gauge", "Something is not fine (1), or is (0).");
+	for (t = 0; t < AT_N; t++)
+		if (!at_reboot(t) && at_on(t) >= 0) {
+			snprintf(lab, sizeof(lab), "{reason=\"%s\"}", at_label(t));
+			sample(&o, "odi_problem", lab, at_on(t), 0);
+		}
+	head(&o, "odi_reasserts_total", "counter",
+	     "Settings something else on the stick changed and odi put back.");
+	for (t = 0; t < RA_N; t++) {
+		snprintf(lab, sizeof(lab), "{what=\"%s\"}", again[t]);
+		sample(&o, "odi_reasserts_total", lab, s->reasserts[t], 0);
 	}
 	return o.full ? 0 : o.n;
 }
@@ -412,6 +442,7 @@ void metrics_sync(FILE *o, const struct metrics_in *m)
 			fprintf(o, "odi daemon: /metrics stopped\n");
 		metrics_stop();
 		bind_failed = 0;
+		at_set(AT_METRICSPORT, 0, "-");
 		return;
 	}
 	if (*cfg_str(&ca, k_listen))
@@ -434,8 +465,13 @@ void metrics_sync(FILE *o, const struct metrics_in *m)
 			close(lfd);
 		lfd = -1;
 		bind_failed = 1;
+		at_set(AT_METRICSPORT, 1,
+		       "/metrics could not open tcp port %u: no scrapes until metrics.port or "
+		       "metrics.listen changes, or odi daemon starts again",
+		       port);
 		return;
 	}
+	at_set(AT_METRICSPORT, 0, "-");
 	fprintf(o, "odi daemon: /metrics on tcp port %u\n", port);
 }
 

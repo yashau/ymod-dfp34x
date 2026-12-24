@@ -2850,8 +2850,10 @@ static void test_mgmt_trap(void)
 
 /* The SNMP and health tests share CHECK and the counters: one
  * translation unit. */
+#include "../src/attn.h"
 #include "unit_snmp.c" /* NOLINT(bugprone-suspicious-include) */
 #include "unit_health.c" /* NOLINT(bugprone-suspicious-include) */
+#include "unit_attn.c" /* NOLINT(bugprone-suspicious-include) */
 
 int main(void)
 {
@@ -2891,6 +2893,7 @@ int main(void)
 	test_guard_state();
 	test_snmp();
 	test_health();
+	test_attn();
 	test_raw_acl();
 	test_cli();
 	printf("unit: %d checks, %d failed\n", checks, fails);

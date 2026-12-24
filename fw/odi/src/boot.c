@@ -23,7 +23,28 @@
 #include "safe.h"
 #include "util.h"
 
-#define STEP(o, name) fprintf(o, "odi init: %s\n", name)
+/* A step of odi init starts: what failed since the last one started is
+ * that one's (step_end). */
+#define STEP(o, name)                                    \
+	do {                                             \
+		step_end();                              \
+		init_step = name;                        \
+		fprintf(o, "odi init: %s\n", init_step); \
+	} while (0)
+
+static int init_fails;            /* init_steps: the failures so far */
+static int init_told;             /* ... of the steps in init_names */
+static const char *init_step;     /* the one running */
+static char init_names[192];      /* "SSH, watchdog" */
+
+static void step_end(void)
+{
+	size_t n = strlen(init_names);
+
+	if (init_fails != init_told)
+		snprintf(init_names + n, sizeof(init_names) - n, "%s%s", n ? ", " : "", init_step);
+	init_told = init_fails;
+}
 
 static int bad(FILE *o, const char *what, int rc)
 {
@@ -80,7 +101,7 @@ static int step_config_fs(const struct hw *h, FILE *o)
 	char dev[32];
 	int m = mtd_by_name(h, "config"), rc;
 
-	STEP(o, "config partition");
+	STEP(o, INIT_CFGFS);
 	unlink(odi_path(P_CFGFAIL));
 	if (m < 0) {
 		fprintf(o, "odi init:   no \"config\" partition in /proc/mtd\n");
@@ -181,6 +202,7 @@ static int step_config(const struct hw *h, FILE *o, int cfg_ok, int safe, struct
 			fprintf(o, "odi init:   odi.toml: %s\n", e);
 		fprintf(o, "odi init:   running on built-in defaults\n");
 		cfg_init(c);
+		init_step = INIT_TOML; /* odi daemon has its own words for it */
 		fails++;
 	} else if (r == 1) {
 		cfg_init(c);
@@ -895,7 +917,7 @@ int mgmt_trap_check(const struct hw *h, FILE *o)
 	trap_rule(&a, mac, act);
 	if (trap_present(h, &a))
 		return 0;
-	fprintf(o, "odi daemon: the management trap is gone from RG (OMCI?); adding it again\n");
+	fprintf(o, "odi daemon: the management trap is gone from RG; adding it again\n");
 	return acl_add(h, o, "management trap", &a) ? -1 : 1;
 }
 
@@ -923,21 +945,26 @@ static int init_steps(const struct hw *h, FILE *o)
 	struct omci_argv av;
 	char e[200], why[128];
 	unsigned char mac[6], *macp = NULL;
-	int fails = 0, cfg_ok, safe = 0, r, vlan;
+	int cfg_ok, safe = 0, r, vlan;
 #ifdef ODI_DEBUG
 	int skip_rg;
 #endif
 
+	init_fails = 0;
+	init_told = 0;
+	init_names[0] = 0;
+	init_step = "start";
+
 	setenv("PATH", "/bin:/sbin:/usr/bin:/usr/sbin:/etc/scripts", 0);
 	if (ensure_dir(odi_path(P_RUNDIR)))
 		return bad(o, odi_path(P_RUNDIR), errno);
-	fails += step_guard(h, o);
+	init_fails += step_guard(h, o);
 #ifdef ODI_DEBUG
-	fails += dbg_watchdog_early(h, o);
+	init_fails += dbg_watchdog_early(h, o);
 #endif
 
 	cfg_ok = step_config_fs(h, o) == 0;
-	fails += !cfg_ok;
+	init_fails += !cfg_ok;
 #ifdef ODI_DEBUG
 	if (!cfg_ok) {
 		dbg_off();
@@ -953,22 +980,22 @@ static int init_steps(const struct hw *h, FILE *o)
 			"odi init:   SAFE MODE: odi.toml is not used: built-in defaults, the baked "
 			"SSH keys, no omci_app; fix the config and run odi system safe-mode off\n");
 		if (safe_mark(why))
-			fails += bad(o, odi_path(P_SAFE), errno);
+			init_fails += bad(o, odi_path(P_SAFE), errno);
 	}
 	/* before omci_app and the daemons: their lines carry this time */
 	STEP(o, "clock");
-	fails += clock_restore(h, o);
-	fails += step_config(h, o, cfg_ok, safe, c);
+	init_fails += clock_restore(h, o);
+	init_fails += step_config(h, o, cfg_ok, safe, c);
 	/* before the shells, the daemon's syslog and SNMP */
 	STEP(o, "host name");
-	fails += apply_hostname(c, h, o) != 0;
+	init_fails += apply_hostname(c, h, o) != 0;
 	guard_configure((unsigned)cfg_int(c, K("system.trial_timeout")),
 			(int)cfg_int(c, K("system.trial_omci")), (int)cfg_int(c, K("ssh.port")));
 
 	STEP(o, "host SerDes");
 	if ((r = sds_mode_set(h, sds_mode_value(cfg_str(c, K("host.sds_mode"))), e, sizeof(e)))) {
 		fprintf(o, "odi init:   %s\n", e);
-		fails += r;
+		init_fails += r;
 	}
 	/* stock runlansds.sh's next line (2IY3; the 2C3 has no such entry).
 	 * No userland binary reads it, so what the kernel does with it is
@@ -976,7 +1003,7 @@ static int init_steps(const struct hw *h, FILE *o)
 	 * starts next, only handles the host's in-band LOID set, factory
 	 * reset and LOID auth status query, and stays out; odi daemon takes
 	 * its user app 5 (pass_sfp_app). */
-	fails += wproc(h, o, "/proc/lan_sds/sfp_app", "1");
+	init_fails += wproc(h, o, "/proc/lan_sds/sfp_app", "1");
 
 	/* RG and the OMCI driver, in stock's order: rc3's initRGapi
 	 * (Init_rg_api: 371fc flood2CPU, 37358 initParam_set, 373c4
@@ -1011,25 +1038,25 @@ static int init_steps(const struct hw *h, FILE *o)
 		fprintf(
 		    o,
 		    "odi init:   debug: skip-rg: no /proc/rg writes, no RG calls, no pf_rg.ko\n");
-		fails += apply_storm(c, &h->rt, o) != 0;
+		init_fails += apply_storm(c, &h->rt, o) != 0;
 		if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
-			fails += bad(o, "insmod omcidrv.ko", r);
+			init_fails += bad(o, "insmod omcidrv.ko", r);
 		goto rg_done;
 	}
 #endif
-	fails += wproc(h, o, "/proc/rg/layer2LookupMissFlood2CPU", "1");
-	fails += step_rg_init(h, o);
-	fails += wproc(h, o, "/proc/rg/port_range_used_by_ps", "10000 12000");
-	fails += wproc(h, o, "/proc/rg/proc_to_pipe", "1");
-	fails += apply_storm(c, &h->rt, o) != 0;
-	fails += step_rg_acls(h, o, macp);
+	init_fails += wproc(h, o, "/proc/rg/layer2LookupMissFlood2CPU", "1");
+	init_fails += step_rg_init(h, o);
+	init_fails += wproc(h, o, "/proc/rg/port_range_used_by_ps", "10000 12000");
+	init_fails += wproc(h, o, "/proc/rg/proc_to_pipe", "1");
+	init_fails += apply_storm(c, &h->rt, o) != 0;
+	init_fails += step_rg_acls(h, o, macp);
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
-		fails += bad(o, "insmod omcidrv.ko", r);
+		init_fails += bad(o, "insmod omcidrv.ko", r);
 	/* the patched copy (extvlan.h), but the stock module in safe mode */
 	if (!safe)
-		fails += rg_sync(h, "odi init:   ", o) != 0;
+		init_fails += rg_sync(h, "odi init:   ", o) != 0;
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/pf_rg.ko")))
-		fails += bad(o, "insmod pf_rg.ko", r);
+		init_fails += bad(o, "insmod pf_rg.ko", r);
 #ifdef ODI_DEBUG
 rg_done:
 #endif
@@ -1051,7 +1078,7 @@ rg_done:
 	if (macp) {
 		if (h->set_mac(h->ctx, "eth0.2", macp, e, sizeof(e))) {
 			fprintf(o, "odi init:   eth0.2's MAC: %s; failed\n", e);
-			fails++;
+			init_fails++;
 		} else {
 			fprintf(o,
 				"odi init:   eth0.2's MAC %02x:%02x:%02x:%02x:%02x:%02x (br0's, so "
@@ -1061,66 +1088,70 @@ rg_done:
 	}
 	if (h->bridge(h->ctx, "br0", "eth0.2", macp, e, sizeof(e))) {
 		fprintf(o, "odi init:   br0: %s\n", e);
-		fails++;
+		init_fails++;
 	} else {
-		fails += wproc(h, o, "/sys/class/net/br0/bridge/forward_delay", "0");
+		init_fails += wproc(h, o, "/sys/class/net/br0/bridge/forward_delay", "0");
 		/* stock startup 4022a0..4022f8: "/bin/echo %d %s >" it with
 		 * RG_get_lan_phyPortId(0) (LAN port 0) and ELANVIF[0], libmib's
 		 * "eth0.2". libmib's "%d nas0" write is the WAN connection
 		 * start's (21dac), and odi makes no WAN interface. */
-		fails += wproc(h, o, "/proc/rtl8686gmac/dev_port_mapping", "0 eth0.2");
+		init_fails += wproc(h, o, "/proc/rtl8686gmac/dev_port_mapping", "0 eth0.2");
 #ifdef ODI_DEBUG
 		if (!skip_rg)
 #endif
 		{
-			fails += rg_lan_set(h, c, vlan, macp, "odi init:   ", o);
-			fails += step_rg_gwsvc(h, o);
-			fails += step_mgmt_trap(h, o, macp);
+			init_fails += rg_lan_set(h, c, vlan, macp, "odi init:   ", o);
+			init_fails += step_rg_gwsvc(h, o);
+			init_fails += step_mgmt_trap(h, o, macp);
 		}
-		fails += apply_mgmt(cfg_defaults(), c, vlan, h, o) != 0;
+		init_fails += apply_mgmt(cfg_defaults(), c, vlan, h, o) != 0;
 	}
 	/* stock startup 402e94..402ecc writes "0" here; boa's "echo 3 >
 	 * /proc/power_flag" is the first thing its firmware upload handler
 	 * does (431428), not part of the start */
-	fails += wproc(h, o, "/proc/power_flag", "0");
+	init_fails += wproc(h, o, "/proc/power_flag", "0");
 
 	STEP(o, "switch");
-	fails += apply_maxframe(c, &h->rt, o) != 0;
+	init_fails += apply_maxframe(c, &h->rt, o) != 0;
 #ifdef ODI_DEBUG
 	if (!skip_rg) /* the learning limit is RG's */
 #endif
-		fails += apply_l2(NULL, c, &h->rt, o) != 0;
+		init_fails += apply_l2(NULL, c, &h->rt, o) != 0;
 	/* the host MAC as the stock bring-up left it, for host.* auto
 	 * (apply.h); only touched when configured */
-	fails += port_snapshot(&h->rt.ro, o) != 0;
+	init_fails += port_snapshot(&h->rt.ro, o) != 0;
 	if (port_forced(c))
-		fails += apply_port(c, &h->rt, o) != 0;
+		init_fails += apply_port(c, &h->rt, o) != 0;
 
 	STEP(o, "OMCI");
-	fails += apply_omci_files(c, h, o) != 0;
+	init_fails += apply_omci_files(c, h, o) != 0;
 	if (!safe)
-		fails += (ev_sync(c, h, "odi init:   ", o) != 0) +
-			 (rl_sync(h, "odi init:   ", o) != 0) +
-			 (lm_sync(h, "odi init:   ", o) != 0) + (oa_sync(h, "odi init:   ", o) != 0);
+		init_fails +=
+		    (ev_sync(c, h, "odi init:   ", o) != 0) + (rl_sync(h, "odi init:   ", o) != 0) +
+		    (lm_sync(h, "odi init:   ", o) != 0) + (oa_sync(h, "odi init:   ", o) != 0);
+	if (!*cfg_str(c, K("identity.gpon_sn"))) {
+		step_end();
+		init_step = INIT_NOID; /* no failure that a reboot mends */
+	}
 	if (safe) {
 		fprintf(o, "odi init:   SAFE MODE: omci_app not started\n");
 	} else if (omci_build_argv(c, &av, e, sizeof(e))) {
 		fprintf(o, "odi init:   omci_app not started: %s\n", e);
-		fails++;
+		init_fails++;
 	} else if (h->omci_restart(h->ctx, av.argv, e, sizeof(e))) {
 		fprintf(o, "odi init:   omci_app: %s\n", e);
-		fails++;
+		init_fails++;
 	} else {
 		fprintf(o, "odi init:   omci_app started\n");
 	}
-	fails += step_pon_led(h, o);
-	fails += step_laser_pins(h, o);
-	fails += step_lookup_miss(h, o);
+	init_fails += step_pon_led(h, o);
+	init_fails += step_laser_pins(h, o);
+	init_fails += step_lookup_miss(h, o);
 
 	STEP(o, "SSH");
-	fails += apply_sshkeys(c, o) != 0;
+	init_fails += apply_sshkeys(c, o) != 0;
 	if (safe)
-		fails += safe_login_shell(h, o);
+		init_fails += safe_login_shell(h, o);
 	if (!exists(P_HOSTKEY)) {
 		char *argv[] = { exec_arg(ODI_DROPBEARKEY),     exec_arg("-t"),
 				 exec_arg("ed25519"),           exec_arg("-f"),
@@ -1128,7 +1159,7 @@ rg_done:
 
 		if ((r = h->run(h->ctx, argv)) != 0) {
 			fprintf(o, "odi init:   dropbearkey failed (%d)\n", r);
-			fails++;
+			init_fails++;
 		}
 	}
 
@@ -1136,10 +1167,11 @@ rg_done:
 	 * hardware watchdog's (U-Boot arms it for a trial boot). */
 	if (cfg_int(c, K("system.watchdog"))) {
 		STEP(o, "watchdog");
-		fails += wproc(h, o, "/proc/watchdog/watchdog_flag", "1");
+		init_fails += wproc(h, o, "/proc/watchdog/watchdog_flag", "1");
 	}
-	fprintf(o, "odi init: done, %d failure%s\n", fails, fails == 1 ? "" : "s");
-	return fails;
+	step_end();
+	fprintf(o, "odi init: done, %d failure%s\n", init_fails, init_fails == 1 ? "" : "s");
+	return init_fails;
 }
 
 /* odi init's output goes to the console and, line by line, to the
@@ -1200,7 +1232,7 @@ int odi_init(const struct hw *h, FILE *out)
 	/* before the guard hears it: a failure makes it reboot at once */
 	dbg_note("debug: odi init finished: init-done %d (%d failures)", fails, fails);
 #endif
-	guard_init_done(fails);
+	guard_init_done(fails, init_names);
 	if (o != out)
 		fclose(o);
 	return fails;

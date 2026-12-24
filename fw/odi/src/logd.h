@@ -33,6 +33,7 @@ struct logd_target {
 	unsigned long addr;
 	int ok;          /* resolved and last send worked */
 	char err[64];
+	long long bad_since; /* ms: it cannot be sent to since; 0 it can */
 };
 
 struct logd {

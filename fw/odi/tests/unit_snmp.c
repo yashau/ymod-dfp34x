@@ -418,6 +418,8 @@ static void test_mib(void)
 	int k, steps;
 
 	ctx_init(&c);
+	for (k = 0; k < AT_N; k++)
+		at_set(k, 0, "-"); /* odiRebootState is readable then */
 	/* the table is strictly sorted: the walk order */
 	for (k = 0; k + 1 < mib_size(); k++) {
 		mib_oid(k, &a);
@@ -521,7 +523,7 @@ static void test_mib(void)
 	CHECK(sm.reqid == 0x6A486C86);
 	/* GetBulk past the end: endOfMibView, and it stops repeating */
 	n = req(in, sizeof(in), "public", SNMP_PDU_GETBULK, 0, 10,
-		"1.3.6.1.4.1.1187710599.1.3.12.0", OIDS_END);
+		"1.3.6.1.4.1.1187710599.1.3.15.0", OIDS_END);
 	r = snmp_answer(in, n, out, sizeof(out), &c);
 	CHECK(r > 0 && snmp_parse(out, r, &sm) == 0 && sm.nvb == 2);
 	CHECK(sm.vb[1].v.type == SNMP_ENDOFMIBVIEW);
@@ -569,7 +571,7 @@ static void test_trap(void)
 {
 	static uint8_t out[SNMP_MSG_MAX];
 	struct mib_ctx c;
-	struct ev ev = { TRAP_ALARM_RAISED, 5, 2 };
+	struct ev ev = { TRAP_ALARM_RAISED, 5, 2, 0 };
 	size_t n;
 
 	ctx_init(&c);
@@ -1002,12 +1004,14 @@ static void test_agent_fake(void)
 	{
 		const struct lrec *r = ev_find("coldStart");
 
-		CHECK(r && r->pri == 3 * 8 + LS_INFO && !strcmp(r->sd, "[coldStart@1187710599]") &&
-		      !strcmp(r->msg, "odi daemon started") && !strcmp(r->app, "odi"));
+		CHECK(r && r->pri == 3 * 8 + LS_INFO &&
+		      !strcmp(r->sd, "[coldStart@1187710599 version=\"dev\" bank=\"?\"]") &&
+		      !strncmp(r->msg, "odi daemon started: odi dev, bank ?, ", 37) &&
+		      !strcmp(r->app, "odi"));
 		r = ev_find("alarmRaised");
 		CHECK(r && r->pri == 3 * 8 + LS_ERR &&
 		      !strcmp(r->sd, "[alarmRaised@1187710599 alarm=\"SD\"]") &&
-		      !strcmp(r->msg, "GPON alarm SD raised"));
+		      !strcmp(r->msg, "GPON alarm SD (signal degrade) raised, in O5"));
 	}
 }
 

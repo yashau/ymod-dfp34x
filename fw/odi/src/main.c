@@ -9,11 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "apply.h"
+#include "attn.h"
 #include "backup.h"
 #include "boot.h"
 #include "cfg.h"
@@ -1176,6 +1178,20 @@ static int usage(void)
 	return 2;
 }
 
+/* Run files only, no lock and no hardware; a login never waits for it: the
+ * alarm ends the process whatever holds it up. */
+static int login_message(void)
+{
+	struct winsize w;
+	int cols = 0, tty = isatty(STDOUT_FILENO);
+
+	alarm(2);
+	if (tty && !ioctl(STDOUT_FILENO, TIOCGWINSZ, &w))
+		cols = w.ws_col;
+	at_motd(stdout, cols, tty ? getenv("TERM") : NULL, mono_now());
+	return fflush(stdout) == EOF;
+}
+
 int main(int argc, char **argv)
 {
 	static char words[4096]; /* the words cli_resolve expanded */
@@ -1194,6 +1210,9 @@ int main(int argc, char **argv)
 		cli_complete(argc - 2, argv + 2, stdout);
 		return fflush(stdout) == EOF;
 	}
+	/* The SSH login message (attn.h), run by /etc/profile */
+	if (argc == 2 && !strcmp(argv[1], "__motd"))
+		return login_message();
 	if (cli_resolve(argc - 1, argv + 1, words, sizeof(words), err, sizeof(err))) {
 		fprintf(stderr, "odi: %s\n", err);
 		return 2;

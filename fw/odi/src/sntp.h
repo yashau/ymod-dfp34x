@@ -59,6 +59,10 @@ const char *sntp_strerr(int e);
 void sntp_offset(long long t1, long long t2, long long t3, long long t4, long long *offset,
 		 long long *delay);
 
+/* The delay to report: the measured one, or res_us, the clock's step, when
+ * it is below that (1 then: an upper bound, not a value measured). */
+int sntp_delay(long long measured_us, long long res_us, long long *us);
+
 enum { SA_STEP, SA_SLEW };
 int sntp_action(int first, long long offset_us, long long step_us);
 /* The wait after the fails-th failed round (fails >= 1). */

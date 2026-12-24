@@ -13,6 +13,7 @@
 #include "extvlan.h"
 #include "l2hint.h"
 #include "apply.h"
+#include "attn.h"
 #include "omci.h"
 #include "pin.h"
 #include "pvid.h"
@@ -461,6 +462,7 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	banks_line(h, out);
 	confirm_line(out);
 	show_reboot_line(out);
+	at_show(out);
 	return 0;
 }
 

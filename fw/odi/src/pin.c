@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "log.h"
 #include "util.h"
 #ifdef ODI_DEBUG
 #include "dbg.h"
@@ -179,10 +180,16 @@ int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails)
 	*fails = 0;
 	n = count_up(P_BRREADD);
 	port_fields(h->read_file, h->ctx, st, sizeof(st));
-	fprintf(o,
-		"%suptime %s s: " PIN_PORT " had left br0 (OMCI set the UNI to bridged?); added it "
-		"back (%d since boot): " PIN_PORT " %s\n",
-		pfx, up, n, st);
+	if (!(n & (n - 1))) { /* the OLT may undo it at every provisioning */
+		char sd[LOG_SD_MAX + 1] = "", c[12];
+
+		snprintf(c, sizeof(c), "%d", n);
+		log_sd(sd, sizeof(sd), "reassert", "what", "br0Port", "count", c, LOG_SD_END);
+		odi_log(LS_WARNING, "reassert", sd,
+			"%suptime %s s: " PIN_PORT " had left br0, so the stick's address did not "
+			"answer; added it back (time %d since boot): " PIN_PORT " %s",
+			pfx, up, n, st);
+	}
 #ifdef ODI_DEBUG
 	dbg_note("daemon: " PIN_PORT " had left br0; added it back (%d since boot): " PIN_PORT
 		 " %s",

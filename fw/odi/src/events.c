@@ -12,14 +12,16 @@ void ev_init(struct ev_det *d, long long now)
 	memset(d, 0, sizeof(*d));
 	d->start = now;
 	d->omci_pid = -1;
+	d->pon_bad = -1;
 }
 
-static int emit(struct ev *out, int n, int max, int trap, int arg, uint32_t repeat)
+static int emit(struct ev *out, int n, int max, int trap, int arg, uint32_t repeat, long long after)
 {
 	if (n < max) {
 		out[n].trap = (uint8_t)trap;
 		out[n].arg = (uint8_t)arg;
 		out[n].repeat = repeat;
+		out[n].after = after;
 		n++;
 	}
 	return n;
@@ -34,16 +36,16 @@ static int cond(struct ev_det *d, int k, int active, int up, int down, int arg, 
 	if (active && !d->c[k].active) {
 		d->c[k].active = 1;
 		d->c[k].repeats = 0;
-		d->c[k].sent = now;
-		return emit(out, n, max, up, arg, 0);
+		d->c[k].sent = d->c[k].since = now;
+		return emit(out, n, max, up, arg, 0, 0);
 	}
 	if (!active && d->c[k].active) {
 		d->c[k].active = 0;
-		return emit(out, n, max, down, arg, 0);
+		return emit(out, n, max, down, arg, 0, now - d->c[k].since);
 	}
 	if (active && repeats && c->repeat && now - d->c[k].sent >= (long long)c->repeat) {
 		d->c[k].sent = now;
-		return emit(out, n, max, up, arg, ++d->c[k].repeats);
+		return emit(out, n, max, up, arg, ++d->c[k].repeats, 0);
 	}
 	return n;
 }
@@ -51,6 +53,7 @@ static int cond(struct ev_det *d, int k, int active, int up, int down, int arg, 
 int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c, long long now,
 	      struct ev *out, int max)
 {
+	long long since = -1;
 	int n = 0, t, a;
 
 	if (!d->started) {
@@ -62,16 +65,23 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 		d->vlan_events = s->vlan_events;
 		d->vlan_faults = s->vlan_faults;
 		d->vlan_rule_events = s->vlan_rule_events;
-		n = emit(out, n, max, TRAP_COLDSTART, 0, 0);
+		n = emit(out, n, max, TRAP_COLDSTART, 0, 0, 0);
 	}
 	/* GPON: out of O5, once O5 was seen or the boot grace is over. */
 	a = -1;
 	if (s->pon_rc == 0) {
 		if (s->pon == 5)
 			d->seen_o5 = 1;
+		else if (d->pon_bad < 0)
+			d->pon_bad = now;
 		a = s->pon != 5 && (d->seen_o5 || now - d->start >= EV_BOOT_GRACE);
 	}
+	t = d->c[EC_GPON].active;
 	n = cond(d, EC_GPON, a, TRAP_GPON_DOWN, TRAP_GPON_UP, 0, 1, c, now, out, n, max);
+	if (!t && d->c[EC_GPON].active)
+		d->c[EC_GPON].since = d->pon_bad; /* not when it was reported */
+	if (s->pon_rc == 0 && s->pon == 5)
+		d->pon_bad = -1;
 	for (t = 1; t <= 7; t++)
 		n = cond(d, EC_ALARM + t - 1, s->alarm_rc ? -1 : (int)(s->alarms >> t & 1),
 			 TRAP_ALARM_RAISED, TRAP_ALARM_CLEARED, t, 1, c, now, out, n, max);
@@ -88,7 +98,7 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 			 out, n, max);
 		if (!was && s->omci_pid > 0 && d->omci_pid > 0 && s->omci_pid != d->omci_pid) {
 			if (!d->omci_skip)
-				n = emit(out, n, max, TRAP_OMCI_UP, 0, 0);
+				n = emit(out, n, max, TRAP_OMCI_UP, 0, 0, 0);
 			d->omci_skip = 0;
 		}
 		if (s->omci_pid == 0)
@@ -98,7 +108,7 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 	d->omci_checks = s->omci_checks;
 	while (d->rollbacks != s->cfg_rollbacks) {
 		d->rollbacks++;
-		n = emit(out, n, max, TRAP_CONFIG_ROLLBACK, 0, 0);
+		n = emit(out, n, max, TRAP_CONFIG_ROLLBACK, 0, 0, 0);
 	}
 	a = -1;
 	if (!c->rx_low_on)
@@ -108,7 +118,7 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 	n = cond(d, EC_RXLOW, a, TRAP_RX_LOW, TRAP_RX_NORMAL, 0, 1, c, now, out, n, max);
 	if (d->rec_actions != s->rec_actions) {
 		d->rec_actions = s->rec_actions;
-		n = emit(out, n, max, TRAP_PON_RECOVERY, s->rec_last, s->rec_attempt);
+		n = emit(out, n, max, TRAP_PON_RECOVERY, s->rec_last, s->rec_attempt, 0);
 	}
 	/* no repeats: the link that would carry them is down */
 	n = cond(d, EC_LINK, s->link_dropped != 0, TRAP_LINK_DROPPED, TRAP_LINK_RESTORED, 0, 0, c,
@@ -117,18 +127,22 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 	 * a condition; another fault is raised anew (pvid.h) */
 	if (d->vlan_events != s->vlan_events) {
 		d->vlan_events = s->vlan_events;
-		n = emit(out, n, max, TRAP_VLAN_VID, s->vlan_event, 0);
+		n = emit(out, n, max, TRAP_VLAN_VID, s->vlan_event, 0, 0);
 	}
 	if (d->vlan_faults != s->vlan_faults) {
 		d->vlan_faults = s->vlan_faults;
+		if (d->c[EC_VLAN].active)
+			since = d->c[EC_VLAN].since;
 		d->c[EC_VLAN].active = 0;
 	}
 	n = cond(d, EC_VLAN, s->vlan_fault != 0, TRAP_VLAN_VID, TRAP_VLAN_NORMAL, s->vlan_fault, 1,
 		 c, now, out, n, max);
+	if (since >= 0)
+		d->c[EC_VLAN].since = since; /* no good VLAN since the first of them */
 	/* vlan.mode auto: the OLT changed its rules */
 	if (d->vlan_rule_events != s->vlan_rule_events) {
 		d->vlan_rule_events = s->vlan_rule_events;
-		n = emit(out, n, max, TRAP_VLAN_RULES, 0, 0);
+		n = emit(out, n, max, TRAP_VLAN_RULES, 0, 0, 0);
 	}
 	/* safe mode lasts the whole boot: raised once, repeated, never cleared */
 	n = cond(d, EC_SAFE, s->safe_mode != 0, TRAP_SAFE_MODE, TRAP_SAFE_MODE, 0, 1, c, now, out,
@@ -242,6 +256,8 @@ void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long n
 	s->t = now;
 	rc = rt_pon_status(&h->rt, &st);
 	if (rc == 0 && (!s->pon_known || st != s->pon)) {
+		s->pon_changed = s->pon_known;
+		s->pon_prev = s->pon;
 		s->pon_known = 1;
 		s->pon = st;
 		s->pon_since = now;

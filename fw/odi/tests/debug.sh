@@ -529,7 +529,7 @@ has '\] daemon: the management trap is gone from RG; not added again$' "$B"
 run 0 set switch.enforce_storm_control true
 run 0 config apply
 FAKE_STORM_OFF=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
-has '\] daemon: storm control: [0-9]* settings\{0,1\} changed (OMCI?); re-asserted$' "$B"
+has '\] daemon: storm control: [0-9]* settings\{0,1\} changed; re-asserted$' "$B"
 # before O5, nothing
 boot
 mkdir -p "$R/fake" && echo 3 >"$R/fake/pon_state"
