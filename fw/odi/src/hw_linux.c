@@ -136,7 +136,6 @@ struct vlan_args {
 };
 #define ODI_SIOCSIFVLAN 0x8983
 #define ODI_ADD_VLAN_CMD 0
-#define ODI_DEL_VLAN_CMD 1
 #define ODI_SET_VLAN_NAME_TYPE_CMD 6
 #define ODI_VLAN_NAME_TYPE_RAW_PLUS_VID_NO_PAD 3
 
@@ -209,12 +208,6 @@ static int lx_mgmt_set(void *ctx, const struct mgmt *m, char *err, unsigned cap)
 	(void)ctx;
 	if (fd < 0)
 		goto out;
-	if (m->old_vlan && m->old_vlan != m->vlan) {
-		snprintf(ifn, sizeof(ifn), "%s.%d", m->ifname, m->old_vlan);
-		step = "remove the old VLAN interface";
-		if (vlan_cmd(fd, ODI_DEL_VLAN_CMD, ifn, 0) < 0 && errno != ENODEV && errno != EINVAL)
-			goto out;
-	}
 	if (m->vlan) {
 		step = "set the VLAN name type";
 		if (vlan_cmd(fd, ODI_SET_VLAN_NAME_TYPE_CMD, "", 0) < 0)

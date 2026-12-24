@@ -69,6 +69,7 @@ static int rg_fail(int k)
  * $ODI_RUN_DIR/fake-rg-intf. */
 #define FAKE_RG_INVALID_PARAM 0x10008
 #define FAKE_RG_ENTRY_FULL 0x10009
+#define FAKE_RG_NOT_CVLAN 0x1005f
 static int rgif_loaded;
 
 static int rgif_path(char *p, size_t cap)
@@ -122,6 +123,19 @@ static int rgif_same(const uint8_t *a, const uint8_t *b)
 	return 1;
 }
 
+/* $FAKE_PROVISIONED: the OLT's rules came in before this process, so
+ * pf_rg has written every VID with rtk_rg_cvlan_add, the LAN interfaces'
+ * too (but 4002, 4008 and those RG refuses). RG then refuses a LAN
+ * interface there, another subnet on a live one included, until the VLAN
+ * is deleted: by rtk_rg_cvlan_del, or with the last interface on it. */
+static uint8_t cvlan_gone[4096];
+
+static int cvlan_is(uint32_t vid)
+{
+	return getenv("FAKE_PROVISIONED") && vid < 4096 && vid != 4002 && vid != 4008 &&
+	       (vid == RT_RG_LAN_VLAN || !rt_rg_vlan_use(vid)) && !cvlan_gone[vid];
+}
+
 static int32_t rgif_add(const uint8_t *conf)
 {
 	int i, free_at = -1;
@@ -143,10 +157,19 @@ static int32_t rgif_add(const uint8_t *conf)
 
 static int rgif_del(int32_t idx)
 {
+	uint32_t vid;
+	int i;
+
 	rgif_load();
 	if (idx < 0 || idx >= FAKE_RG_INTF || !fake.rgif[idx].valid)
 		return FAKE_RG_INVALID_PARAM;
 	fake.rgif[idx].valid = 0;
+	vid = rt_be32(fake.rgif[idx].conf + 0x30);
+	for (i = 0; i < FAKE_RG_INTF; i++)
+		if (fake.rgif[i].valid && rt_be32(fake.rgif[i].conf + 0x30) == vid)
+			break;
+	if (i == FAKE_RG_INTF && vid < 4096)
+		cvlan_gone[vid] = 1;
 	rgif_save();
 	return 0;
 }
@@ -188,8 +211,11 @@ static int fk_rg(int k, uint8_t *b)
 	if (k == RT_RG_ACL_ADD && rt_be32(b + 4) == 0x81 && rt_be32(b + 0xc) == 500)
 		fake.trap_readded = 1;
 	if (k == RT_RG_LAN_ADD) {
-		int32_t idx = rgif_add(b);
+		int32_t idx;
 
+		if (cvlan_is(rt_be32(b + 0x30)))
+			return RT_RG_ERR_USED_BY_CVLAN;
+		idx = rgif_add(b);
 		if (idx < 0)
 			return FAKE_RG_ENTRY_FULL;
 		rt_put32(b + RT_RG_LAN_CONF, (uint32_t)idx);
@@ -742,6 +768,7 @@ static int rt_target(int k, const uint8_t *b, char *key, size_t cap)
 	case RT_STAT_RESET:
 	case RT_GPON_DEACT:
 	case RT_GPON_ACT:
+	case RT_RG_CVLAN_DEL:
 	case RT_RG_INTF_DEL: return 0; /* like the RG adds: not tracked */
 	case RT_METER_SET:
 	case RT_METER_MODE_SET: snprintf(key, cap, "rt%d idx %u", k, rt_be32(b + 0x1c)); break;
@@ -866,6 +893,16 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 			return 0x1003;
 		if ((rc = rgif_del((int32_t)rt_be32((const uint8_t *)buf))))
 			return rc;
+	}
+	if (k == RT_RG_CVLAN_DEL) { /* as an 'r' call: logged, $FAKE_RG_FAIL */
+		uint32_t vid = rt_be32((const uint8_t *)buf);
+
+		logf_("rg rtk_rg_cvlan_del %u", vid);
+		if (rg_fail(k))
+			return 0x1003;
+		if (!cvlan_is(vid))
+			return FAKE_RG_NOT_CVLAN;
+		cvlan_gone[vid] = 1;
 	}
 	if (k == RT_RG_ACL_DEL) { /* as an 'r' call: logged, $FAKE_RG_FAIL */
 		int32_t want = (int32_t)rt_be32((const uint8_t *)buf), at = 1;
@@ -1074,7 +1111,7 @@ static int fk_mgmt_set(void *ctx, const struct mgmt *m, char *err, unsigned cap)
 	(void)ctx;
 	snprintf(a, sizeof(a), "%lu.%lu.%lu.%lu/%d", m->addr >> 24, (m->addr >> 16) & 255,
 		 (m->addr >> 8) & 255, m->addr & 255, m->prefix);
-	snprintf(b, sizeof(b), "vlan %d old %d", m->vlan, m->old_vlan);
+	snprintf(b, sizeof(b), "vlan %d", m->vlan);
 	logf_("mgmt %s %s", a, b);
 	if (!getenv("FAKE_MGMT_FAIL")) {
 		snprintf(b, sizeof(b), " %d %lu", m->vlan, m->gateway);

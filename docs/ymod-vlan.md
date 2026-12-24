@@ -33,22 +33,31 @@ only: every VLAN keeps the untagged mask `rtk_rg_cvlan_get` returned (the CPU
 port), so a VLAN the OLT adds to untagged LAN frames reaches the LAN port
 tagged. Only a rule that takes untagged frames and adds a tag sets an untag
 bit (extended VLAN filter mode, an untagged C or S filter, an add action),
-in the VID it adds. `/lib/odi/pf_rg.ko` ORs that mask into the one RG
-returned; the members are unchanged, and a VID no such rule names keeps RG's
-mask exactly, the CPU port included. When one VID has both a rule that tags
-untagged frames and one that passes tagged frames, the rule loop leaves the
-last one's verdict (the first sets the UNI's bit, the second clears it), so
-the result depends on the rules' order, as it does on the 2C3. Each run
-first deletes every VLAN RG marks as made by its VLAN calls
-(`addedAsCustomerVLAN`), so the VLANs `pf_rg` created are rebuilt from the
-current rules: when the OLT drops or changes a rule, the LAN port's bit
-goes with it. RG's own VLANs (the LAN interfaces': 4009,
-`management.vlan`) are kept, and the patch only adds to their mask: if an
-OLT rule ever tags untagged frames with one of those VIDs, the LAN port
-stays untagged there until the stick reboots. `odi init` mounts it over
-`/lib/modules/pf_rg.ko` before the `insmod`, in every mode; in safe mode
-the stock module loads. `odi show status`: `pf_rg       untag-write patch
-loaded`.
+in the VID it adds. `/lib/odi/pf_rg.ko` writes the LAN port's bit as the
+current rules give it; the members and every other port's untag bit stay as
+stock leaves them. When one VID has both a rule that tags untagged frames and
+one that passes tagged frames, the rule loop leaves the last one's verdict
+(the first sets the UNI's bit, the second clears it), so the result depends
+on the rules' order, as it does on the 2C3.
+
+A run never rebuilds the VLANs: `pf_rg` starts it by deleting those marked
+`addedAsCustomerVLAN`, but RG's `rtk_rg_cvlan_get` never returns that mark. So
+the LAN port stays a member, until the stick reboots, of every VID a rule once
+gave it (stock does the same), while its untag bit goes with the rule: a VID
+the OLT drops or passes tagged is tagged on the LAN port from the next run on.
+A run with no rule at all writes no VLAN; the bit then waits for the next
+rule. VID 4009 is left out: it is RG's own LAN interface, untagged on the LAN
+port whatever the OLT's rules say. RG refuses its reserved VIDs (4001, 4005,
+4012..4017): eight `create ani vlan for mbcast fail` lines in each run,
+harmless.
+
+In pvid mode's learning cycle (below) the service VID's bit is cleared while
+the OLT's own rule stands in for the manual one, when an untagged router has
+no service anyway, and set again with the manual rule.
+
+`odi init` mounts the module over `/lib/modules/pf_rg.ko` before the `insmod`,
+in every mode; in safe mode the stock module loads. `odi show status`:
+`pf_rg       untag-write patch loaded`.
 
 **pvid downstream.** In pvid mode `libomci_mib.so`'s
 `omci_UpdateTrafficRuleByManual` (0x27d38) rewrites the bidirectional rule

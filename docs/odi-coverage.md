@@ -277,7 +277,7 @@ calls above. v1 = exposed in the first release.
 | `host.sds_mode` | `LAN_SDS_MODE`; `auto` is stock `boa`'s host search | `/proc/lan_sds/lan_sds_cfg`; `auto`: `odi daemon` with `rtk_port_link_get` | reboot + confirm | yes |
 | `host.speed`, `duplex`, `flow_control` | (`SW_PORT_TBL`) | `rtk_port_macForceAbility_set`, `macForceAbilityState_set` on port 0 | live + confirm | yes |
 | `management.address` | `LAN_IP_ADDR`, `LAN_SUBNET` | `br0`; the RG LAN interface | live + confirm | yes |
-| `management.vlan` | `LAN_VLAN_ID1` | `br0.<vid>`; the RG LAN interface's VLAN | live + confirm | yes |
+| `management.vlan` | `LAN_VLAN_ID1` | `br0.<vid>`; the RG LAN interface's VLAN | reboot + confirm | yes |
 | `management.extra_addresses` | `LAN_IP_ADDR2`, `LAN_SUBNET2` (`LAN_ENABLE_IP2`) | untagged aliases `br0:0`..`br0:3`; an RG LAN interface each | live + confirm | yes |
 | `management.gateway` | — | `br0`'s default route; the DNS fallback | live | yes |
 | `management.dns` | — | odi's DNS client, `/etc/resolv.conf` | live | yes |

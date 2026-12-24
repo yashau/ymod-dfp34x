@@ -119,6 +119,7 @@ enum rt_call {
 	RT_RG_ACL_ADD,
 	RT_RG_METER_SET,
 	RT_RG_INTF_DEL,
+	RT_RG_CVLAN_DEL,
 	RT_RG_ACL_DEL,
 	RT_NCALLS
 };
@@ -348,6 +349,12 @@ void rt_enc_rg_intf_find(uint8_t *buf, int32_t idx);
 int32_t rt_dec_rg_intf_idx(const uint8_t *buf);
 /* rtk_rg_interface_del(idx): the index, 4 bytes, by setsockopt. */
 void rt_enc_rg_intf_del(uint8_t *buf, int32_t idx);
+/* rtk_rg_cvlan_del(vid): the VID, 4 bytes, by setsockopt. */
+void rt_enc_rg_cvlan_del(uint8_t *buf, int vid);
+/* RT_ERR_RG_VLAN_USED_BY_CVLAN: rtk_rg_lanInterface_add on a VLAN that
+ * rtk_rg_cvlan_add has written, as pf_rg.ko writes nearly every VID once
+ * the OLT has given it rules. */
+#define RT_RG_ERR_USED_BY_CVLAN 0x1005e
 /* rtk_rg_gatewayServicePortRegister_add: 12-byte struct (valid @0,
  * u16 port @4, type @8), then the index out @0xc. */
 void rt_enc_rg_gwsvc(uint8_t *buf, unsigned port, uint32_t type);

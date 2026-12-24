@@ -557,7 +557,7 @@ const struct key reg_keys[] = {
 
 	S("management.address", AC_LIVE, BK_MGMT, KF_CONFIRM, 18, chk_cidr, "\"192.168.1.1/24\"",
 	  "management address on br0, a.b.c.d/n"),
-	I("management.vlan", AC_LIVE, BK_MGMT, KF_CONFIRM, 0, 4094, "0",
+	I("management.vlan", AC_REBOOT, BK_BOOT, KF_CONFIRM, 0, 4094, "0",
 	  "management VLAN; 0 = untagged on br0"),
 	L("management.extra_addresses", AC_LIVE, BK_MGMT, KF_CONFIRM, 0, 4, 18, chk_cidr, "[]",
 	  "more untagged addresses on br0 (br0:0..3), e.g. one in the router's LAN"),

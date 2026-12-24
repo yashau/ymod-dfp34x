@@ -8,9 +8,9 @@ do not edit. Method, SerDes tables, batches and decisions:
 
 | Device | a: key exists | b: needs a key | c: read-only state | d: out of scope | functions |
 |---|---|---|---|---|---|
-| 2iy3 | 178 | 3 | 219 | 1299 | 1699 |
+| 2iy3 | 179 | 3 | 219 | 1298 | 1699 |
 | 2c3 | 166 | 2 | 212 | 1009 | 1389 |
-| either (rows) | 188 | 4 | 219 | 1336 | 1747 |
+| either (rows) | 189 | 4 | 219 | 1335 | 1747 |
 
 | Source | a | b | c | d |
 |---|---|---|---|---|
@@ -36,7 +36,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | daemon | 1 | 0 | 0 | 8 |
 | odi | 21 | 0 | 0 | 0 |
 | serdes | 13 | 1 | 0 | 2 |
-| rtdrv | 29 | 0 | 194 | 963 |
+| rtdrv | 30 | 0 | 194 | 962 |
 
 ### Class b: proposed keys, by batch
 
@@ -87,7 +87,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | `identity.manufacturer` | omci_app-flash get HW_CWMP_MANUFACTURER, mib-hs HW_CWMP_MANUFACTURER |
 | `omci.feature_options` | omci_custom_opt.conf 0 00000080 3, omci_custom_opt.conf 3 00100000 c, module-param me_00020000.ko customOpt, module-param me_00100000.ko customOpt |
 | `omci.mib_cfg` | omci_mib.cfg ME 277 lines (64, all "!"-prefixed) |
-| `management.extra_addresses` | mib-cs LAN_ENABLE_IP2, mib-cs LAN_IP_ADDR2, mib-cs LAN_SUBNET2, 2iy3 mib-cs LAN_VLAN_ID2 |
+| `management.extra_addresses` | mib-cs LAN_ENABLE_IP2, mib-cs LAN_IP_ADDR2, mib-cs LAN_SUBNET2, 2iy3 mib-cs LAN_VLAN_ID2, 2iy3 rtdrv rtk_rg_cvlan_del |
 | `management.address` | mib-cs LAN_IP_ADDR, mib-cs LAN_SUBNET, boot startup: LAN IP on br0, 2iy3 rtdrv rtk_rg_interface_del, 2iy3 rtdrv rtk_rg_intfInfo_find, 2iy3 rtdrv rtk_rg_lanInterface_add |
 | `host.sds_mode` | mib-hs LAN_SDS_MODE, 2iy3 proc /proc/lan_sds/lan_sds_cfg, 2c3 proc /proc/lan_sds/lan_sds_cfg, 2iy3 serdes LAN_SDS_MODE 1, 2c3 serdes LAN_SDS_MODE 1, 2iy3 serdes LAN_SDS_MODE 2, 2c3 serdes LAN_SDS_MODE 2, 2iy3 serdes LAN_SDS_MODE 3, 2c3 serdes LAN_SDS_MODE 3, 2iy3 serdes LAN_SDS_MODE 5, 2c3 serdes LAN_SDS_MODE 5, 2iy3 serdes LAN_SDS_MODE 6, 2c3 serdes LAN_SDS_MODE 6, 2iy3 serdes LAN_SDS_MODE 7, 2c3 serdes LAN_SDS_MODE 7, serdes boa: host SerDes auto-detect, rtdrv rtk_port_link_get |
 | `management.vlan` | 2iy3 mib-cs LAN_VLAN_ID1 |
@@ -398,7 +398,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | 2iy3 | rtdrv | fixed: odi init adds stock Init_rg_api's control-packet ACLs whose packets exist on this bridge, and the management trap (ymod-management.md, control-packet ACLs; calix-axos.md) | rtk_rg_aclFilterAndQos_add |
 | 2iy3 | rtdrv | not used: odi init adds the control-packet ACLs once per boot; router filters otherwise | rtk_rg_aclFilterAndQos_del |
 | 2iy3 | rtdrv | fixed: odi daemon walks the table every 10 s and adds the management trap again if OMCI removed it | rtk_rg_aclFilterAndQos_find |
-| 2iy3 | rtdrv | programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows | rtk_rg_classifyEntry_add, rtk_rg_classifyEntry_del, rtk_rg_classifyEntry_find, rtk_rg_cvlan_add, rtk_rg_cvlan_del, rtk_rg_cvlan_get, rtk_rg_gponDsBcFilterAndRemarking_Enable, rtk_rg_gponDsBcFilterAndRemarking_add, rtk_rg_gponDsBcFilterAndRemarking_del, rtk_rg_gponDsBcFilterAndRemarking_del_all, rtk_rg_gponDsBcFilterAndRemarking_find, rtk_rg_l2MultiCastFlow_add, rtk_rg_multicastFlow_add, rtk_rg_multicastFlow_del, rtk_rg_multicastFlow_find, rtk_rg_portBasedCVlanId_get, rtk_rg_portBasedCVlanId_set, rtk_rg_qosDot1pPriRemapToInternalPri_get, rtk_rg_qosDot1pPriRemapToInternalPri_set, rtk_rg_qosDot1pPriRemarkByInternalPriEgressPortEnable_get, rtk_rg_qosDot1pPriRemarkByInternalPriEgressPortEnable_set, rtk_rg_qosDot1pPriRemarkByInternalPri_get, rtk_rg_qosDot1pPriRemarkByInternalPri_set, rtk_rg_qosDscpRemapToInternalPri_get, rtk_rg_qosDscpRemapToInternalPri_set, rtk_rg_qosDscpRemarkByDscp_get, rtk_rg_qosDscpRemarkByDscp_set, rtk_rg_qosDscpRemarkByInternalPri_get, rtk_rg_qosDscpRemarkByInternalPri_set, rtk_rg_qosDscpRemarkEgressPortEnableAndSrcSelect_get, rtk_rg_qosDscpRemarkEgressPortEnableAndSrcSelect_set, rtk_rg_qosInternalPriDecisionByWeight_get, rtk_rg_qosInternalPriDecisionByWeight_set, rtk_rg_qosInternalPriMapToQueueId_get, rtk_rg_qosInternalPriMapToQueueId_set, rtk_rg_qosPortBasedPriority_get, rtk_rg_qosPortBasedPriority_set, rtk_rg_qosStrictPriorityOrWeightFairQueue_get, rtk_rg_qosStrictPriorityOrWeightFairQueue_set, rtk_rg_svlanServicePort_get, rtk_rg_svlanServicePort_set, rtk_rg_svlanTpid2_enable_get, rtk_rg_svlanTpid2_enable_set, rtk_rg_svlanTpid2_get, rtk_rg_svlanTpid2_set, rtk_rg_svlanTpid_get, rtk_rg_svlanTpid_set |
+| 2iy3 | rtdrv | programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows | rtk_rg_classifyEntry_add, rtk_rg_classifyEntry_del, rtk_rg_classifyEntry_find, rtk_rg_cvlan_add, rtk_rg_cvlan_get, rtk_rg_gponDsBcFilterAndRemarking_Enable, rtk_rg_gponDsBcFilterAndRemarking_add, rtk_rg_gponDsBcFilterAndRemarking_del, rtk_rg_gponDsBcFilterAndRemarking_del_all, rtk_rg_gponDsBcFilterAndRemarking_find, rtk_rg_l2MultiCastFlow_add, rtk_rg_multicastFlow_add, rtk_rg_multicastFlow_del, rtk_rg_multicastFlow_find, rtk_rg_portBasedCVlanId_get, rtk_rg_portBasedCVlanId_set, rtk_rg_qosDot1pPriRemapToInternalPri_get, rtk_rg_qosDot1pPriRemapToInternalPri_set, rtk_rg_qosDot1pPriRemarkByInternalPriEgressPortEnable_get, rtk_rg_qosDot1pPriRemarkByInternalPriEgressPortEnable_set, rtk_rg_qosDot1pPriRemarkByInternalPri_get, rtk_rg_qosDot1pPriRemarkByInternalPri_set, rtk_rg_qosDscpRemapToInternalPri_get, rtk_rg_qosDscpRemapToInternalPri_set, rtk_rg_qosDscpRemarkByDscp_get, rtk_rg_qosDscpRemarkByDscp_set, rtk_rg_qosDscpRemarkByInternalPri_get, rtk_rg_qosDscpRemarkByInternalPri_set, rtk_rg_qosDscpRemarkEgressPortEnableAndSrcSelect_get, rtk_rg_qosDscpRemarkEgressPortEnableAndSrcSelect_set, rtk_rg_qosInternalPriDecisionByWeight_get, rtk_rg_qosInternalPriDecisionByWeight_set, rtk_rg_qosInternalPriMapToQueueId_get, rtk_rg_qosInternalPriMapToQueueId_set, rtk_rg_qosPortBasedPriority_get, rtk_rg_qosPortBasedPriority_set, rtk_rg_qosStrictPriorityOrWeightFairQueue_get, rtk_rg_qosStrictPriorityOrWeightFairQueue_set, rtk_rg_svlanServicePort_get, rtk_rg_svlanServicePort_set, rtk_rg_svlanTpid2_enable_get, rtk_rg_svlanTpid2_enable_set, rtk_rg_svlanTpid2_get, rtk_rg_svlanTpid2_set, rtk_rg_svlanTpid_get, rtk_rg_svlanTpid_set |
 | 2iy3 | rtdrv | fixed: odi init registers 53 and 123, the ports odi uses (stock startup: 53, 123, 5060, 67) | rtk_rg_gatewayServicePortRegister_add |
 | 2iy3 | rtdrv | fixed: odi probe reads it back to compare with stock | rtk_rg_initParam_get |
 | 2iy3 | rtdrv | fixed: odi init sets stock Init_rg_api's factory values | rtk_rg_initParam_set |

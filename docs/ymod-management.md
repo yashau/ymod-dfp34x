@@ -94,7 +94,8 @@ are in it):
 
 VLAN 4009 is not private to RG: in bridge mode `pf_rg`'s
 `omci_MaintainVlanTable` walks VIDs 0..4094 and adds the PON port to every
-VLAN RG has, 4009 included; it skips only 4002 and 4008.
+VLAN, 4009 included. It skips 4002 and 4008, and RG refuses the add on the
+VIDs it reserves (4001, 4005, 4012-4017).
 
 Stock adds one interface, for `LAN_IP_ADDR`. `odi` adds one for
 `management.address` (tagged with `management.vlan` on the host port if
@@ -121,8 +122,8 @@ without WLAN0; `pf_rg.ko`'s 28-byte VLAN entry shows ours is one).
 `RG_Del_All_LAN_Interfaces` (2IY3 334f0), which deletes every index an
 earlier call wrote to `/var/rg_lan_inf_idx`, and writes the index of the
 interface it adds there. `odi` keeps the same list in
-`/var/run/odi/rg-lan`. `odi config apply` of `management.address`,
-`management.vlan` or `management.extra_addresses` deletes the interfaces
+`/var/run/odi/rg-lan`. `odi config apply` of `management.address` or
+`management.extra_addresses` deletes the interfaces
 in that list and adds the new set, in `odi init`'s order, with `br0`'s
 MAC, before it changes `br0`. These keys need `--confirm`, so a set that
 cuts off management is rolled back when the confirm runs out, and
@@ -133,6 +134,22 @@ interface whose delete fails stays in the list, so the next change
 deletes it. A delete takes the interface with all of its subnets. `management.gateway` alone leaves RG alone. `br0`'s MAC
 (`identity.mac`) changes only at a boot, so the management trap stays as
 `odi init` added it.
+
+**`management.vlan` changes only at a boot.** `rtk_rg_lanInterface_add`
+refuses a VLAN that `rtk_rg_cvlan_add` has written (`RT_ERR 0x1005e`, used
+by a customer VLAN; 2IY3 kernel 80208c5c), and once the OLT has given it
+rules, `pf_rg.ko` has written nearly every VID. At boot the interface comes
+first. Deleting the customer VLAN to make room would take the user's
+traffic with it if the VID carries any, so `odi` doesn't. Until the reboot,
+an address change stays on the VLAN the boot runs: `rtk_rg_interface_del`
+deletes the VLAN of the last interface on it, so the add there is accepted
+again.
+
+VLAN 4009 is the exception. With `management.vlan` set and no extra
+address, it has no interface, and `pf_rg`'s 4009 is in the way of the first
+one. `odi` then deletes it with `rtk_rg_cvlan_del` (set 13222, 4 bytes: the
+VID) and adds the interface again, but not while an interface that failed
+to go may still be on it.
 
 **`rtk_rg_gatewayServicePortRegister_add`** (get 13308: valid 1 @0, the
 port as a 16-bit number @4, type 1 @8, the index out @0xc), right after
@@ -211,9 +228,9 @@ failed to mount, leaving the stock 0-kbps meter
 A call that fails is reported on the console with the SDK's code, the rest
 of `odi init` still runs, and it exits non-zero; if management is then
 unreachable, the boot is not healthy and counts towards [safe
-mode](odi-cli.md#system-safe-mode). `odi config apply` of a `management.*` key replaces
-the RG LAN interfaces and changes `br0` at once (`rtk_rg_interface_del`
-above).
+mode](odi-cli.md#system-safe-mode). `odi config apply` of `management.address` or
+`management.extra_addresses` replaces the RG LAN interfaces and changes
+`br0` at once (`rtk_rg_interface_del` above).
 
 **What `startup` does to RG after the LAN interface.** Up to `boa`,
 every other call that reaches RG, and why `odi` makes

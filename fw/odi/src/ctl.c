@@ -117,9 +117,20 @@ int load_applied(struct cfg *c)
 	return r < 0 ? -1 : 0;
 }
 
+static struct cfg booted; /* P_BOOTED, for the two below */
+
+int running_int(const struct cfg *c, int k, long long *v)
+{
+	int r = load(&booted, P_BOOTED);
+
+	if (r < 0)
+		return -1;
+	*v = cfg_int(r ? c : &booted, k);
+	return 0;
+}
+
 int load_running(struct cfg *c)
 {
-	static struct cfg booted;
 	char e[256];
 	int k, r;
 

@@ -1845,7 +1845,7 @@ has 'odi.toml: unknown key switch.learning_limit_action, ignored' "$T/out"
 has 'odi.toml: unknown key switch.flush_on_link_down, ignored' "$T/out"
 has 'odi.toml: management.vlan 4001 is RG.s CPU VLAN; management runs untagged this boot' "$T/out"
 lacks 'running on built-in defaults' "$T/out"
-has 'mgmt 10.1.1.1/24 vlan 0 ' "$T/log"
+has 'mgmt 10.1.1.1/24 vlan 0$' "$T/log"
 has 'RG LAN interface 0: 10.1.1.1/24, vlan 4009, untagged' "$T/out"
 has 'learning limit 64 on lan, then drop' "$T/out"
 same "$T/stale" "$T/cfg/odi.toml"
@@ -1950,6 +1950,76 @@ FAKE_RG_FAIL=rtk_rg_interface_del@1 run 1 config apply --confirm 5m
 has 'rtk_rg_interface_del 0 failed: RT_ERR' "$T/out"
 rg_is "del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,del 0,del 1,$old_set" 'failed delete'
 recorded '0,1,'
+
+# -- the OLT has provisioned the stick: pf_rg has written every VID, and RG
+# refuses a LAN interface on a VLAN so written ($FAKE_PROVISIONED). An
+# address still changes live: the delete takes its VLAN along
+export FAKE_PROVISIONED=1
+: >"$T/log"
+run 0 config apply --confirm 5m
+rg_is 'del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,' 'provisioned: address'
+lacks 'failed' "$T/out"
+run 0 config rollback
+lacks 'failed' "$T/out"
+# management.vlan waits for a boot, where the interface comes before
+# pf_rg's rules: no RG call and nothing on br0 now, and an address changed
+# with it, or before the reboot, stays on the VLAN this boot runs
+run 0 set management.vlan 200
+: >"$T/log"
+run 0 config apply --confirm 5m
+has 'takes effect at the next boot' "$T/out"
+rg_is '' 'provisioned: management.vlan'
+lacks '^mgmt ' "$T/log"
+has 'vlan = 200' "$T/cfg/odi.toml"
+run 0 show status
+has '10.1.1.1/24 on br0.100$' "$T/out"
+has 'needed for: management.vlan' "$T/out"
+run 0 config confirm
+run 0 set management.address 10.1.3.1/24
+: >"$T/log"
+run 0 config apply --confirm 5m
+rg_is 'del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,' 'address before the reboot'
+has 'mgmt 10.1.3.1/24 vlan 100$' "$T/log"
+run 0 config rollback
+has 'mgmt 10.1.1.1/24 vlan 100$' "$T/log"
+# the first extra address beside a VLAN: 4009 has no interface, so pf_rg's
+# goes first; also when a rollback puts the addresses back. A later one is
+# another subnet, with nothing to delete
+run 0 unset management.extra_addresses
+run 0 config apply --confirm 5m
+: >"$T/log"
+run 0 config rollback
+has '^rg rtk_rg_cvlan_del 4009$' "$T/log"
+lacks 'failed' "$T/out"
+recorded '0,1,'
+if [ "$(grep -c rtk_rg_cvlan_del "$T/log")" = 1 ]; then ok; else bad 'one cvlan_del'; fi
+run 0 unset management.extra_addresses
+run 0 config apply --confirm 5m
+run 0 config confirm
+run 0 set management.extra_addresses 192.168.100.1/24
+FAKE_RG_FAIL=rtk_rg_cvlan_del run 1 config apply --confirm 5m
+has 'rtk_rg_cvlan_del 4009 failed: RT_ERR' "$T/out"
+# a LAN interface that would not go may be on 4009: its VLAN stays
+run 0 set management.extra_addresses 192.168.100.1/24
+: >"$T/log"
+FAKE_RG_FAIL=rtk_rg_interface_del@1 run 1 config apply --confirm 5m
+has 'rtk_rg_lanInterface_add 192.168.100.1/24 vlan 4009 failed: RT_ERR 0x1005e' "$T/out"
+lacks 'rtk_rg_cvlan_del' "$T/log"
+unset FAKE_PROVISIONED
+# the boot runs the new VLAN; not confirmed in the trial boot, the old one
+# comes back
+run 0 set management.vlan 300
+run 0 config apply --confirm 5m
+reboot
+run 0 init
+has 'mgmt 10.1.1.1/24 vlan 300$' "$T/log"
+sed 's/^deadline=.*/deadline=1/' "$T/run/confirm" >"$T/c" && mv "$T/c" "$T/run/confirm"
+run 0 daemon --passes 5
+has 'startup config restored' "$T/out"
+has 'vlan = 200' "$T/cfg/odi.toml"
+reboot
+run 0 init
+has 'mgmt 10.1.1.1/24 vlan 200$' "$T/log"
 rm -rf "${R:?}/sys"
 
 # -- a failing RG call is reported, the rest still runs, init exits 1

@@ -292,19 +292,22 @@ def test_pf_rg_untag(path, elfmod):
     0x7a0), run several times against a fake RG: per run, what each VID is
     left with after the OLT's rule list changes.
 
-    The fake RG keeps RG's customer-VLAN flag as the SDK's RG core does
-    (rtk_rg_apollo_cvlan_add/_del/_get; the 2IY3's RG core is not in the
-    dumps, so this part is inferred): an add that creates a VLAN sets
-    addedAsCustomerVLAN, an add to an existing VLAN keeps its flag, a get
-    returns it (struct +24), a del refuses a VLAN without it and drops the
-    entry. pf_rg deletes every VLAN with the flag first (0xbc..0x148), so the
-    VLANs it created are rebuilt from a zeroed struct on every run."""
+    The fake RG does what the 2IY3's kernel does (addresses in
+    pf-rg-untag.patch): a get refuses a VID outside 1..4094 and a VLAN that
+    does not exist, and never writes addedAsCustomerVLAN (struct +24), so
+    pf_rg's delete loop (0xbc..0x148) deletes nothing; an add refuses RG's
+    reserved VIDs, creates a missing VLAN and replaces both masks; a del
+    refuses a VLAN no add created. So the members only grow, as in stock,
+    and the LAN port's untag bit must follow the current rules."""
     PON, EXT, LAN, CPU = 2, 0x40, 0x01, 0x08
-    SYSTEM = (4001,)                                 # an add here fails (VLAN_USED_BY_SYSTEM)
-    rg = {4009: [0x19, LAN | CPU, 0],                # RG's untagged LAN interface
-          300: [0x19, CPU, 0],                       # RG's tagged one (management.vlan)
-          4001: [0x08, CPU, 0]}
-    calls = {"del": [], "add": 0}
+    SYSTEM = (4001, 4005) + tuple(range(4012, 4018))  # VLAN_USED_BY_SYSTEM
+    # VID: member, untag, made by an add. RG's own (lanInterface_add makes
+    # 4005 too); there is no VLAN 1, which RG's init destroys.
+    own = {4001: [0x0f, 0x0f, 0], 4005: [LAN | CPU, LAN | CPU, 0],
+           4009: [0x19, LAN | CPU, 0],               # the untagged LAN interface
+           300: [0x19, CPU, 0]}                      # the tagged one (management.vlan)
+    rg = {vid: list(v) for vid, v in own.items()}
+    calls = {"del": [], "add": 0, "refused": []}
 
     def memset(m):
         m.u.mem_write(m.r("a0"), bytes([m.r("a1") & 0xff]) * m.r("a2"))
@@ -313,19 +316,20 @@ def test_pf_rg_untag(path, elfmod):
     def cvlan_get(m):
         a = m.r("a0")
         vid = m.rd32(a)
+        if not 1 <= vid <= 4094:
+            return 0x10007      # INVALID_PARAM
         if vid not in rg:
-            return 0x10003      # any RG error
+            return 0x100a6
         m.wr32(a + 8, rg[vid][0])
         m.wr32(a + 12, rg[vid][1])
-        m.wr32(a + 24, rg[vid][2])
         return 0
 
     def cvlan_del(m):
         vid = m.r("a0")
-        if vid not in rg or not rg[vid][2]:
-            return 0x10004
-        del rg[vid]
         calls["del"].append(vid)
+        if vid not in rg or not rg[vid][2]:
+            return 0x1005f
+        del rg[vid]
         return 0
 
     def cvlan_add(m):
@@ -333,7 +337,8 @@ def test_pf_rg_untag(path, elfmod):
         vid = m.rd32(a)
         calls["add"] += 1
         if vid in SYSTEM:
-            return 0x10005
+            calls["refused"].append(vid)
+            return 0x10088      # VLAN_USED_BY_SYSTEM
         flag = rg[vid][2] if vid in rg else 1
         rg[vid] = [m.rd32(a + 8), m.rd32(a + 12), flag]
         return 0
@@ -359,6 +364,12 @@ def test_pf_rg_untag(path, elfmod):
             m.wr32(e + o, v)
         return e
 
+    def want(step, vid, member, untag):
+        check(vid in rg, "%s: VID %d is gone" % (step, vid))
+        got = tuple(rg[vid][:2])
+        check(got == (member, untag), "%s: VID %d member 0x%x untag 0x%x, want 0x%x 0x%x" % (
+            (step, vid) + got + (member, untag)))
+
     def run(rules, adds=4093):
         prev = plat
         m.wr32(plat, plat)
@@ -366,20 +377,17 @@ def test_pf_rg_untag(path, elfmod):
             m.wr32(prev if prev == plat else prev + 176, e + 176)
             prev = e
         m.wr32(prev if prev == plat else prev + 176, plat)
-        del calls["del"][:]
-        calls["add"] = 0
+        calls["add"], calls["refused"] = 0, []
         mem, unt = m.alloc(4 * 4096), m.alloc(4 * 4096)
         m.call(KO_TEXT + 0xa0, [], until=KO_TEXT + 0x7a0,
                regs={"s0": 0, "s1": unt, "s2": mem, "v0": 1, "fp": 0})
         check(m.r("s1") == unt and m.r("s2") == mem, "the arrays' registers differ at the end")
         # once per VID 0..4094 but 4002 and 4008; none with no rules
         check(calls["add"] == adds, "rtk_rg_cvlan_add called %d times, want %d" % (calls["add"], adds))
-
-    def want(step, vid, member, untag):
-        check(vid in rg, "%s: VID %d is gone" % (step, vid))
-        got = tuple(rg[vid][:2])
-        check(got == (member, untag), "%s: VID %d member 0x%x untag 0x%x, want 0x%x 0x%x" % (
-            (step, vid) + got + (member, untag)))
+        check(calls["refused"] == (list(SYSTEM) if adds else []), "RG refused %s" % calls["refused"])
+        check(not calls["del"], "pf_rg deleted VLANs %s" % calls["del"])
+        for vid in (4001, 4005):
+            want("RG's own", vid, *own[vid][:2])
 
     add66 = rule(4, 1, 66, 0)           # untagged in, add C-VID 66
     add300 = rule(4, 1, 300, 0)         # untagged in, add C-VID 300 (RG's VLAN)
@@ -387,34 +395,48 @@ def test_pf_rg_untag(path, elfmod):
     f66 = rule(8, 0, 0, 66)             # C-VID 66 in, kept: 66 now tagged
     out = []
 
+    BOTH = EXT | LAN | 1 << PON
     run([add66, f10, add300])
-    want("rules added", 66, EXT | LAN | 1 << PON, LAN)
-    want("rules added", 10, EXT | LAN | 1 << PON, 0)
+    want("rules added", 66, BOTH, LAN)
+    want("rules added", 10, BOTH, 0)
     want("rules added", 4009, 0x19 | 1 << PON, LAN | CPU)
     want("rules added", 300, 0x19 | 1 << PON, LAN | CPU)
     want("rules added", 200, EXT | 1 << PON, 0)
+    want("rules added", 1, EXT | 1 << PON, 0)
     out.append("added: 66 untag 0x%x" % rg[66][1])
 
+    # the function's last loop (0x7a0..0xb30, not run here) adds the CPU
+    # port to the untag set of the VID the LAN port's PVID moves to
+    rg[66][1] |= CPU
+    run([add66, f10, add300])
+    want("rules unchanged", 66, BOTH, LAN | CPU)
+    want("rules unchanged", 10, BOTH, 0)
+    want("rules unchanged", 300, 0x19 | 1 << PON, LAN | CPU)
+
     run([f10])
-    check(66 in calls["del"] and 10 in calls["del"] and 4009 not in calls["del"],
-          "the run did not delete pf_rg's VLANs (66, 10) alone")
-    want("rule 66 removed", 66, EXT | 1 << PON, 0)
+    want("rule 66 removed", 66, BOTH, CPU)
+    want("rule 66 removed", 300, 0x19 | 1 << PON, CPU)
     want("rule 66 removed", 4009, 0x19 | 1 << PON, LAN | CPU)
-    # RG's own VLAN is never deleted: a LAN bit the OR put there stays
-    # until reboot (docs/ymod-vlan.md, The untag sets)
-    want("rule 66 removed", 300, 0x19 | 1 << PON, LAN | CPU)
     out.append("removed: 0x%x" % rg[66][1])
 
     run([add66, f10])
-    want("rule 66 back", 66, EXT | LAN | 1 << PON, LAN)
+    want("rule 66 back", 66, BOTH, LAN | CPU)
     run([f10, f66])
-    want("66 tagged", 66, EXT | LAN | 1 << PON, 0)
-    out.append("back: 0x%x, tagged: 0x%x" % (LAN, rg[66][1]))
+    want("untagged to tagged", 66, BOTH, CPU)
+    out.append("back: 0x%x, tagged: 0x%x" % (LAN | CPU, rg[66][1]))
 
-    run([], adds=0)
-    check(66 not in rg and 10 not in rg and 4009 in rg and 300 in rg,
-          "no rules: pf_rg's VLANs are not all deleted, or RG's are")
-    out.append("no rules: pf_rg's VLANs deleted, 4009 0x%x" % rg[4009][1])
+    # odi's learning cycle in vlan.mode pvid, on a line with one service:
+    # the manual rule goes (no rule left: pf_rg writes no VLAN), the OLT's
+    # own rule comes and goes, the manual rule comes back
+    for step, rules, untag in (("manual PVID on", [add66], LAN | CPU),
+                               ("its rule deleted", [], LAN | CPU),
+                               ("the OLT's rule", [f66], CPU),
+                               ("the OLT's rule deleted", [], CPU),
+                               ("manual PVID on again", [add66], LAN | CPU)):
+        run(rules, adds=4093 if rules else 0)
+        want(step, 66, BOTH, untag)
+    want("manual PVID on again", 4009, 0x19 | 1 << PON, LAN | CPU)
+    out.append("learning cycle: 0x%x" % rg[66][1])
     return ", ".join(out)
 
 

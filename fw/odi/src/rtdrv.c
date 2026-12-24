@@ -102,9 +102,9 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * stick has run them yet. rtk_rg_portBasedCVlanId_get: port @0,
 	 * pvid @4. rtk_vlan_port_get: vid @0, member @0x10, untag @0x14.
 	 * rtk_vlan_fid_get: vid @0, fid @0x8. vlanFunctionEnable: @0x2c.
-	 * rtk_rg_cvlan_get: vid @0, isIVL @4, member @8, untag @12,
-	 * customer @24. rtk_l2_addr_get: rtk_l2_ucastAddr_t @0x140 (vid,
-	 * mac @0x144, fid @0x150, flags @0x15c, index @0x16c). The RG finds
+	 * rtk_rg_cvlan_get: vid @0, isIVL @4, member @8, untag @12
+	 * (addedAsCustomerVLAN @24 is never written). rtk_l2_addr_get:
+	 * rtk_l2_ucastAddr_t @0x140 (vid, mac @0x144, fid @0x150, flags @0x15c, index @0x16c). The RG finds
 	 * take the index to start at and return the entry found:
 	 * stormControl (valid @0, port @4, type @8, meter @0xc, index
 	 * @0x10), aclFilterAndQos (index @0x1a0). rtk_rg_shareMeter_get: idx
@@ -201,6 +201,9 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * RG_Del_All_LAN_Interfaces (334f0) calls it for every index
 	 * Init_RG_ELan recorded in /var/rg_lan_inf_idx. */
 	[RT_RG_INTF_DEL] = { "rtk_rg_interface_del", 's', 13219, 4, 0 },
+	/* rtk_rg_cvlan_del(vid): the wrapper (2IY3 cab08) is interface_del's
+	 * with 13222. The kernel deletes only a VLAN rtk_rg_cvlan_add wrote. */
+	[RT_RG_CVLAN_DEL] = { "rtk_rg_cvlan_del", 's', 13222, 4, 0 },
 	/* rtk_rg_aclFilterAndQos_del(idx): the wrapper (2IY3 ca8f8) stores
 	 * idx at the start of its buffer and calls setsockopt with 13227
 	 * and length 4, as interface_del. The debug build's ladder undoes
@@ -1107,6 +1110,12 @@ void rt_enc_rg_intf_del(uint8_t *buf, int32_t idx)
 {
 	rt_enc(buf, RT_RG_INTF_DEL);
 	rt_put32(buf, (uint32_t)idx);
+}
+
+void rt_enc_rg_cvlan_del(uint8_t *buf, int vid)
+{
+	rt_enc(buf, RT_RG_CVLAN_DEL);
+	rt_put32(buf, (uint32_t)vid);
 }
 
 /* gatewayServicePortRegister_add: libmib RTK_RG_gatewayService_add
