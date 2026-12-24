@@ -417,6 +417,7 @@ static int seq_up(const char *name, unsigned n)
 static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 {
 	uint8_t *b = vbuf;
+	const char *q;
 	int k;
 
 	(void)ctx;
@@ -445,8 +446,9 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 					? 1
 					: 5);
 		/* $FAKE_PON_OUT="<n> <m>": O1 for m reads after the first n */
-		if (getenv("FAKE_PON_OUT")) {
-			const char *q = getenv("FAKE_PON_OUT"), *m = strchr(q, ' ');
+		q = getenv("FAKE_PON_OUT");
+		if (q) {
+			const char *m = strchr(q, ' ');
 			long long from = str_num(q, 0, 1000000);
 			long long at = ++fake.pon_reads - from;
 

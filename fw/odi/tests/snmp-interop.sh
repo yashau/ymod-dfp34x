@@ -164,9 +164,11 @@ vrule() { # <file> <C-VID> <PON VID>
 		'      direction: Upstream' "         TagVID: $2" 'Ctag VID action: Assign' \
 		"Ctag VID: $3" '=======================================End.' >"$T/root/fake/$1"
 }
-vlan_daemon() { # <trap to wait for>
+stop_daemon() {
 	kill "$dpid"
 	wait "$dpid" 2>/dev/null
+}
+vlan_daemon() { # <what to wait for in the traps>
 	ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" ODI_DEVLOG="$T/devlog" \
 		ODI_PROCKMSG="$T/kmsg" ODI_DAEMON_TICK_MS=50 \
 		"$ODI" daemon --foreground >"$T/daemon" 2>&1 9>&- &
@@ -181,7 +183,9 @@ vlan_daemon() { # <trap to wait for>
 # auto: the PON VID is not the one an earlier boot kept
 vrule omci-l2 10 67
 echo 66 >"$T/cfg/odi.pvid"
+stop_daemon
 vlan_daemon odiVlanRulesChanged
+has 'snmpTrapOID.0 = OID: ODI-MIB::odiVlanRulesChanged' "$T/traps"
 has 'ODI-MIB::odiEventRulesOld.0 = STRING: PON 66 (in an earlier boot)' "$T/traps"
 has 'ODI-MIB::odiEventRulesNew.0 = STRING: C-VID 10 -> PON 67' "$T/traps"
 has '^ODI-MIB::odiGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
@@ -193,10 +197,9 @@ for a in "set vlan.mode pvid" "set vlan.vid 66"; do
 	ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" \
 		"$ODI" $a >"$T/cmd" 2>&1 || { bad "odi $a failed"; cat "$T/cmd" >&2; }
 done
-kill "$dpid"
-wait "$dpid" 2>/dev/null
+stop_daemon
 cp "$T/run/pending.toml" "$T/cfg/odi.toml"
-rm -rf "$T/run"
+rm -rf "${T:?}/run"
 mkdir "$T/run"
 vlan_daemon odiEventVidFrom
 has 'snmpTrapOID.0 = OID: ODI-MIB::odiVlanVid' "$T/traps"
