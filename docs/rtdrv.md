@@ -63,6 +63,7 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_rg_lanInterface_add(&conf, &idx)` | get | 13220 | 76 | the 72-byte `conf`, then the index in and out @0x48 ([RG init](ymod-management.md#rg-init-and-the-lan-interface)) |
 | `rtk_rg_intfInfo_find(&info, &idx)` | get | 13235 | 396 | index in and out @0x188; a LAN interface's `conf` @0x24 |
 | `rtk_rg_interface_del(idx)` | set | 13219 | 4 | the index @0 ([RG init](ymod-management.md#rg-init-and-the-lan-interface)) |
+| `rtk_rg_cvlan_get(&info)`, `rtk_rg_cvlan_add(&info)` | get 13239, get 13238 | — | 28 | vid @0, IVL @4, member @8, untag @12, priority enable and priority @16, @20 (2IY3 `librtk` d1dfc, d1f3c); the add only [puts the PON port back](ymod-management.md#rg-init-and-the-lan-interface), unverified |
 | `rtk_rg_cvlan_del(vid)` | set | 13222 | 4 | the VID @0 (2IY3 `librtk` cab08); VLAN 4009 only ([RG init](ymod-management.md#rg-init-and-the-lan-interface)); unverified |
 | `rtk_rg_aclFilterAndQos_del(idx)` | set | 13227 | 4 | the index @0 (2IY3 `librtk` ca8f8); the debug image's [management ladder](first-flash.md#the-management-ladder) undoes its own rule with it; unverified |
 | `rtk_rg_gatewayServicePortRegister_add(&svc, &idx)` | get | 13308 | 16 | valid @0, port (u16) @4, type @8, index out @0xc |

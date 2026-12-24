@@ -136,6 +136,59 @@ static int cvlan_is(uint32_t vid)
 	       (vid == RT_RG_LAN_VLAN || !rt_rg_vlan_use(vid)) && !cvlan_gone[vid];
 }
 
+/* With $FAKE_PROVISIONED, what RG's LAN interfaces do to the switch (2IY3
+ * kernel 802064d0): each add and delete sets the LAN and CPU ports' PVID
+ * to the VLAN of the untagged interface, else of the first tagged one,
+ * else RG's CPU VLAN. pf_rg has moved the LAN port's to $FAKE_LAN_PVID, if
+ * set. A VLAN pf_rg wrote has the PON port; the entry an interface add
+ * makes has not, until an rtk_rg_cvlan_add. */
+static uint32_t rgif_pvid(void)
+{
+	uint32_t tagged = 0;
+	int i;
+
+	rgif_load();
+	for (i = 0; i < FAKE_RG_INTF; i++) {
+		if (!fake.rgif[i].valid)
+			continue;
+		if (rt_be32(fake.rgif[i].conf + 0x2c))
+			return rt_be32(fake.rgif[i].conf + 0x30);
+		if (!tagged)
+			tagged = rt_be32(fake.rgif[i].conf + 0x30);
+	}
+	return tagged ? tagged : 4001;
+}
+
+static void rgif_ports(void)
+{
+	static const int ports[] = { RT_PORT_LAN, RT_PORT_CPU };
+	unsigned i;
+
+	if (!getenv("FAKE_PROVISIONED"))
+		return;
+	for (i = 0; i < 2; i++) {
+		fake.pvid_set[ports[i]] = 1;
+		fake.pvid[ports[i]] = rgif_pvid();
+	}
+	logf_("switch pvid port 0 %u", fake.pvid[RT_PORT_LAN]);
+}
+
+/* rtk_rg_cvlan_get: 0 with the VLAN's masks, or not there */
+static int cvlan_masks(uint32_t vid, uint8_t *b)
+{
+	int i;
+
+	rgif_load();
+	for (i = 0; i < FAKE_RG_INTF; i++)
+		if (fake.rgif[i].valid && rt_be32(fake.rgif[i].conf + 0x30) == vid)
+			break;
+	if (i == FAKE_RG_INTF && !cvlan_is(vid))
+		return RT_RG_ERR_NO_VLAN;
+	rt_put32(b + 8, 0x19u | (cvlan_is(vid) ? 1u << RT_PORT_PON : 0));
+	rt_put32(b + 12, i < FAKE_RG_INTF ? rt_be32(fake.rgif[i].conf + 0x2c) : 0);
+	return 0;
+}
+
 static int32_t rgif_add(const uint8_t *conf)
 {
 	int i, free_at = -1;
@@ -152,6 +205,7 @@ static int32_t rgif_add(const uint8_t *conf)
 	fake.rgif[free_at].valid = 1;
 	memcpy(fake.rgif[free_at].conf, conf, RT_RG_LAN_CONF);
 	rgif_save();
+	rgif_ports();
 	return free_at;
 }
 
@@ -171,6 +225,7 @@ static int rgif_del(int32_t idx)
 	if (i == FAKE_RG_INTF && vid < 4096)
 		cvlan_gone[vid] = 1;
 	rgif_save();
+	rgif_ports();
 	return 0;
 }
 
@@ -220,6 +275,8 @@ static int fk_rg(int k, uint8_t *b)
 			return FAKE_RG_ENTRY_FULL;
 		rt_put32(b + RT_RG_LAN_CONF, (uint32_t)idx);
 	}
+	if (k == RT_RG_CVLAN_ADD && rt_be32(b) < 4096)
+		cvlan_gone[rt_be32(b)] = 0;
 	if (k == RT_RG_ACL_ADD)
 		rt_put32(b + RT_RG_ACL_IDX, (uint32_t)++fake.rg_acl + 1);
 	return 0;
@@ -521,7 +578,9 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 			pv[n] = 0;
 			e = pv;
 		}
-		rt_put32(b + 0x44, p == RT_PORT_LAN && e ? (uint32_t)str_num(e, 0, 4095) : 1);
+		rt_put32(b + 0x44, p == RT_PORT_LAN && e        ? (uint32_t)str_num(e, 0, 4095)
+				   : getenv("FAKE_PROVISIONED") ? rgif_pvid()
+								: 1);
 		break;
 	}
 	case RT_VLAN_ACCEPT_GET: rt_put32(b + 0x38, 0); break;
@@ -624,6 +683,8 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 	case RT_VLAN_FID_GET: rt_put32(b + 8, 1); break; /* RG's LAN_FID */
 	case RT_VLAN_EN_GET: rt_put32(b + 0x2c, fake.vlan_off ? 0 : 1); break;
 	case RT_RG_CVLAN_GET:
+		if (getenv("FAKE_PROVISIONED"))
+			return cvlan_masks(rt_be32(b), b);
 		rt_put32(b + 4, 1);
 		rt_put32(b + 8, 0x9);
 		rt_put32(b + 12, rt_be32(b) == 1 ? 0x9 : 0);

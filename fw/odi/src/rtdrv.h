@@ -119,6 +119,7 @@ enum rt_call {
 	RT_RG_ACL_ADD,
 	RT_RG_METER_SET,
 	RT_RG_INTF_DEL,
+	RT_RG_CVLAN_ADD,
 	RT_RG_CVLAN_DEL,
 	RT_RG_ACL_DEL,
 	RT_NCALLS
@@ -355,6 +356,8 @@ void rt_enc_rg_cvlan_del(uint8_t *buf, int vid);
  * rtk_rg_cvlan_add has written, as pf_rg.ko writes nearly every VID once
  * the OLT has given it rules. */
 #define RT_RG_ERR_USED_BY_CVLAN 0x1005e
+/* rtk_rg_cvlan_get on a VLAN that is not there (2IY3 kernel 801dd8c4) */
+#define RT_RG_ERR_NO_VLAN 0x100a6
 /* rtk_rg_gatewayServicePortRegister_add: 12-byte struct (valid @0,
  * u16 port @4, type @8), then the index out @0xc. */
 void rt_enc_rg_gwsvc(uint8_t *buf, unsigned port, uint32_t type);
@@ -484,6 +487,13 @@ int rt_do_get(const struct rtio *io, enum rt_call c, uint8_t *buf);
 int rt_do_set(const struct rtio_rw *io, enum rt_call c, const uint8_t *buf);
 /* An 'r' call: the buffer goes in and comes back (an index out). */
 int rt_do_rg(const struct rtio_rw *io, enum rt_call c, uint8_t *buf);
+
+/* A port's PVID: rtk_vlan_portPvid_get and _set. */
+int rt_pvid_get(const struct rtio *io, int port, uint32_t *vid);
+int rt_pvid_set(const struct rtio_rw *io, int port, uint32_t vid);
+/* Add ports to a VLAN RG has, the rest as it is, as pf_rg.ko's
+ * omci_MaintainVlanTable does: rtk_rg_cvlan_get, then _add. */
+int rt_rg_cvlan_join(const struct rtio_rw *io, int vid, uint32_t ports);
 
 /* Convenience wrappers (encode, call, decode). Return as rt_do_*. */
 int rt_pon_status(const struct rtio *io, uint32_t *st);

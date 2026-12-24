@@ -642,7 +642,7 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 					"  debug: skip-rg: the RG LAN interfaces left alone\n");
 			else
 #endif
-				bad += rg_lan_set(hw, to, (int)vlan, NULL, "  ", out) != 0;
+				bad += rg_lan_apply(hw, to, (int)vlan, "  ", out) != 0;
 		}
 		bad += apply_mgmt(from, to, (int)vlan, hw, out) != 0;
 	}

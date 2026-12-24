@@ -59,29 +59,6 @@ static int acl_ours(const struct hw *h, const struct ladder *l, int32_t idx)
 	       a.action == want.action && !memcmp(a.dmac, want.dmac, 6);
 }
 
-static int pvid_get(const struct hw *h, int port, uint32_t *v)
-{
-	uint8_t b[RT_BUF_MAX];
-	int rc;
-
-	*v = 0;
-	rt_enc_pvid_get(b, port);
-	if ((rc = rt_do_get(&h->rt.ro, RT_PVID_GET, b)))
-		return rc;
-	*v = rt_dec_pvid(b);
-	return 0;
-}
-
-static int pvid_set(const struct hw *h, int port, uint32_t v)
-{
-	uint8_t b[RT_BUF_MAX];
-
-	rt_enc(b, RT_PVID_SET);
-	rt_put32(b + 0x34, (uint32_t)port);
-	rt_put32(b + 0x44, v);
-	return rt_do_set(&h->rt, RT_PVID_SET, b);
-}
-
 static int vlan_en_get(const struct hw *h, uint32_t *v)
 {
 	uint8_t b[RT_BUF_MAX];
@@ -402,8 +379,8 @@ static int st_vlanoff(const struct ctx *c, char *s, size_t cap, uint32_t *en, ui
 		      uint32_t *cpu)
 {
 	char a[16], b[16], d[16];
-	int r1 = vlan_en_get(c->h, en), r2 = pvid_get(c->h, RT_PORT_LAN, lan),
-	    r3 = pvid_get(c->h, RT_PORT_CPU, cpu);
+	int r1 = vlan_en_get(c->h, en), r2 = rt_pvid_get(&c->h->rt.ro, RT_PORT_LAN, lan),
+	    r3 = rt_pvid_get(&c->h->rt.ro, RT_PORT_CPU, cpu);
 
 	snprintf(s, cap, "vlan-function=%s pvid lan=%s cpu=%s", u32s(r1, *en, a, sizeof(a)),
 		 u32s(r2, *lan, b, sizeof(b)), u32s(r3, *cpu, d, sizeof(d)));
@@ -423,9 +400,9 @@ static int ap_vlanoff(const struct ctx *c, char *before, char *after, size_t cap
 	/* off first: PVID 0 with the VLAN function on is a lockout */
 	rc = vlan_en_set(c->h, 0);
 	if (!rc)
-		rc = pvid_set(c->h, RT_PORT_LAN, 0);
+		rc = rt_pvid_set(&c->h->rt, RT_PORT_LAN, 0);
 	if (!rc)
-		rc = pvid_set(c->h, RT_PORT_CPU, 0);
+		rc = rt_pvid_set(&c->h->rt, RT_PORT_CPU, 0);
 	(void)st_vlanoff(c, after, cap, &en, &lan, &cpu);
 	return rc ? -1 : 1;
 }
@@ -437,8 +414,8 @@ static void un_vlanoff(const struct ctx *c, char *before, char *after, size_t ca
 
 	(void)st_vlanoff(c, before, cap, &en, &lan, &cpu);
 	/* the PVIDs back before the VLAN function goes on */
-	(void)pvid_set(c->h, RT_PORT_LAN, v->pvid_lan);
-	(void)pvid_set(c->h, RT_PORT_CPU, v->pvid_cpu);
+	(void)rt_pvid_set(&c->h->rt, RT_PORT_LAN, v->pvid_lan);
+	(void)rt_pvid_set(&c->h->rt, RT_PORT_CPU, v->pvid_cpu);
 	(void)vlan_en_set(c->h, v->vlan_en);
 	(void)st_vlanoff(c, after, cap, &en, &lan, &cpu);
 }
@@ -483,7 +460,7 @@ static void un_4009(const struct ctx *c, char *before, char *after, size_t cap)
 static int st_pvid(const struct ctx *c, char *s, size_t cap, uint32_t *lan)
 {
 	char a[16];
-	int rc = pvid_get(c->h, RT_PORT_LAN, lan);
+	int rc = rt_pvid_get(&c->h->rt.ro, RT_PORT_LAN, lan);
 
 	snprintf(s, cap, "pvid lan=%s", u32s(rc, *lan, a, sizeof(a)));
 	return rc;
@@ -498,7 +475,7 @@ static int ap_pvid(const struct ctx *c, char *before, char *after, size_t cap)
 		return -1;
 	if (c->l->sv.pvid_lan == PIN_LAN_VLAN)
 		return 0;
-	rc = pvid_set(c->h, RT_PORT_LAN, PIN_LAN_VLAN);
+	rc = rt_pvid_set(&c->h->rt, RT_PORT_LAN, PIN_LAN_VLAN);
 	(void)st_pvid(c, after, cap, &lan);
 	return rc ? -1 : 1;
 }
@@ -508,7 +485,7 @@ static void un_pvid(const struct ctx *c, char *before, char *after, size_t cap)
 	uint32_t lan;
 
 	(void)st_pvid(c, before, cap, &lan);
-	(void)pvid_set(c->h, RT_PORT_LAN, c->l->sv.pvid_lan);
+	(void)rt_pvid_set(&c->h->rt, RT_PORT_LAN, c->l->sv.pvid_lan);
 	(void)st_pvid(c, after, cap, &lan);
 }
 
