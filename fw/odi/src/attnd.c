@@ -80,7 +80,7 @@ static void config_items(void)
 
 /* ---- images ---- */
 
-static struct fid f_mark, f_lost;
+static struct fid f_mark, f_lost, f_bankset;
 static int fw_seen;
 
 /* Running bank from /proc/cmdline, the others from the U-Boot
@@ -140,6 +140,7 @@ static void fw_items(const struct hw *h, int pass)
 
 	k = changed(P_TRIALMARK, &f_mark);
 	k += changed(P_TRIALLOST, &f_lost);
+	k += changed(P_BANKSET, &f_bankset);
 	if (fw_seen && !k && pass % 300)
 		return;
 	banks(h);

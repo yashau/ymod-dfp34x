@@ -27,10 +27,10 @@ has() { if [ ! -e "$2" ]; then bad "no file $2 (has $1)"; elif grep -q -- "$1" "
 lacks() { if [ ! -e "$2" ]; then bad "no file $2 (lacks $1)"; elif grep -q -- "$1" "$2"; then bad "$2 has: $1"; cat "$2" >&2; else ok; fi; }
 exists() { if [ -e "$1" ]; then ok; else bad "missing $1"; fi; }
 absent() { if [ -e "$1" ]; then bad "should not exist: $1"; else ok; fi; }
-# up: the daemon in the background, 20 ms a pass; down: stopped
+# up [ms]: the daemon in the background, 20 ms a pass; down: stopped
 up() {
 	: >"$T/d"
-	ODI_DAEMON_TICK_MS=20 "$ODI" daemon --foreground >"$T/d" 2>&1 </dev/null &
+	ODI_DAEMON_TICK_MS=${1:-20} "$ODI" daemon --foreground >"$T/d" 2>&1 </dev/null &
 	dpid=$!
 	says 'odi daemon started: '
 }
@@ -246,6 +246,37 @@ run 0 init
 up
 says '^TRIAL: v9 in bank 1 was booted on trial and is not running: bank 0 is back; its trial guard rebooted: no host link (port down)'
 down
+
+# -- odi commits or arms a bank with no marker there: the daemon sees it at
+# its next pass. At 200 ms a pass its own reread (300 passes) is a minute off.
+reboot
+rm -f "$T/cfg/odi.trial"
+bank 7
+run 0 init
+up 200
+says 'problem@1187710599 reason="trial"'
+absent "$T/cfg/odi.trial"
+run 0 system firmware install --commit
+has '^committed: bank 1 boots from now on$' "$T/out"
+says 'problemCleared@1187710599 reason="trial"'
+run 0 show status
+lacks 'runs on trial' "$T/out"
+down
+rm "$R/fake/sw_commit"
+reboot
+bank 5
+echo 2 >"$R/fake/sw_tryactive" # none armed
+mkdir -p "$T/cfg/odi.trial/x" # the marker cannot be written
+run 0 init
+up 200
+sleep 0.5
+lacks 'reason="image"' "$T/d"
+run 0 system firmware install --manifest "$T/img.manifest" "$T/img"
+has 'a failed trial will not be reported$' "$T/out"
+says '^REBOOT PENDING: an image (version not recorded) in bank 1 is armed'
+down
+rmdir "$T/cfg/odi.trial/x" "$T/cfg/odi.trial"
+rm "$R/fake/sw_tryactive"
 
 # -- a step of odi init that failed: named, needs a reboot
 reboot
