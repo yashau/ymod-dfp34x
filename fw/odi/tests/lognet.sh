@@ -63,6 +63,44 @@ stop_daemon() {
 	wait "$dpid" 2>/dev/null
 	dpid=''
 }
+# late <read> <send>: from now on fakenet reads an NTP request and sends the
+# reply so many seconds late
+late() { echo "$1 $2" >"$T/net/late.tmp" && mv "$T/net/late.tmp" "$T/net/ntp-late"; }
+uptime_s() { cut -d. -f1 /proc/uptime; }
+# ahead <us>: the stick's clock is that far ahead, its last sync is 30 min
+# ago, and what the next daemon logs starts at $mark
+ahead() {
+	up=$(uptime_s)
+	sed -i "s/^span_mono=.*/span_mono=$((up - 1800))/; s/^span_us=.*/span_us=0/" "$T/run/time"
+	echo "$1" >"$R/fake/clock"
+	: >"$T/log"
+	mark=$(wc -l <"$S")
+}
+# synced <us>: the first sync after ahead <us>. Its offset and delay go to
+# $off and $delay, in us. A packet held up on one way moves the offset by
+# half of that time and is all in the delay: so the offset is the true one
+# within delay/2, however late odi or fakenet run. 3 us: the timestamps are
+# cut to whole us.
+synced() {
+	i=0 line=
+	while :; do
+		line=$(tail -n +$((mark + 1)) "$S" | grep -m 1 'offset="[-+][0-9.]*" delay="[0-9.]*"') && break
+		i=$((i + 1))
+		# a reply over 2 s late is no reply: odi asks again after 16 s
+		if [ $i -gt 400 ]; then bad "no sync logged with the clock $1 us ahead"; off=0 delay=0; return 1; fi
+		sleep 0.1
+	done
+	# seconds with 6 decimals: without the point, us
+	off=$(echo "$line" | sed 's/.* offset="+*\(-*\)\([0-9]*\)\.\([0-9]*\)".*/\1 \2\3/' | awk '{ print $1 == "-" ? -$2 : $1 + 0 }')
+	delay=$(echo "$line" | sed 's/.* delay="\([0-9]*\)\.\([0-9]*\)".*/\1\2/' | awk '{ print $1 + 0 }')
+	err=$((off + $1))
+	if [ ${err#-} -le $((delay / 2 + 3)) ]; then ok
+	else bad "clock $1 us ahead: offset $off us is $err us wrong, with a delay of $delay us"; fi
+}
+# span_ok <s>: 30 min, and what has passed since ahead
+span_ok() {
+	if [ "$1" -ge 1799 ] && [ "$1" -le $(($(uptime_s) - up + 1801)) ]; then ok; else bad "a span of $1 s"; fi
+}
 # the stick's clock at boot: 1970 plus 100 s of uptime
 boot_clock() { echo $((100000000 - $(date +%s) * 1000000)) >"$R/fake/clock"; }
 
@@ -74,6 +112,9 @@ npid=$!
 i=0
 while [ ! -s "$T/net/ports" ] && [ $i -lt 100 ]; do i=$((i + 1)); sleep 0.1; done
 port() { sed -n "s/^$1=//p" "$T/net/ports"; }
+# LOGNET_LATE="<read> <send>": the whole run with late NTP replies
+# shellcheck disable=SC2086 # two arguments
+[ -z "${LOGNET_LATE:-}" ] || late $LOGNET_LATE
 P_ntp=$(port ntp) P_kod=$(port kod) P_silent=$(port silent) P_dns=$(port dns)
 P_syslog=$(port syslog) P_trap=$(port trap) P_free=$(port free)
 : "${P_ntp:?fakenet did not start}"
@@ -240,25 +281,27 @@ count 2 'odi daemon: started' "$T/out"
 stop_daemon
 # the rate: 0.36 s ahead 30 min after the last sync is 200 ppm, and the
 # span measured outlives the daemon
-up=$(cut -d. -f1 /proc/uptime)
-sed -i "s/^span_mono=.*/span_mono=$((up - 1800))/; s/^span_us=.*/span_us=0/" "$T/run/time"
-echo 360000 >"$R/fake/clock"
-: >"$T/log"
+ahead 360000
 start_daemon
-wait_for 'clock rate -' "$T/log"
-hasE 'clock rate -(19[0-9]|20[0-9])[0-9]{3}$' "$T/log"
-wait_for 'rate=\"-[12][0-9.]*\"' "$S"
+synced 360000
 run 0 show time
-hasE 'rate        -(19|20)[0-9]\.[0-9] ppm' "$T/out"
 stop_daemon
-hasE '^rate_s=1[0-9]{3}$' "$T/run/time"
+span=$(sed -n 's/^rate_s=//p' "$T/run/time")
+span_ok "$span"
+# the rate is that offset over that span, in ppb; the log and `show time`
+# have it in ppm
+rate=$((off * 1000 / span))
+has "clock rate $rate\$" "$T/log"
+ppm=$(sed -n 's/^rate        \(.*\) ppm.*/\1/p' "$T/out")
+if awk "BEGIN { d = $rate / 1000 - (${ppm:-9999}); exit !(d <= 0.0501 && d >= -0.0501) }"; then ok
+else bad "show time: rate $ppm ppm, set to $rate ppb"; fi
+case $line in *" rate=\"$ppm\""*) ok ;; *) bad "logged rate is not $ppm: $line" ;; esac
 # 5 s in 30 min is no clock's drift: refused, and the log says so
-up=$(cut -d. -f1 /proc/uptime)
-sed -i "s/^span_mono=.*/span_mono=$((up - 1800))/; s/^span_us=.*/span_us=0/" "$T/run/time"
-echo 5000000 >"$R/fake/clock"
-: >"$T/log"
+ahead 5000000
 start_daemon
-wait_for "time.test:$P_ntp: -[45]\.[0-9]* s off after 180[0-9] s is no clock's drift: rate kept" "$S"
+synced 5000000
+wait_for "time.test:$P_ntp: $(echo "$line" | sed 's/.* offset="\([^"]*\)".*/\1/') s off after [0-9]* s is no clock's drift: rate kept" "$S"
+span_ok "$(sed -n "s/.* s off after \([0-9]*\) s is no clock's drift.*/\1/p" "$S" | tail -n 1)"
 lacks 'clock rate' "$T/log"
 stop_daemon
 # started again: nothing applied twice
@@ -270,14 +313,19 @@ lacks 'clock rate' "$T/log"
 stop_daemon
 if [ "$(wc -l <"$S")" -gt "$before" ]; then ok; else bad "nothing sent after the restart"; fi
 # with the default ntp.step_ms, a clock 0.3 s ahead is slewed, not stepped
-# back: the log's times stay in order
-echo 300000 >"$R/fake/clock"
-: >"$T/log"
-start_daemon
-wait_for 'clock s[lt]e[wp] ' "$T/log"
-hasE 'clock slew -(29|30)[0-9]{4}$' "$T/log"
-lacks 'clock step' "$T/log"
-stop_daemon
+# back: the log's times stay in order. Also with the request read late, and
+# with the reply sent late.
+for how in "0 0" "0.2 0" "0 0.2"; do
+	# shellcheck disable=SC2086 # two arguments
+	[ "$how" = "0 0" ] || late $how
+	ahead 300000
+	start_daemon
+	synced 300000
+	has "clock slew $off\$" "$T/log"
+	lacks 'clock step' "$T/log"
+	stop_daemon
+	[ "$how" = "0 0" ] || if [ "$delay" -ge 200000 ]; then ok; else bad "late $how: delay $delay us"; fi
+done
 
 # -- SNMP traps to a receiver named by host name: resolved, then sent; a
 # name that does not resolve is logged once and gets nothing
