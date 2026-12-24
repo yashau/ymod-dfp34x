@@ -72,6 +72,9 @@ allowed_sources = ["127.0.0.0/8"]
 sys_name = "stick"
 trap_receivers = ["127.0.0.1:$TPORT"]
 EOF
+# as odi init leaves them: nothing in it failed, and what it ran with
+echo 0 >"$T/run/init-done"
+cp "$T/cfg/odi.toml" "$T/run/booted.toml"
 ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" ODI_DEVLOG="$T/devlog" \
 	"$ODI" daemon --foreground >"$T/daemon" 2>&1 &
 dpid=$!
@@ -100,6 +103,8 @@ has '^ODI-MIB::odiOpticsTemperature.0 = INTEGER: 455 0.1 degrees Celsius$' "$T/w
 has '^ODI-MIB::odiStockBase.0 = STRING: V1.1.4-250620$' "$T/walk"
 has '^ODI-MIB::odiHostLinkDropped.0 = INTEGER: false(2)$' "$T/walk"
 has '^ODI-MIB::odiSafeModeActive.0 = INTEGER: false(2)$' "$T/walk"
+has '^ODI-MIB::odiRebootState.0 = INTEGER: no(0)$' "$T/walk"
+has '^ODI-MIB::odiRebootReasons.0 = STRING: $' "$T/walk"
 # vlan.mode auto: no manual PVID, no OLT VID read for it
 has '^ODI-MIB::odiGponPvid.0 = INTEGER: 0$' "$T/walk"
 has '^ODI-MIB::odiGponOltVid.0 = INTEGER: 0$' "$T/walk"
@@ -116,7 +121,7 @@ lacks 'Wrong Type\|Error\|Timeout\|OID not increasing' "$T/bulk"
 # need the OLT's rules), the same in either walk
 sed -n '/No more variables/!s/ = .*//p' "$T/walk" >"$T/walk.names"
 sed -n '/No more variables/!s/ = .*//p' "$T/bulk" >"$T/bulk.names"
-if [ "$(grep -c . "$T/walk.names")" = 45 ]; then ok; else bad "want 45 objects in the walk"; cat "$T/walk" >&2; fi
+if [ "$(grep -c . "$T/walk.names")" = 48 ]; then ok; else bad "want 48 objects in the walk"; cat "$T/walk" >&2; fi
 if cmp -s "$T/walk.names" "$T/bulk.names"; then ok; else bad "walk and bulkwalk differ"; diff "$T/walk.names" "$T/bulk.names" >&2; fi
 
 # shellcheck disable=SC2086
@@ -152,6 +157,35 @@ has 'SNMPv2-MIB::snmpTrapOID.0 = OID: SNMPv2-MIB::coldStart' "$T/traps"
 has 'SNMPv2-MIB::snmpTrapOID.0 = OID: ODI-MIB::odiAlarmRaised' "$T/traps"
 has 'ODI-MIB::odiEventAlarm.0 = INTEGER: sd(5)' "$T/traps"
 has 'ODI-MIB::odiEventRepeat.0 = Gauge32: 0' "$T/traps"
+lacks 'Wrong Type\|Bad\|bad' "$T/traps"
+
+# a setting that waits for a reboot: the trap, the objects; then not
+wait_trap() {
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		grep -q "$1" "$T/traps" && break
+		sleep 1
+	done
+	has "snmpTrapOID.0 = OID: ODI-MIB::$1" "$T/traps"
+}
+reboot_key() {
+	for a in "set vlan.mode $1" "config apply" "config save"; do
+		# shellcheck disable=SC2086 # $a is the words of one odi command
+		ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" \
+			"$ODI" $a >"$T/cmd" 2>&1 || { bad "odi $a failed"; cat "$T/cmd" >&2; }
+	done
+}
+reboot_key pvid
+wait_trap odiRebootNeeded
+has 'ODI-MIB::odiEventReason.0 = INTEGER: config(1)' "$T/traps"
+has 'ODI-MIB::odiRebootState.0 = INTEGER: yes(1)' "$T/traps"
+has 'ODI-MIB::odiEventText.0 = STRING: changed settings: vlan.mode; a reboot puts them into use' "$T/traps"
+# shellcheck disable=SC2086
+tools snmpwalk $S ODI-MIB::odiSystem >"$T/sys" 2>&1
+has '^ODI-MIB::odiRebootState.0 = INTEGER: yes(1)$' "$T/sys"
+has '^ODI-MIB::odiRebootReasons.0 = STRING: config: changed settings: vlan.mode; ' "$T/sys"
+reboot_key auto
+wait_trap odiRebootCleared
+has 'ODI-MIB::odiEventAfter.0 = Gauge32: [0-9]* seconds' "$T/traps"
 lacks 'Wrong Type\|Bad\|bad' "$T/traps"
 
 # the VLAN traps and objects: the daemon again, at 50 ms a pass, with the

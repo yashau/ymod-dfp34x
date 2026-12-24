@@ -53,6 +53,9 @@ has '^odi_gpon_state 5$' "$T/scrape"
 has '^odi_optics_rx_power_dbm -20.00$' "$T/scrape"
 has '^odi_gpon_recovery_state{state="disabled"} 1$' "$T/scrape"
 has '^odi_vlan_changes_total 0$' "$T/scrape"
+has '^odi_reboot{reason="config",need="pending"} 0$' "$T/scrape"
+has '^odi_problem{reason="config_partition"} 0$' "$T/scrape"
+has '^odi_reasserts_total{what="' "$T/scrape"
 if grep -q '^odi_vlan_\(vid\|olt_vid\|fault\)' "$T/scrape"; then bad "a VLAN value before any was read"; else ok; fi
 has '^odi_info{version="dev",stock_base="V1.1.4-250620"} 1$' "$T/scrape"
 # pull first: on a cold cache docker's "Unable to find image" and pull

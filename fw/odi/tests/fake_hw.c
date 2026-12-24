@@ -1073,7 +1073,7 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 	 * (fake/iotvlan) are in fake/omci-l2.<that>, when there is one; the
 	 * k-th read of a process gives fake/omci-l2.r<k>, when there is one. */
 	if (!strcmp(path, "/proc/omci/l2")) {
-		static char l2[8192];
+		static char l2[49152];
 		static int reads;
 		char iot[16], alt[48];
 		long got = -1;

@@ -66,6 +66,21 @@ struct banks {
 /* 0, or -1 with err set. */
 int fw_banks(const struct hw_ro *h, struct banks *b, char *err, size_t cap);
 
+/* The image armed for a trial boot (odi.trial on the config partition):
+ * written once, after sw_tryactive is set; the trial guard adds why it
+ * rebooted; `--commit` and the next install remove it. odi daemon reads
+ * it to say which image waits and which one failed. An image armed by
+ * tools/flash-inactive-bank.sh has none. */
+struct trial {
+	int bank, from;    /* the trial bank, the one that was running */
+	char version[65];
+	char why[320];     /* the guard's reason; "" none */
+};
+int trial_load(int which, struct trial *t); /* P_TRIALMARK, P_TRIALLOST: 0 or -1 */
+int trial_save(int which, const struct trial *t);
+/* The trial guard, before it reboots bank: why, into the marker. */
+void trial_why(int bank, const char *why);
+
 int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o);
 int fw_commit(const struct hw *h, FILE *o);
 int fw_status(const struct hw_ro *h, FILE *o);

@@ -116,7 +116,7 @@ may land in the middle of the OLT's provisioning. So in steady O5 a change is
 found at most about 11 minutes after it was made (600 s, 60 s and the reads),
 in either mode; in `pvid` mode the new VID is then learned about 13 s later
 and confirmed in effect 13 s after that. A second change within 600 s of a
-learning cycle waits for the next cycle.
+learning cycle waits for the next cycle, and is reported as `waiting`.
 
 In `auto` mode a change is an `odiVlanRulesChanged` event
 ([monitoring.md](monitoring.md#events)) with the rules before and after. What
@@ -124,8 +124,17 @@ counts is the set of C-VID to PON VID pairs, not the rules' indices, order or
 number, so a re-ranging that ends with the same service says nothing. Rules
 that are gone altogether are a change. The first rules of a boot are not,
 except a single translation to another PON VID than the one in `odi.pvid`
-from an earlier boot. With more than 32 different pairs, a change among them
-is not seen.
+from an earlier boot. With more than 32 different pairs, a change among the
+rest is not seen; the log says so once (`vlanScan`).
+
+A dump that could not be read whole says nothing about the rules: it is
+neither a missing rule nor a change, and the last whole one stays. It is
+read again after 60 s, three times, then at the usual pace, and three in a
+row are reported (`rulesUnread`). If it happens in the middle of a learning
+cycle, the manual PVID goes back on with the VID known before.
+
+The VLAN the OLT moved away from is reported as `oldVlan`: the LAN port stays
+in it until a reboot (The untag sets, above).
 
 `pvid` mode reports through `odiVlanVid` ([Events](#the-vid-from-the-olt)
 below).
@@ -190,7 +199,7 @@ and 120 s, then every 600 s):
 A cycle only starts when the manual rule is already missing, so the LAN
 port has no working rule then: it cuts no service that was running. No
 cycle runs while a firmware trial's guard is armed or a MAC trial runs
-(status says the change waits), nor in safe mode, which runs the defaults
+(a change found then is reported at once, `waiting`), nor in safe mode, which runs the defaults
 (`auto`). There is no reboot: if the live set does not take, the VID is
 used from the next boot, by whoever reboots. In `auto` mode the PON VID of
 a single translation is kept in `odi.pvid` too, so a later switch to pvid
@@ -201,8 +210,10 @@ the same cycle reads the OLT's VID, and a different one is reported
 (`pinned; OLT now says 67`, `odiVlanVid` mismatch).
 
 **Events.** `odiVlanVid` ([monitoring.md](monitoring.md)), reason
-`learned`, `mismatch`, `unresolved` or `notApplied`, with the VID in use,
-the OLT's, the one before and the rule. The last three are faults: they
+`learned`, `mismatch`, `unresolved`, `notApplied` or `waiting` (the rule is
+missing and the learning cycle is held back; the text says by what), with
+the VID in use, the OLT's, the one before and the rule. All but `learned` are
+faults: they
 repeat every `snmp.trap_repeat` s until the LAN port has the rule for the
 OLT's VID (`odiVlanVidNormal`). A VID learned in place of another is
 reported again as `inEffect` once its rule is there: the first report may

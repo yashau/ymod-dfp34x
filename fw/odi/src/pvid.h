@@ -39,8 +39,13 @@
  *     change is made this boot (it is used from the next one);
  *   - no rule, rules with several VIDs, or a VID that is
  *     management.vlan or RG's: an event, and the last known VID stays.
- * A mismatch, no usable VID and a VID that did not take effect are
- * faults: they hold (and are repeated) until the manual rule is there. A
+ *   - a learning cycle that is due but must wait (PV_CYCLE, or a trial)
+ *     is an event at once: only the cycle waits;
+ *   - a scan whose dump was not read whole says nothing: it counts for no
+ *     missing rule and starts nothing. One in a learning cycle puts the
+ *     known VID back; one that should check a VID leaves that to the next.
+ * A mismatch, no usable VID, a VID that did not take effect and a cycle
+ * that waits are faults: they hold (and are repeated) until the manual rule is there. A
  * VID learned in place of another is said again once its rule is there.
  * Nothing changes during a trial-guard window or a MAC trial. vlan.mode
  * auto keeps its single translation's PON VID in odi.pvid, so a switch
@@ -64,7 +69,8 @@ enum {
 	PVS_ONE,     /* manual PVID off: one usable VID */
 	PVS_NONE,    /* manual PVID off: no rule */
 	PVS_MANY,    /* manual PVID off: n different VIDs */
-	PVS_BAD      /* manual PVID off: one VID, not usable (vid; -1 none) */
+	PVS_BAD,     /* manual PVID off: one VID, not usable (vid; -1 none) */
+	PVS_UNREAD   /* the dump was not read whole, and shows no manual rule */
 };
 
 struct pv_scan {
@@ -80,9 +86,9 @@ int pv_rule_vid(const struct l2rule *r);
 /* Whether v can be the PVID: 1..4094, not mgmt (management.vlan) and
  * none of RG's VLANs. */
 int pv_usable(int v, int mgmt);
-/* A scan (r, n as l2_scan_end gives them) made while omci_app's manual
- * PVID was cur (0 off). */
-void pv_classify(const struct l2rule *r, int n, int cur, int mgmt, struct pv_scan *s);
+/* A scan (r, n as l2_scan_end gives them, whole as l2_scan_set) made
+ * while omci_app's manual PVID was cur (0 off). */
+void pv_classify(const struct l2rule *r, int n, int whole, int cur, int mgmt, struct pv_scan *s);
 
 enum { PH_RUN, PH_LEARN, PH_APPLY, PH_STOP };
 enum {
@@ -102,8 +108,11 @@ enum {
 	PVE_MISMATCH,   /* a fault, as the next two are */
 	PVE_UNRESOLVED,
 	PVE_NOTAPPLIED,
-	PVE_INEFFECT    /* a VID learned in place of another has its rule */
+	PVE_INEFFECT,   /* a VID learned in place of another has its rule */
+	PVE_WAITING     /* a fault: a learning cycle is due, and must wait */
 };
+/* What a change of omci_app's manual PVID waits for (blocked): */
+enum { PVB_NONE, PVB_FW, PVB_MAC }; /* a firmware trial's guard, a MAC trial */
 /* What pv_step asks for: */
 enum { PVA_NONE, PVA_OFF, PVA_SET };
 
@@ -118,7 +127,7 @@ struct pvid {
 	int why;     /* PVST_UNRESOLVED: the scan's kind; PVS_MANUAL none */
 	int why_vid; /* ... its vid (PVS_BAD) or n (PVS_MANY) */
 	int missing; /* scans in a row without the rule wanted */
-	int blocked; /* the last step wanted a change it could not make */
+	int blocked; /* the last step wanted a change it could not make: PVB_* */
 	long long cycle_at; /* the last learning cycle started; -1 none */
 	int event;   /* the last step's PVE_* */
 	int ev_from; /* PVE_LEARNED, PVE_INEFFECT: the VID before; 0 none */
@@ -131,7 +140,8 @@ struct pvid {
 
 /* pinned: vlan.vid; known: what omci_app was started with. */
 void pv_init(struct pvid *p, int pinned, int known);
-/* A finished scan at now (s; the daemon's pass). blocked: no change to omci_app allowed.
+/* A finished scan at now (s; the daemon's pass). blocked: PVB_*, no
+ * change to omci_app allowed.
  * Returns PVA_OFF (turn the manual PVID off), PVA_SET (set it to
  * p->cur) or PVA_NONE; p->event the event to report. */
 int pv_step(struct pvid *p, const struct pv_scan *s, int blocked, long long now);

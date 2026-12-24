@@ -303,6 +303,8 @@ void logd_forward(struct logd *l, struct dnsc *d, long long now)
 
 		if (!t->host[0] || dns_get(d, t->host, &t->addr, now, &why) != 0) {
 			t->ok = 0;
+			if (!t->bad_since)
+				t->bad_since = now;
 			snprintf(t->err, sizeof(t->err), "%s",
 				 !t->host[0] ? "bad target"
 				 : why       ? why
@@ -329,10 +331,13 @@ void logd_forward(struct logd *l, struct dnsc *d, long long now)
 				   (struct sockaddr *)&to, sizeof(to)) < 0) {
 				t->ok = 0;
 				snprintf(t->err, sizeof(t->err), "%s", strerror(errno));
+				if (!t->bad_since)
+					t->bad_since = now;
 				break; /* again later, from the same line */
 			}
 			t->pos = p;
 			t->ok = 1;
+			t->bad_since = 0;
 			sent++;
 		}
 	}

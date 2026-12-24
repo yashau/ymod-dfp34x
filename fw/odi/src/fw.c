@@ -274,6 +274,50 @@ static const struct envblob *env_now(const struct hw_ro *h)
 	return &ep.e[ep.pick];
 }
 
+int trial_load(int which, struct trial *t)
+{
+	char line[400];
+	FILE *f = fopen(odi_path(which), "r");
+
+	memset(t, 0, sizeof(*t));
+	t->bank = t->from = -1;
+	if (!f)
+		return -1;
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\n")] = 0;
+		if (!strncmp(line, "bank=", 5))
+			t->bank = (int)str_num(line + 5, -1, 1);
+		else if (!strncmp(line, "from=", 5))
+			t->from = (int)str_num(line + 5, -1, 1);
+		else if (!strncmp(line, "version=", 8))
+			snprintf(t->version, sizeof(t->version), "%.64s", line + 8);
+		else if (!strncmp(line, "why=", 4))
+			snprintf(t->why, sizeof(t->why), "%.319s", line + 4);
+	}
+	fclose(f);
+	return t->bank < 0 || t->from < 0 ? -1 : 0;
+}
+
+int trial_save(int which, const struct trial *t)
+{
+	char b[480];
+	int n = snprintf(b, sizeof(b), "bank=%d\nfrom=%d\nversion=%s\nwhy=%s\n", t->bank, t->from,
+			 t->version, t->why);
+
+	return atomic_write(odi_path(which), b, (size_t)n) < 0 ? -1 : 0;
+}
+
+void trial_why(int bank, const char *why)
+{
+	struct trial t;
+
+	/* no marker: armed by the script, or no config partition */
+	if (trial_load(P_TRIALMARK, &t) || t.bank != bank)
+		return;
+	snprintf(t.why, sizeof(t.why), "%.319s", why);
+	(void)trial_save(P_TRIALMARK, &t);
+}
+
 static int nv_set(const struct hw *h, const char *name, int bank, FILE *o)
 {
 	char v[4];
@@ -302,6 +346,7 @@ int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o)
 	struct hw_ro ro = hw_readonly(h);
 	const struct envblob *env;
 	const char *ta;
+	struct trial tr = { 0 };
 	struct gstate g;
 	struct banks b;
 	unsigned long size, es, ksize, kes, dsize, des, off, img = 0;
@@ -381,6 +426,11 @@ int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o)
 			guard_stop();
 			fprintf(o, "sw_commit was not the running bank: set to %d\n", b.running);
 		}
+		if (off == 0) {
+			/* what an earlier trial left: bank t is another image now */
+			unlink(odi_path(P_TRIALMARK));
+			unlink(odi_path(P_TRIALLOST));
+		}
 		memset(blk + n, 0xff, es - (unsigned long)n);
 		if (h->mtd_erase(h->ctx, rfd, off, es) || lseek(rfd, (off_t)off, SEEK_SET) < 0 ||
 		    write_full(rfd, blk, es)) {
@@ -441,6 +491,13 @@ int fw_install(const struct hw *h, int in_fd, const struct manifest *m, FILE *o)
 
 	if (nv_set(h, "sw_tryactive", t, o))
 		goto bad_bank;
+	/* after it: a marker without it would report a trial that never was */
+	tr.bank = t;
+	tr.from = b.running;
+	snprintf(tr.version, sizeof(tr.version), "%s", m->version);
+	if (trial_save(P_TRIALMARK, &tr))
+		fprintf(o, "odi: %s: %s; a failed trial will not be reported\n",
+			odi_path(P_TRIALMARK), strerror(errno));
 	fprintf(o,
 		"armed: the next boot tries bank %d once; a power cycle after it returns to "
 		"bank %d.\nOnce it works: odi system firmware install --commit\n",
@@ -478,6 +535,8 @@ int fw_commit(const struct hw *h, FILE *o)
 	}
 	if (nv_set(h, "sw_commit", b.running, o))
 		return 1;
+	unlink(odi_path(P_TRIALMARK));
+	unlink(odi_path(P_TRIALLOST));
 	fprintf(o, "committed: bank %d boots from now on\n", b.running);
 	if (guard_stop())
 		fprintf(o, "trial guard stopped\n");

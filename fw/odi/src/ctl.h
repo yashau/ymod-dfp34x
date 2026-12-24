@@ -39,8 +39,9 @@ int running_int(const struct cfg *c, int k, long long *v);
 int write_booted(const struct cfg *c);
 /* The reboot-class keys whose startup value differs from the running
  * one, in registry order, into keys (REG_MAX): what a reboot changes.
- * None in safe mode (a reboot alone does not leave it). The count, or
- * -1 (printed). */
+ * None in safe mode (a reboot alone does not leave it). The count, -1
+ * when what runs cannot be read, -2 when odi.toml cannot be used: the
+ * next boot would run on the defaults (both printed). */
 int reboot_pending(int *keys);
 /* pending.toml (*have = 1), else as load_applied; in safe mode, else
  * the startup config (safe.h). 0 or -1. */
@@ -50,8 +51,13 @@ int write_cfg(int which, const struct cfg *c);
 
 void state_load(struct cstate *s);
 int state_save(const struct cstate *s);
-/* Carry out confirm actions; 0 or the number of failures. */
-int run_actions(const struct cstate *s, unsigned act, FILE *o);
+/* Carry out confirm actions (why: a rollback's reason, kept for odi
+ * daemon's configRollback event); 0 or the number of failures. */
+int run_actions(const struct cstate *s, unsigned act, const char *why, FILE *o);
+/* The reason of a rollback not reported yet, which it takes: 1, or 0
+ * when there is none. before: one that was followed by a reboot; read
+ * only when the daemon starts, or this boot takes the note of its own. */
+int rolled_read(int before, char *why, size_t cap);
 int do_rollback(FILE *o);
 /* One confirm check (MAC check, then deadline). */
 int do_tick(FILE *o);

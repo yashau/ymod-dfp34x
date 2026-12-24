@@ -46,6 +46,12 @@ enum {
 	P_PVID,        /* config dir: the OLT's VID last seen, for vlan.mode pvid (pvid.h) */
 	P_PVIDST,      /* run dir: the pvid state for odi show status (pvid.h) */
 	P_HOSTFORCE,   /* run dir: the host MAC's force as odi init found it (apply.h) */
+	P_ATTN,        /* run dir: what is not simply fine, from odi daemon (attn.h) */
+	P_TRIALMARK,   /* config dir: the image armed for a trial boot (fw.h) */
+	P_TRIALLOST,   /* run dir: that marker, once its trial has failed */
+	P_ROLLED,      /* config dir: why a config was rolled back with a reboot (ctl.h) */
+	P_ROLLWHY,     /* run dir: ... without one */
+	P_OLDVID,      /* run dir: VLANs the OLT moved the service away from (attnd.h) */
 	P_NPATHS
 };
 

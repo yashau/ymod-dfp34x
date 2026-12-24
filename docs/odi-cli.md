@@ -160,6 +160,7 @@ All `show` commands are read-only, except `counters --clear`.
 | `banks` | U-Boot bank variables |
 | `confirm` | only while an `apply --confirm` waits: `armed` or `trial boot`, seconds left |
 | `reboot` | only when a reboot changes something: `needed for: <keys>`, the reboot keys whose `odi.toml` value differs from what this boot runs (none in safe mode) |
+| `safe mode`, `fault`, `reboot`, `trial` | last, one line for each other thing on `odi daemon`'s [list of what is not fine](monitoring.md#what-is-not-fine), a fault with how long it has lasted; none when all is well |
 
 Abridged example:
 
@@ -181,6 +182,7 @@ pf_rg       untag-write patch loaded
 omci_app    running (pid 412)
 confirm     armed, 271 s left: odi config confirm, or it rolls back
 reboot      needed for: vlan.mode vlan.vid
+fault       no NTP server has set the clock since boot (last: no answer): log lines carry the uptime, not the time (for 12m)
 ```
 
 The `vlan` line suggests `pvid` only when the OLT set a single translation.
@@ -194,7 +196,7 @@ In `pvid` mode the `pvid` line follows `vlan.vid`
 | `vid 66 (pinned; OLT agrees)` | `vlan.vid = 66`, and the manual rule is there |
 | `vid 66 (pinned; OLT now says 67, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`odiVlanVid` mismatch) |
 | `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or RG's) |
-| `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard |
+| `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard or a MAC trial (`odiVlanVid` waiting) |
 | `vid 66: its rule is missing; reading the OLT's (manual PVID off for now)` | a learning cycle, about 10 s |
 | `vid 67 (from the OLT, rule 128): set, not checked yet` | set live; the next scan, 10 s later, checks it |
 | `vid 68 (...): did not take effect; used from the next boot` | no further change this boot |

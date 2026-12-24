@@ -27,12 +27,14 @@ This:
 4. checks the toolchain and audit themselves (`fw/scripts/test-audit.sh`);
 5. runs the binaries under qemu-user (`fw/scripts/smoke.sh`);
 6. drives an interactive ash through a pty to test Tab completion of odi's
-   words, with BusyBox and odi built for the host
+   words and safe mode's login message, with BusyBox and odi built for the
+   host
    (`fw/scripts/test-busybox-complete.sh`);
 7. runs yash on a pseudo-terminal under qemu-user
    (`fw/scripts/test-yash.sh`, `test-yash.py`): line editing with each
-   compiled-in terminal type, history across sessions, and Tab completion
-   of yash's built-ins and of `odi` (the built `fw/out/odi`, under qemu);
+   compiled-in terminal type, history across sessions, Tab completion of
+   yash's built-ins and of `odi` (the built `fw/out/odi`, under qemu), and
+   the login message;
 8. tests the image assembler on a synthetic stock rootfs
    (`fw/scripts/test-image.sh`).
 
@@ -159,7 +161,7 @@ fw/lint.sh fuzz FUZZER=xml FUZZ_TIME=3600   # one long fuzzing run
 
 | Target | What it does |
 | --- | --- |
-| `test` | unit and the shell suites (`SUITES`: `tests/cli.sh`, `boot.sh`, `guard.sh`, `lognet.sh`, `debug.sh`) with GCC ASan+UBSan (no recovery), `_FORTIFY_SOURCE=3`, `-fstack-protector-strong`; replays every fuzz seed; checks `coverage.tsv` (`tests/coverage.sh`). `fw/build.sh` runs it too. |
+| `test` | unit and the shell suites (`SUITES`: `tests/cli.sh`, `boot.sh`, `guard.sh`, `lognet.sh`, `attn.sh`, `debug.sh`) with GCC ASan+UBSan (no recovery), `_FORTIFY_SOURCE=3`, `-fstack-protector-strong`; replays every fuzz seed; checks `coverage.tsv` (`tests/coverage.sh`). `fw/build.sh` runs it too. |
 | `analyze` | GCC `-fanalyzer` on every file, built both with fake and with real hardware. |
 | `tidy` | clang-tidy with `fw/odi/.clang-tidy`. Each disabled check has a comment saying why. |
 | `scan` | clang's scan-build with the security, unix and nullability checkers. |

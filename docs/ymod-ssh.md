@@ -79,6 +79,37 @@ arguments. Measured on a stick (stock firmware): a session is 508 kB
 resident idle (`VmRSS`) and about 950 kB at its peak (`VmHWM`, after
 completion); all four `TERM`s edit without a single NUL byte.
 
+## Login message
+
+An interactive SSH login starts with who the stick is and what is not fine,
+from `odi daemon`'s [list](monitoring.md#what-is-not-fine), most urgent
+first; with nothing wrong, the logo and the identity are all of it:
+
+```
+                  __  ___          __    host  ymod
+    ----   __  __/  |/  /___  ____/ /    yMod  0.2.0+g411080a1b2c3
+   -----  / / / / /|_/ / __ \/ __  /     pon   O5 for 3d 4h
+  -----  / /_/ / /  / / /_/ / /_/ /      rx    -21.6 dBm
+ ----    \__, /_/  /_/\____/\__,_/       vlan  66 (from the OLT)
+        /____/
+
+REBOOT PENDING  changed settings: vlan.mode, ssh.port; a reboot puts them into
+                use
+```
+
+- `/etc/profile` runs `odi __motd` when the shell is interactive, stdout is
+  a terminal and `SSH_TTY` is set (dropbear sets it with a PTY). Both yash
+  and safe mode's ash read that file, once per login: a shell started from
+  the session does not. `ssh stick 'cmd'`, `scp`, `sftp` and the console get
+  no byte of it.
+- It reads run files only (`/var/run/odi/attention`, rewritten every 10 s and
+  at each change), so it waits for no hardware and no lock, and is killed
+  after 2 s. With no `odi daemon`, or a list older than 60 s, it says that
+  instead. If it fails, the shell starts without it.
+- 80 columns at most; a narrower terminal gets it without the logo. Colour
+  needs `TERM` (not `dumb`); a `TERM` ending in `256color` gets the faded
+  logo.
+
 ## SSH file transfer
 
 `sftp`, `scp` and SFTP clients (WinSCP, FileZilla, Termius) work as root.
@@ -90,6 +121,6 @@ static without OpenSSL; OpenSSH's `scp` uses SFTP by default. Legacy `scp
 apply. dropbear runs both through root's login shell
 (`<shell> -c <command>`, as any command), so they work with whichever
 shell `/etc/passwd` names, ash in safe mode included; `-c` reads no
-profile, so nothing a login prints corrupts the transfer. `/var/tmp` is
+profile, so the [login message](#login-message) never gets into the transfer. `/var/tmp` is
 RAM: a firmware image goes into `odi system firmware install` through stdin
 ([Firmware upgrade](ymod-upgrade.md)), not as a copy.

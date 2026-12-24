@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "log.h"
@@ -117,6 +118,22 @@ void sntp_offset(long long t1, long long t2, long long t3, long long t4, long lo
 	/* halves first: no overflow, and the rounding is the same */
 	*offset = a / 2 + b / 2 + (a % 2 + b % 2) / 2;
 	*delay = (t4 - t1) - (t3 - t2);
+}
+
+int sntp_delay(long long measured_us, long long res_us, long long *us)
+{
+	*us = measured_us < res_us ? res_us : measured_us;
+	return measured_us < res_us;
+}
+
+/* The wall clock's step (the stick's kernel has only its 10 ms tick). */
+static long long clock_step_us(void)
+{
+	struct timespec ts;
+
+	if (clock_getres(CLOCK_REALTIME, &ts))
+		return 1;
+	return (long long)ts.tv_sec * 1000000 + (ts.tv_nsec + 999) / 1000;
 }
 
 int sntp_action(int first, long long offset_us, long long step_us)
@@ -261,7 +278,7 @@ int sntp_input(struct sntpc *c, const struct hw *h, long long now)
 	long long t4, off, delay;
 	char sd[200] = "", o[24], dl[24], st[8], a[16];
 	ssize_t n;
-	int e, act, rc;
+	int e, act, rc, bound;
 
 	for (;;) {
 		if ((n = recv(c->fd, p, sizeof(p), 0)) < 0) {
@@ -287,8 +304,7 @@ int sntp_input(struct sntpc *c, const struct hw *h, long long now)
 		return 0;
 	}
 	sntp_offset(c->t1_us, r.t2_us, r.t3_us, t4, &off, &delay);
-	if (delay < 0)
-		delay = 0; /* the server's clock is finer than ours */
+	bound = sntp_delay(delay, clock_step_us(), &delay);
 	act = sntp_action(!c->synced, off, c->step_us);
 	rc = act == SA_STEP ? h->clock_step(h->ctx, off) : h->clock_slew(h->ctx, off);
 	if (rc) {
@@ -318,7 +334,9 @@ int sntp_input(struct sntpc *c, const struct hw *h, long long now)
 	snprintf(st, sizeof(st), "%d", r.stratum);
 	snprintf(a, sizeof(a), "%s", t.addr);
 	log_sd(sd, sizeof(sd), "ntp", "server", c->server, "addr", a, "offset", o, "delay", dl,
-	       "stratum", st, "action", act == SA_STEP ? "step" : "slew", LOG_SD_END);
+	       "stratum", st, "action", act == SA_STEP ? "step" : "slew",
+	       /* last: what "delay" then is */
+	       bound ? "delayIs" : LOG_SD_END, "upperBound", LOG_SD_END);
 	odi_log(!c->synced || act == SA_STEP ? LS_NOTICE : LS_INFO, "ntp", sd, "%s %s by %s s (%s)",
 		c->synced ? "clock" : "first sync: clock", act == SA_STEP ? "stepped" : "slewed", o,
 		c->server);

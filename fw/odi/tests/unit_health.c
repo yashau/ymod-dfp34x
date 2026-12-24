@@ -126,7 +126,7 @@ static void test_recovery_events(void)
 	struct odi_stat s;
 	struct ev_cfg c = { 0, 0, 0 };
 	struct mib_ctx mc;
-	struct ev ev = { TRAP_PON_RECOVERY, PR_PON, 2 };
+	struct ev ev = { TRAP_PON_RECOVERY, PR_PON, 2, 0 };
 	struct snmp_oid o;
 	size_t n, r;
 

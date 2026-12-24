@@ -48,6 +48,7 @@ struct gframes {
 };
 
 struct ghealth {
+	char init_steps[192]; /* the steps of odi init that failed: "SSH, watchdog" */
 	int init_done, init_fails, ssh, daemon, omci;
 	int link;           /* the host link, read as the SerDes search does */
 	char link_why[48];  /* what the read saw (rt_host_link) */
@@ -85,8 +86,14 @@ int guard_decide(const struct gstate *g, const struct ghealth *x, int init_gone,
 int guard_arm(const struct hw *h, int bank, unsigned timeout, int omci, int port);
 /* `odi init` once the config is loaded: its timeout, omci and port. */
 void guard_configure(unsigned timeout, int omci, int port);
-/* `odi init`'s last act: its failure count for the guard (0: none). */
-void guard_init_done(int fails);
+/* `odi init`'s last act: its failure count for the guard (0: none), and
+ * the steps that failed, for people (odi daemon names them). */
+#define INIT_TOML "odi.toml" /* not usable: the boot runs on defaults */
+#define INIT_CFGFS "config partition"
+#define INIT_NOID "no identity" /* so no omci_app */
+void guard_init_done(int fails, const char *steps);
+/* Of x, init_done, init_fails and init_steps. */
+void guard_init_read(struct ghealth *x);
 /* `--commit`: stop an armed guard. 1 if one was stopped. */
 int guard_stop(void);
 

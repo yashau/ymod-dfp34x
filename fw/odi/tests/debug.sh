@@ -479,7 +479,7 @@ boot
 rm -f "$T/cfg/dropbear_ed25519_host_key"
 FAKE_RUN_RC=1 FAKE_OMCI=1 run 1 init
 wait_reboot
-has '^\[ *[0-9.]*\] reboot: trial guard: odi init finished with 1 failure at up [0-9]*\.[0-9]* s$' "$D/boot-8.log"
+has '^\[ *[0-9.]*\] reboot: trial guard: odi init finished with 1 failure: SSH at up [0-9]*\.[0-9]* s$' "$D/boot-8.log"
 has "debug: step 'SSH' took [0-9]* ms, 1 problem line$" "$D/boot-8.log"
 : >"$T/cfg/dropbear_ed25519_host_key"
 # odi init dying half-way: the guard's line still lands
@@ -529,7 +529,7 @@ has '\] daemon: the management trap is gone from RG; not added again$' "$B"
 run 0 set switch.enforce_storm_control true
 run 0 config apply
 FAKE_STORM_OFF=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
-has '\] daemon: storm control: [0-9]* settings\{0,1\} changed (OMCI?); re-asserted$' "$B"
+has '\] daemon: storm control: [0-9]* settings\{0,1\} changed; re-asserted$' "$B"
 # before O5, nothing
 boot
 mkdir -p "$R/fake" && echo 3 >"$R/fake/pon_state"

@@ -24,12 +24,18 @@
  * trap so the host has linked and can receive it. */
 #define EV_LINK_SETTLE 5
 
+/* What the OLT's provisioning (or omci_app for it) undoes and odi puts
+ * back. */
+enum { RA_STORM, RA_MACTABLE, RA_BR0PORT, RA_MGMTTRAP, RA_N };
+
 struct odi_stat {
 	long long t;               /* monotonic seconds of the last pass */
 	int pon_rc;                /* rtdrv result of the reads below; 0 ok */
 	uint32_t pon;              /* 0..7: O1..O7 */
 	int pon_known;             /* pon was read at least once */
 	long long pon_since;       /* when pon last changed */
+	uint32_t pon_prev;         /* the state before it */
+	int pon_changed;           /* pon has changed since the daemon started */
 	uint32_t pon_change;       /* sysUpTime ticks at that change; 0 none */
 	int alarm_rc;
 	unsigned alarms;           /* bit t: rtk alarm type t raised (1..7) */
@@ -48,6 +54,8 @@ struct odi_stat {
 	uint32_t cfg_event_ticks;
 	unsigned cfg_rollbacks;    /* rollbacks seen by the daemon */
 	int bank_running, bank_committed; /* -1 unknown */
+	int bank_try;              /* sw_tryactive: armed for the next boot; -1 none */
+	unsigned reasserts[RA_N];  /* what odi put back, since the daemon started */
 	int link_dropped;          /* host link down by odi (until it settles) */
 	int rec_state;             /* PRS_*: PON stall recovery (daemon.c) */
 	int rec_last;              /* PR_OMCI or PR_PON: the last action */
@@ -101,6 +109,10 @@ enum {
 	TRAP_VLAN_VID,
 	TRAP_VLAN_NORMAL,
 	TRAP_VLAN_RULES,
+	TRAP_REBOOT, /* these four: arg is an AT_* item (attn.h) */
+	TRAP_REBOOT_CLEAR,
+	TRAP_PROBLEM,
+	TRAP_PROBLEM_CLEAR,
 	TRAP_N
 };
 
@@ -109,6 +121,7 @@ struct ev {
 	uint8_t arg;      /* alarm type for the alarm traps; PR_* for recovery; PVE_* for
 			   * odiVlanVid */
 	uint32_t repeat;  /* 0 first report, n the n-th repeat; recovery: attempt */
+	long long after;  /* a clearing event: s the condition lasted */
 };
 
 /* Conditions with a raised/cleared state. EC_ALARM.. is a range of 7. */
@@ -118,10 +131,11 @@ enum { EC_GPON, EC_ALARM, EC_OMCI = EC_ALARM + 7, EC_RXLOW, EC_LINK, EC_SAFE, EC
 struct ev_det {
 	int started, seen_o5;
 	long long start;
+	long long pon_bad; /* out of O5 since; -1 in O5 */
 	struct {
 		uint8_t active;
 		uint32_t repeats;
-		long long sent;
+		long long sent, since;
 	} c[EC_N];
 	int omci_pid, omci_skip;
 	unsigned omci_checks, omci_planned, rollbacks, rec_actions, vlan_events, vlan_faults,

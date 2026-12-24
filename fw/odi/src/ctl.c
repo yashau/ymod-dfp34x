@@ -21,6 +21,7 @@
 #include "confirm.h"
 #include "dbg.h"
 #include "hw.h"
+#include "rtdrv.h"
 #include "safe.h"
 #include "util.h"
 
@@ -162,14 +163,24 @@ int write_booted(const struct cfg *c)
 int reboot_pending(int *keys)
 {
 	static struct cfg run, start;
+	char e[256];
 	int k, n = 0;
 
 	/* safe mode runs on the defaults whatever odi.toml says, and a
 	 * reboot alone does not leave it */
 	if (safe_active(NULL, 0))
 		return 0;
-	if (load_running(&run) || load(&start, P_STARTUP) < 0)
+	if (load_running(&run))
 		return -1;
+	if ((k = load(&start, P_STARTUP)) < 0)
+		return -2;
+	/* as the boot reads it (stale_keys, step_config) */
+	if (rt_rg_vlan_use(cfg_int(&start, K("management.vlan"))))
+		cfg_unset(&start, K("management.vlan"));
+	if (k == 0 && cfg_validate(&start, e, sizeof(e))) {
+		err1("%s: %s", odi_path(P_STARTUP), e);
+		return -2;
+	}
 	for (k = 0; k < reg_nkeys; k++)
 		if (reg_keys[k].aclass == AC_REBOOT && !cfg_key_equal(&run, &start, k))
 			keys[n++] = k;
@@ -254,8 +265,33 @@ int state_save(const struct cstate *s)
 	return 0;
 }
 
+/* Why the config was rolled back, for odi daemon's event: on flash when
+ * a reboot follows, or it would be gone. */
+static void rolled_note(int reboot, const char *why, int bad)
+{
+	char b[128];
+	int n = snprintf(b, sizeof(b), "%s%s\n", why, bad ? "; part of it failed" : "");
+
+	(void)atomic_write(odi_path(reboot ? P_ROLLED : P_ROLLWHY), b, (size_t)n);
+}
+
+int rolled_read(int before, char *why, size_t cap)
+{
+	int which = before ? P_ROLLED : P_ROLLWHY;
+	FILE *f = fopen(odi_path(which), "r");
+
+	if (!f)
+		return 0;
+	why[0] = 0;
+	if (fgets(why, (int)cap, f))
+		why[strcspn(why, "\n")] = 0;
+	fclose(f);
+	unlink(odi_path(which));
+	return 1;
+}
+
 /* Carry out confirm-machine actions (s already stepped). */
-int run_actions(const struct cstate *s, unsigned act, FILE *o)
+int run_actions(const struct cstate *s, unsigned act, const char *why, FILE *o)
 {
 	int bad = 0, rc;
 
@@ -282,6 +318,8 @@ int run_actions(const struct cstate *s, unsigned act, FILE *o)
 			fprintf(o, "startup config restored\n");
 		}
 	}
+	if (act & (CA_RESTORE_APPLIED | CA_RESTORE_STARTUP))
+		rolled_note((act & CA_REBOOT) != 0, why, bad);
 	if (act & CA_DROP_POINT) {
 		unlink(odi_path(P_ROLLBACK));
 		unlink(odi_path(P_STARTUP_PREV));
@@ -314,7 +352,7 @@ int do_rollback(FILE *o)
 		fprintf(o, "odi: nothing is waiting for confirmation\n");
 		return 1;
 	}
-	return run_actions(&s, act, o);
+	return run_actions(&s, act, "odi config rollback", o);
 }
 
 /* One check of a pending confirm: the MAC check (omci_app gone in a
@@ -334,12 +372,12 @@ int do_tick(FILE *o)
 		fprintf(
 		    o,
 		    "odi: omci_app stopped after the MAC change (mac_check fail); rolling back\n");
-		return run_actions(&s, act, o);
+		return run_actions(&s, act, "omci_app stopped after the MAC change (mac_check)", o);
 	}
 	act = confirm_step(&s, CE_TICK, mono_now(), 0, 0);
 	if (act) {
 		fprintf(o, "odi: not confirmed in time; rolling back\n");
-		return run_actions(&s, act, o);
+		return run_actions(&s, act, "not confirmed in time", o);
 	}
 	return s.misses != misses ? state_save(&s) != 0 : 0;
 }
@@ -398,7 +436,7 @@ int do_boot(FILE *o)
 	act = confirm_step(&s, CE_BOOT, mono_now(), 0, 0);
 	if (!act)
 		return 0;
-	rc = run_actions(&s, act, o);
+	rc = run_actions(&s, act, "the stick rebooted before the new config was confirmed", o);
 	if (act & CA_START_TIMER) {
 		fprintf(o, "trial boot: run `odi config confirm` within %u s, or the previous config comes back\n",
 			s.timeout);

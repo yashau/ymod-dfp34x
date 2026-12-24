@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "attn.h"
 #include "confirm.h"
 #include "pvid.h"
 
@@ -45,6 +46,9 @@ enum {
 	S_CFGEVENTTIME,
 	S_LINKDROP,
 	S_SAFEMODE,
+	S_REBOOT,
+	S_REASONS,
+	S_PROBLEMS,
 	G_PVID,
 	G_OLTVID,
 	G_VLANFAULT,
@@ -57,7 +61,10 @@ enum {
 	E_VLAN,
 	E_FROM,
 	E_OLD,
-	E_NEW /* E_*: accessible-for-notify, in traps only */
+	E_NEW,
+	E_REASON,
+	E_TEXT,
+	E_AFTER /* E_*: accessible-for-notify, in traps only */
 };
 
 /* pfx 0: system (1.3.6.1.2.1.1.a.0); 1: odiObjects (PEN.1.a.b.0). */
@@ -81,7 +88,8 @@ static const struct ent tab[] = {
 	{ 1, 3, 3, S_RUNBANK },     { 1, 3, 4, S_COMMITBANK },   { 1, 3, 5, S_FWTRIAL },
 	{ 1, 3, 6, S_UPTIME },      { 1, 3, 7, S_OMCIRUN },      { 1, 3, 8, S_OMCIRESTARTS },
 	{ 1, 3, 9, S_CFGSTATE },    { 1, 3, 10, S_CFGEVENT },    { 1, 3, 11, S_CFGEVENTTIME },
-	{ 1, 3, 12, S_LINKDROP },   { 1, 3, 13, S_SAFEMODE },
+	{ 1, 3, 12, S_LINKDROP },   { 1, 3, 13, S_SAFEMODE },    { 1, 3, 14, S_REBOOT },
+	{ 1, 3, 15, S_REASONS },    { 1, 3, 16, S_PROBLEMS },
 };
 #define NTAB ((int)(sizeof(tab) / sizeof(tab[0])))
 
@@ -146,6 +154,7 @@ static void v_bool(struct snmp_val *v, int b)
 }
 
 static struct snmp_oid odi_root;
+static char list[256]; /* a DisplayString, SIZE (0..255) */
 
 /* The value of object id; 0, or -1 when there is no instance now (the
  * reading failed). */
@@ -250,6 +259,16 @@ static int get(int id, const struct mib_ctx *c, struct snmp_val *v)
 	case S_CFGEVENTTIME: v_uint(v, SNMP_TIMETICKS, s->cfg_event_ticks); break;
 	case S_LINKDROP: v_bool(v, s->link_dropped); break;
 	case S_SAFEMODE: v_bool(v, s->safe_mode); break;
+	case S_REBOOT:
+		if (at_reboot_state() < 0)
+			return -1;
+		v_int(v, at_reboot_state());
+		break;
+	case S_REASONS:
+	case S_PROBLEMS:
+		at_list(id == S_REASONS, list, sizeof(list));
+		v_str(v, list);
+		break;
 	default: return -1;
 	}
 	return 0;
@@ -409,6 +428,10 @@ static const uint8_t trap_objs[TRAP_N][TRAP_OBJS] = {
 	[TRAP_VLAN_VID] = { E_VLAN, G_PVID, G_OLTVID }, /* and E_FROM */
 	[TRAP_VLAN_NORMAL] = { G_PVID, G_OLTVID },
 	[TRAP_VLAN_RULES] = { E_OLD, E_NEW },
+	[TRAP_REBOOT] = { E_REASON, S_REBOOT, E_TEXT },
+	[TRAP_REBOOT_CLEAR] = { E_REASON, S_REBOOT, E_AFTER },
+	[TRAP_PROBLEM] = { E_REASON, E_TEXT },
+	[TRAP_PROBLEM_CLEAR] = { E_REASON, E_AFTER },
 };
 
 static void obj_oid(int id, struct snmp_oid *o)
@@ -476,7 +499,15 @@ size_t snmp_trap(uint8_t *out, size_t cap, const struct mib_ctx *c, const struct
 				v_int(&v, ev->arg == PVE_LEARNED || ev->arg == PVE_INEFFECT
 					      ? c->st->vlan_from
 					      : 0);
-			else if (id == E_OLD || id == E_NEW)
+			else if (id == E_REASON)
+				v_int(&v, at_num(ev->arg < AT_N ? ev->arg : 0));
+			else if (id == E_AFTER)
+				v_uint(&v, SNMP_GAUGE32, (uint64_t)ev->after & 0xffffffffu);
+			else if (id == E_TEXT) {
+				snprintf(list, sizeof(list), "%.255s",
+					 at_text(ev->arg < AT_N ? ev->arg : 0));
+				v_str(&v, list);
+			} else if (id == E_OLD || id == E_NEW)
 				v_str(&v, id == E_OLD ? c->st->vlan_old : c->st->vlan_new);
 			else if (id == E_ATTEMPT)
 				v_uint(&v, SNMP_GAUGE32, ev->repeat);

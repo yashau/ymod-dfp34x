@@ -1,3 +1,9 @@
 export PATH=/bin:/etc/scripts
 export HOME=/ TERM=${TERM:-vt100}
 PS1='\h:\w\$ '
+# An interactive SSH login starts with the stick's state (docs/ymod-ssh.md,
+# "Login message"); nothing else prints a byte, and without it the shell
+# starts all the same.
+case $- in
+*i*) if [ -n "${SSH_TTY-}" ] && [ -t 1 ]; then odi __motd 2>/dev/null; fi ;;
+esac

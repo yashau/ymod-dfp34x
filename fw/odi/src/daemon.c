@@ -69,6 +69,8 @@
 #include <unistd.h>
 
 #include "apply.h"
+#include "attn.h"
+#include "attnd.h"
 #include "clock.h"
 #include "ctl.h"
 #include "dns.h"
@@ -122,6 +124,8 @@ struct dstate {
 	int scan_at; /* the pass a scan started, 0 none running */
 	int scan_soon; /* the pass an extra scan is due (pvid.h), 0 none */
 	int scan_again; /* ... for a second look at new rules, 0 none */
+	int unread;  /* scans in a row whose dump was not read whole */
+	int over_said;
 	struct l2watch watch; /* vlan.mode auto: the OLT's rules */
 	struct prec rec; /* PON stall recovery */
 	char rec_file[128];
@@ -558,6 +562,38 @@ static void pass_recovery(const struct hw *h, struct dstate *d, const struct cst
 	rec_publish(d);
 }
 
+/* odi put something back: counted, and said at the 1st, 2nd, 4th, 8th...
+ * time, for the OLT may undo it at every provisioning. 1 when said. */
+static int reasserted(int what, const char *id, const char *fmt, ...)
+    __attribute__((format(printf, 3, 4)));
+
+static int reasserted(int what, const char *id, const char *fmt, ...)
+{
+	unsigned n = ++ev_stat.reasserts[what];
+	char sd[LOG_SD_MAX + 1] = "", c[12], b[240];
+	va_list ap;
+
+	if (n & (n - 1))
+		return 0;
+	va_start(ap, fmt);
+	vsnprintf(b, sizeof(b), fmt, ap);
+	va_end(ap);
+	snprintf(c, sizeof(c), "%u", n);
+	log_sd(sd, sizeof(sd), "reassert", "what", id, "count", c, LOG_SD_END);
+	odi_log(LS_WARNING, "reassert", sd, "%s (time %u since odi daemon started)", b, n);
+	return 1;
+}
+
+/* Where the details of a re-assertion that is not said go. */
+static FILE *null_out;
+
+static FILE *quiet(FILE *o)
+{
+	if (!null_out)
+		null_out = fopen("/dev/null", "w");
+	return null_out ? null_out : o;
+}
+
 #define TRAP_READDS 3
 
 static void pass_trap(const struct hw *h, FILE *o)
@@ -578,6 +614,7 @@ static void pass_trap(const struct hw *h, FILE *o)
 	r = mgmt_trap_check(h, o);
 	if (r == 0) {
 		readds = 0;
+		at_set(AT_MGMTTRAP, 0, "-");
 		DNOTE(DN_TRAP, DN_QUIET, "check: the management trap is there (or off)");
 		return;
 	}
@@ -585,6 +622,12 @@ static void pass_trap(const struct hw *h, FILE *o)
 	dbg_note("daemon: the management trap is gone from RG; %s",
 		 r > 0 ? "added again" : "not added again");
 #endif
+	if (r > 0)
+		ev_stat.reasserts[RA_MGMTTRAP]++;
+	at_set(AT_MGMTTRAP, readds + 1 >= TRAP_READDS,
+	       "RG lost the management trap at %d checks in a row and odi adds it no more: frames "
+	       "for the stick's address may not reach it; odi init adds it again at a reboot",
+	       TRAP_READDS);
 	if (++readds == TRAP_READDS) {
 		fprintf(o,
 			"odi daemon: the management trap did not stay after %d tries; no longer "
@@ -608,11 +651,15 @@ static void pass_storm(const struct hw *h, FILE *o)
 		return;
 	}
 	if ((n = storm_drift(&ca, &h->rt.ro)) > 0) {
-		fprintf(o, "odi daemon: %d storm-control setting%s changed (OMCI?); re-asserting\n",
-			n, n == 1 ? "" : "s");
-		DNOTE(DN_STORM, DN_ACTION, "storm control: %d setting%s changed (OMCI?); re-asserted",
-		      n, n == 1 ? "" : "s");
-		apply_storm(&ca, &h->rt, o);
+		int said = reasserted(RA_STORM, "stormControl",
+				      "storm control: %d setting%s in the switch differed from "
+				      "switch.storm_control; written again",
+				      n, n == 1 ? "" : "s");
+
+		DNOTE(DN_STORM, DN_ACTION, "storm control: %d setting%s changed; re-asserted", n,
+		      n == 1 ? "" : "s");
+		if (apply_storm(&ca, &h->rt, said ? o : quiet(o)) && !said)
+			fprintf(o, "odi daemon: storm control: writing it again failed\n");
 	} else {
 		DNOTE(DN_STORM, DN_QUIET, "check: storm control as configured, nothing to restore");
 	}
@@ -643,12 +690,17 @@ static void pass_l2(const struct hw *h, FILE *o)
 	if (!cfg_int(&ca, K("switch.enforce_mac_table")))
 		return;
 	if (l2_drift(&ca, &h->rt.ro) > 0) {
-		fprintf(o,
-			"odi daemon: RG's learning limit on lan changed (OMCI?); re-asserting\n");
+		int said =
+		    reasserted(RA_MACTABLE, "macTable",
+			       "MAC table: RG's learning limit on the LAN port differed from "
+			       "switch.learning_limit (%lld); written again",
+			       cfg_int(&ca, K("switch.learning_limit")));
+
 		DNOTE(DN_L2, DN_ACTION,
-		      "MAC table: RG's learning limit on lan changed (OMCI?); "
+		      "MAC table: RG's learning limit on lan changed; "
 		      "re-asserted");
-		apply_l2(cfg_defaults(), &ca, &h->rt, o);
+		if (apply_l2(cfg_defaults(), &ca, &h->rt, said ? o : quiet(o)) && !said)
+			fprintf(o, "odi daemon: MAC table: writing the limit again failed\n");
 	}
 }
 
@@ -658,6 +710,7 @@ static const int l2_scan_at[] = { 15, 45, 120 };
 #define L2_SCAN_N 3
 #define L2_SCAN_EVERY 600
 #define L2_SCAN_WAIT 3
+#define L2_UNREAD 3 /* unread scans in a row that are a problem */
 #define L2_SCAN_AGAIN 60 /* s from a scan with other rules to the one that decides */
 
 /* vlan.mode pvid, after each scan (pvid.h; whole: what l2_scan_set gave):
@@ -667,6 +720,7 @@ static const int l2_scan_at[] = { 15, 45, 120 };
 static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cstate *cs,
 			  const struct l2rule *r, int nr, int whole, int n, FILE *o)
 {
+	static int moved_from; /* the OLT's VID its rule had this boot */
 	struct pvid was = pv;
 	struct pv_scan s;
 	struct gstate g;
@@ -675,9 +729,11 @@ static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cst
 	/* no change while a firmware trial's guard or a MAC trial runs: a
 	 * PON or omci_app that changes under them would fail the trial */
 	int act, rc,
-	    blocked = (cs->st == CS_TRIAL && cs->mac) || (guard_load(&g) == 0 && g.st == G_ARMED);
+	    blocked = cs->st == CS_TRIAL && cs->mac            ? PVB_MAC
+		      : guard_load(&g) == 0 && g.st == G_ARMED ? PVB_FW
+							       : PVB_NONE;
 
-	pv_classify(r, nr, pv.cur, (int)cfg_int(&ca, K("management.vlan")), &s);
+	pv_classify(r, nr, whole, pv.cur, (int)cfg_int(&ca, K("management.vlan")), &s);
 	act = pv_step(&pv, &s, blocked, n); /* the scans' clock: passes, 1 s each */
 	if (act != PVA_NONE) {
 		omci_iotvlan_msg(&m, act == PVA_SET ? pv.cur : 0,
@@ -700,6 +756,8 @@ static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cst
 			d->scan_soon = n + PV_SETTLE;
 		}
 	}
+	if (s.kind == PVS_ONE || s.kind == PVS_MANUAL)
+		moved_from = was.olt && was.olt != s.vid ? was.olt : moved_from;
 	if (whole && !was.missing && pv.missing == 1)
 		d->scan_again = n + L2_SCAN_AGAIN;
 	if (pv.known != was.known && !pv.pinned && pv_save(pv.known))
@@ -717,6 +775,8 @@ static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cst
 		ev_stat.vlan_from = pv.ev_from;
 		ev_stat.vlan_event = pv.event;
 		ev_stat.vlan_events++;
+		if (pv.event == PVE_INEFFECT)
+			attnd_moved(moved_from, pv.cur);
 	} else if (pv.event != PVE_NONE) {
 		ev_stat.vlan_faults++;
 		pv_why(&pv, ev_stat.vlan_why, sizeof(ev_stat.vlan_why));
@@ -725,6 +785,11 @@ static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cst
 		pv_text(&pv, t, sizeof(t));
 		fprintf(o, "odi daemon: pvid: %s\n", t);
 	}
+	/* the phase alone: a VID given up on, until its rule is there */
+	at_set(AT_VLAN, pv.phase == PH_STOP,
+	       "VID %d (%s) was set but the LAN port has no rule for it: no service on it; odi "
+	       "does not try again before a reboot, which starts omci_app with it",
+	       pv.known, pv.pinned ? "vlan.vid" : "from the OLT");
 }
 
 /* vlan.mode auto: a single translation's PON VID, kept (odi.pvid) for a
@@ -741,6 +806,24 @@ static void pv_seed(const struct l2rule *r, int nr, FILE *o)
 			odi_path(P_PVID), strerror(errno));
 	else
 		fprintf(o, "odi daemon: vlan auto: PON VID %d kept for vlan.mode pvid\n", v);
+}
+
+/* The PON VIDs of was that now has no more: the LAN port stays in them. */
+static void set_moved(const struct l2set *was, const struct l2set *now)
+{
+	int i, k;
+
+	for (i = 0; i < was->n; i++) {
+		int v = was->v[i].ponvid >= 0 ? was->v[i].ponvid : was->v[i].cvid;
+
+		for (k = 0; k < now->n; k++)
+			if ((now->v[k].ponvid >= 0 ? now->v[k].ponvid : now->v[k].cvid) == v)
+				break;
+		if (v > 0 && k == now->n && !now->over)
+			attnd_moved(v, l2set_vid(now));
+	}
+	for (i = 0; i < now->n; i++) /* a VID that is back is in use */
+		attnd_used(now->v[i].ponvid >= 0 ? now->v[i].ponvid : now->v[i].cvid);
 }
 
 /* vlan.mode auto (safe mode too), after each scan: whether the OLT
@@ -774,6 +857,8 @@ static void auto_after_scan(struct dstate *d, const struct l2rule *r, int nr, in
 			   sizeof(ev_stat.vlan_new));
 		ev_stat.vlan_changes++;
 		ev_stat.vlan_rule_events++;
+		if (act == L2W_CHANGED)
+			set_moved(&was, &now);
 	}
 	pv_seed(r, nr, o);
 }
@@ -789,20 +874,40 @@ static void l2_scan_done(const struct hw *h, struct dstate *d, const struct csta
 	/* what the scan was made under: omci_app's manual PVID, -1 off in pvid mode */
 	int vid = !pv_on ? 0 : pv.cur ? pv.cur : -1;
 	int was_vid, n = l2_scan_end(r), k = n < L2_MAX ? n : L2_MAX, m = l2_load(was, &was_vid);
+	int whole;
 
 	if (n < 0)
 		return;
-	if (n != m || vid != was_vid || memcmp(r, was, (size_t)k * sizeof(r[0]))) {
+	whole = l2_scan_set(&set);
+	if (set.over && !d->over_said) {
+		d->over_said = 1;
+		odi_log(
+		    LS_WARNING, "vlanScan", NULL,
+		    "the OLT gives the LAN port more than %d different VLAN rules: odi keeps %d "
+		    "and does not see a change of the others",
+		    L2_SET, L2_SET);
+	}
+	/* what was not read whole says nothing of the rules: the last whole
+	 * scan's stay */
+	if (whole && (n != m || vid != was_vid || memcmp(r, was, (size_t)k * sizeof(r[0])))) {
 		if (l2_save(r, n, vid))
 			fprintf(o, "odi daemon: keeping the OLT's VLAN rules: %s\n", strerror(errno));
 		snprintf(lead, sizeof(lead), "odi daemon: vlan %s: ", cfg_str(&ca, K("vlan.mode")));
 		l2_hint(lead, o);
 	}
 	d->scan_again = 0;
+	d->unread = whole ? 0 : d->unread + 1;
 	if (pv_on)
-		pv_after_scan(h, d, cs, r, n, l2_scan_set(&set), pass, o);
+		pv_after_scan(h, d, cs, r, n, whole, pass, o);
 	else
 		auto_after_scan(d, r, n, pass, o);
+	/* again soon, but not for ever at that pace */
+	if (d->unread && d->unread <= L2_UNREAD && !d->scan_soon)
+		d->scan_again = pass + L2_SCAN_AGAIN;
+	at_set(AT_RULES, d->unread >= L2_UNREAD,
+	       "the OLT's VLAN rules cannot be read: %d scans in a row or more got no whole dump "
+	       "from /proc/omci/l2; a VLAN change by the OLT goes unseen until one does",
+	       L2_UNREAD);
 }
 
 static void l2_scan_go(const struct hw *h, struct dstate *d, int n)
@@ -899,14 +1004,20 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 {
 	long long now = mono_ms();
 	struct cstate s;
-	int locked = 0, reloaded = 0;
+	int locked = 0, reloaded = 0, k;
 
 	if (lock_try_run() == 0) {
 		locked = 1;
 		reloaded = reload(d, o);
 		state_load(&s);
 		/* br0's port first: without it nothing else reaches the host */
-		(void)pin_port(h, "odi daemon: ", o, &d->port_fails);
+		k = pin_port(h, "odi daemon: ", o, &d->port_fails);
+		if (k > 0)
+			ev_stat.reasserts[RA_BR0PORT]++;
+		at_set(AT_BR0PORT, k < 0,
+		       PIN_PORT
+		       " is not a port of br0 and cannot be added back: the stick's address "
+		       "does not answer; odi tries every second");
 		if (n % 2 == 0) {
 			pass_link(h, d, o);
 			pass_pon_state(h, d);
@@ -936,6 +1047,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 		ladder_pass(h, &d->ladder, 0, o);
 #endif
 	pass_sfp_app(h, n);
+	attnd_pass(h, n, locked ? &s : NULL, &logs, &ntp);
 	agent_pass(h, n, locked ? &s : NULL, reloaded, o);
 	if (n % 5 == 0)
 		pass_health(h, now);
@@ -1037,6 +1149,7 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo)
 		healthy_ms = (hs ? str_num(hs, 0, 86400) : SAFE_HEALTHY_S) * 1000;
 	}
 	agent_start(h, o);
+	attnd_start(h);
 	if (pv_on)
 		ev_stat.vlan_vid = pv.cur; /* after agent_start, which clears ev_stat */
 	next = mono_ms();
@@ -1070,6 +1183,10 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo)
 	agent_stop(h, o);
 	unlink(odi_path(P_RECOVERY));
 	unlink(odi_path(P_DAEMONPID));
+	unlink(odi_path(P_ATTN));
+	if (null_out)
+		fclose(null_out);
+	null_out = NULL;
 	fprintf(o, "odi daemon: stopped\n");
 	fclose(o);
 	sntp_close(&ntp);

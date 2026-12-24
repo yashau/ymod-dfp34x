@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Drive an interactive BusyBox ash through a pty and check its Tab
-completion of odi's words (fw/busybox/odi-completion.patch).
+completion of odi's words (fw/busybox/odi-completion.patch) and the login
+message it prints as root's shell in safe mode.
 
-usage: test-busybox-complete.py <busybox> <dir with odi>
+usage: test-busybox-complete.py <busybox> <dir with odi> <etc/profile>
 
 Each case types keys (Tab single and double), then turns the line into
 echo 'LINE:<line>@E' (Ctrl-A, Ctrl-E) and runs it, so the line the editor
@@ -25,11 +26,12 @@ PROMPT = b"PROMPT> "
 
 
 class Shell:
-    def __init__(self, busybox, path):
+    def __init__(self, busybox, path, argv=("ash", "-i"), extra=()):
         self.fd, slave = os.openpty()
         fcntl.ioctl(slave, TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
         env = {"PATH": path + ":/usr/bin:/bin", "PS1": PROMPT.decode(), "HOME": os.getcwd(),
                "TERM": "vt100"}
+        env.update(extra)
         self.pid = os.fork()
         if self.pid == 0:
             os.setsid()
@@ -37,10 +39,10 @@ class Shell:
             for fd in (0, 1, 2):
                 os.dup2(slave, fd)
             os.close(self.fd)
-            os.execve(busybox, ["ash", "-i"], env)
+            os.execve(busybox, list(argv), env)
         os.close(slave)
         self.buf = b""
-        self.until(PROMPT)
+        self.banner = self.until(PROMPT)
 
     def read(self, quiet=0.4, cap=10.0):
         """Read until nothing comes for `quiet` seconds."""
@@ -65,7 +67,8 @@ class Shell:
             self.read(quiet=0.2, cap=1.0)
         if pat not in self.buf:
             raise RuntimeError("no %r in %r" % (pat, self.buf[-400:]))
-        _, _, self.buf = self.buf.partition(pat)
+        before, _, self.buf = self.buf.partition(pat)
+        return before.decode(errors="replace").replace("\r", "")
 
     def type(self, parts):
         """Send each part, letting the editor answer (a Tab runs odi)."""
@@ -168,6 +171,32 @@ def main():
     case(sh, "long line", [long, "\t"], long + "an ")
 
     os.write(sh.fd, b"exit\r")
+
+    # Safe mode logs in with ash: dropbear starts "-sh" (here "-ash") with SSH_TTY set.
+    # The image's profile is $HOME/.profile here (/etc/profile is the
+    # container's own), with the test's PATH, HOME and prompt. No odi daemon
+    # runs, so the message says so.
+    with open(sys.argv[3]) as f:
+        text = f.read()
+    home = os.getcwd()
+    for a, b in (("PATH=/bin:/etc/scripts", "PATH=%s:/usr/bin:/bin" % odidir),
+                 ("HOME=/ ", "HOME=%s " % home),
+                 ("PS1='\\h:\\w\\$ '", "PS1='%s'" % PROMPT.decode())):
+        check("profile has %s" % a.strip(), text.count(a) == 1)
+        text = text.replace(a, b)
+    with open(".profile", "w") as f:
+        f.write(text)
+    logo, dead = "/ /_/ / /  / / /_/ / /_/ /", "odi daemon is not running"
+    for name, argv, extra, want in (
+            ("ash login over SSH", ["-ash"], {"SSH_TTY": "/dev/pts/0"}, 1),
+            ("ash login on the console", ["-ash"], {}, 0),
+            ("ash in the session", ["ash", "-i"], {"SSH_TTY": "/dev/pts/0"}, 0)):
+        login = Shell(busybox, odidir, argv, extra)
+        check("%s: %s" % (name, "the login message, once" if want else "no login message"),
+              login.banner.count(logo) == want and (dead in login.banner) == bool(want),
+              "in %r" % login.banner)
+        os.write(login.fd, b"exit\r")
+
     time.sleep(0.5)
     print("busybox-complete: %d checks, %d failed" % (checks, fails))
     return 1 if fails else 0

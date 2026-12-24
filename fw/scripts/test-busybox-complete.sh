@@ -1,6 +1,7 @@
 #!/bin/sh
 # ash's Tab completion of odi's words (fw/busybox/odi-completion.patch),
-# end to end: BusyBox with the patch and odi, both built for the host, and
+# and the login message ash prints in safe mode (docs/ymod-ssh.md, "Login
+# message"), end to end: BusyBox with the patch and odi, both built for the host, and
 # an interactive ash driven through a pty (test-busybox-complete.py).
 # Runs in the builder container (fw/build.sh), after build-busybox.sh.
 set -eu
@@ -14,14 +15,15 @@ rm -rf "$D" && mkdir -p "$D/bin" "$D/home"
 grep -qaF '__complete' "$OUT/busybox" ||
 	{ echo "test-busybox-complete: $OUT/busybox lacks the odi completion hook" >&2; exit 1; }
 
-# BusyBox for the host: ash with line editing and Tab completion, nothing else
+# BusyBox for the host: ash with line editing, Tab completion and test
 V=$(src_version busybox)
 mkdir -p "$D/src"
 tar xf "$DL/$(sed -n "s/^\\(busybox-$V\\.tar\\.[a-z0-9]*\\) .*/\\1/p" "$FW/sources")" -C "$D/src"
 cd "$D/src/busybox-$V"
 bb_patch
 make allnoconfig > "$D/bb.log" 2>&1
-want="CONFIG_SHELL_ASH CONFIG_ASH CONFIG_ASH_ECHO CONFIG_FEATURE_EDITING CONFIG_FEATURE_TAB_COMPLETION"
+want="CONFIG_SHELL_ASH CONFIG_ASH CONFIG_ASH_ECHO CONFIG_ASH_TEST CONFIG_FEATURE_EDITING"
+want="$want CONFIG_FEATURE_TAB_COMPLETION"
 for o in $want; do
 	sed -i "/^# $o is not set\$/d; /^$o=/d" .config
 	echo "$o=y" >> .config
@@ -42,4 +44,4 @@ make -s -C "$D/odi" odi CC=gcc CFLAGS=-O1 > "$D/odi.log" 2>&1 || { cat "$D/odi.l
 cp "$D/odi/odi" "$D/bin/odi"
 
 cd "$D/home"
-python3 "$FW/scripts/test-busybox-complete.py" "$D/bin/busybox" "$D/bin"
+python3 "$FW/scripts/test-busybox-complete.py" "$D/bin/busybox" "$D/bin" "$FW/image/root/etc/profile"

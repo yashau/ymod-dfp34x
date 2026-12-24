@@ -138,10 +138,10 @@ boot
 daemon_up
 FAKE_OMCI=1 FAKE_MOUNT_FAIL=1 run 1 init
 wait_state rebooting
-has '^why=odi init finished with 1 failure$' "$T/run/trial-guard"
+has '^why=odi init finished with 1 failure: config partition$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
 run 0 system firmware status
-has '^guard       rebooting: odi init finished with 1 failure$' "$T/out"
+has '^guard       rebooting: odi init finished with 1 failure: config partition$' "$T/out"
 
 # -- odi init dies half-way (it never writes its status)
 boot
@@ -176,9 +176,14 @@ sleep 0.5
 has '^state=armed$' "$T/run/trial-guard"
 FAKE_HOST_DOWN=1 run 0 system firmware status
 has '^  health    init ok, ssh ok, daemon ok, omci_app ok, host link down (port down), host unicast ok$' "$T/out"
+# the marker install wrote gets the reason, for the report after the reboot
+printf 'bank=1\nfrom=0\nversion=v9\nwhy=\n' >"$T/cfg/odi.trial"
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port down)$' "$T/run/trial-guard"
+has '^why=not healthy after 180 s: no host link (port down)$' "$T/cfg/odi.trial"
+has '^version=v9$' "$T/cfg/odi.trial"
+rm -f "$T/cfg/odi.trial"
 has '^reboot' "$T/log"
 # the port says up but the SerDes does not; the port can't be read
 boot

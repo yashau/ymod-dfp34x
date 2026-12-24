@@ -184,20 +184,29 @@ void guard_frames(const struct hw *h, struct gframes *fr)
 	}
 }
 
-void guard_health(const struct hw_ro *h, const struct gstate *g, const struct gframes *fr,
-		  struct ghealth *x)
+void guard_init_read(struct ghealth *x)
 {
 	char b[16];
 	FILE *f = fopen(odi_path(P_INITDONE), "r");
 
-	memset(x, 0, sizeof(*x));
-	if (f) {
-		if (fgets(b, sizeof(b), f)) {
-			x->init_done = 1;
-			x->init_fails = (int)str_num(b, INT_MIN, INT_MAX);
-		}
-		fclose(f);
+	x->init_done = x->init_fails = 0;
+	x->init_steps[0] = 0;
+	if (!f)
+		return;
+	if (fgets(b, sizeof(b), f)) {
+		x->init_done = 1;
+		x->init_fails = (int)str_num(b, INT_MIN, INT_MAX);
+		if (fgets(x->init_steps, sizeof(x->init_steps), f))
+			x->init_steps[strcspn(x->init_steps, "\n")] = 0;
 	}
+	fclose(f);
+}
+
+void guard_health(const struct hw_ro *h, const struct gstate *g, const struct gframes *fr,
+		  struct ghealth *x)
+{
+	memset(x, 0, sizeof(*x));
+	guard_init_read(x);
 	x->ssh = listening(h, g->port);
 	x->daemon = daemon_pid() > 0;
 	x->omci = h->find_pid(h->ctx, "omci_app") > 0;
@@ -250,8 +259,8 @@ int guard_decide(const struct gstate *g, const struct ghealth *x, int init_gone,
 	char m[320];
 
 	if (x->init_done && x->init_fails != 0) {
-		snprintf(why, cap, "odi init finished with %d failure%s", x->init_fails,
-			 x->init_fails == 1 ? "" : "s");
+		snprintf(why, cap, "odi init finished with %d failure%s%s%s", x->init_fails,
+			 x->init_fails == 1 ? "" : "s", x->init_steps[0] ? ": " : "", x->init_steps);
 		return GA_REBOOT;
 	}
 	if (!x->init_done && init_gone) {
@@ -314,6 +323,7 @@ static int guard_tick(const struct hw *h, int initpid, struct gframes *fr, int *
 	g.st = G_REBOOT;
 	snprintf(g.why, sizeof(g.why), "%s", why);
 	guard_save(&g);
+	trial_why(g.bank, why);
 	kmsg_line(2, "odi: trial guard: %s; rebooting to the committed bank (trial bank %d)", why,
 		  g.bank);
 #ifdef ODI_DEBUG
@@ -440,10 +450,10 @@ void guard_configure(unsigned timeout, int omci, int port)
 	close(lk);
 }
 
-void guard_init_done(int fails)
+void guard_init_done(int fails, const char *steps)
 {
-	char t[16];
-	int n = snprintf(t, sizeof(t), "%d\n", fails);
+	char t[224];
+	int n = snprintf(t, sizeof(t), "%d\n%.191s%s", fails, steps, *steps ? "\n" : "");
 
 	atomic_write(odi_path(P_INITDONE), t, (size_t)n);
 }

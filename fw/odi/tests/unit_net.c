@@ -1111,6 +1111,11 @@ void test_sntp(void)
 	}
 
 	/* offset and delay */
+	/* a round trip below the clock's step was not measured: say its bound */
+	CHECK(sntp_delay(0, 10000, &delay) == 1 && delay == 10000);
+	CHECK(sntp_delay(-40, 10000, &delay) == 1 && delay == 10000);
+	CHECK(sntp_delay(10000, 10000, &delay) == 0 && delay == 10000);
+	CHECK(sntp_delay(20000, 10000, &delay) == 0 && delay == 20000);
 	sntp_offset(0, 1000500, 1000600, 1100, &off, &delay);
 	CHECK(off == 1000000 && delay == 1000);
 	sntp_offset(2000000, 1000000, 1000010, 2000110, &off, &delay);
@@ -1509,7 +1514,7 @@ void test_backup(void)
 
 static int classify(const struct l2rule *r, int n, int cur, struct pv_scan *s)
 {
-	pv_classify(r, n, cur, 0, s);
+	pv_classify(r, n, 1, cur, 0, s);
 	return s->kind;
 }
 
@@ -1524,6 +1529,44 @@ static int step(struct pvid *p, int kind, int vid, int rule, int n, long long no
 	s.rule = rule;
 	s.n = n;
 	return pv_step(p, &s, 0, now);
+}
+
+/* What a dump that was not read whole says: nothing, but for a manual rule
+ * that it did show. */
+static void test_pvid_unread(void)
+{
+	const struct l2rule ours = { 255, -1, 66 }, olts = { 128, 10, 70 };
+	struct pv_scan s;
+	struct pvid p;
+
+	pv_classify(NULL, 0, 0, 66, 0, &s);
+	CHECK(s.kind == PVS_UNREAD);
+	pv_classify(&olts, 1, 0, 0, 0, &s); /* others may be missing */
+	CHECK(s.kind == PVS_UNREAD);
+	pv_classify(&ours, 1, 0, 66, 0, &s);
+	CHECK(s.kind == PVS_MANUAL && s.vid == 66);
+
+	/* no missing rule, and no learning cycle, however many there are */
+	pv_init(&p, 0, 66);
+	CHECK(step(&p, PVS_UNREAD, 0, -1, 0, 15) == PVA_NONE);
+	CHECK(step(&p, PVS_UNREAD, 0, -1, 0, 45) == PVA_NONE);
+	CHECK(step(&p, PVS_UNREAD, 0, -1, 0, 120) == PVA_NONE);
+	CHECK(p.missing == 0 && p.cur == 66 && p.fault == PVE_NONE && p.status == PVST_WAIT);
+	/* between two that miss it, it takes nothing back either */
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 700) == PVA_NONE && p.missing == 1);
+	CHECK(step(&p, PVS_UNREAD, 0, -1, 0, 760) == PVA_NONE && p.missing == 1);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 820) == PVA_OFF && p.phase == PH_LEARN);
+	/* in the cycle: the known VID back, and not "the OLT gives none" */
+	CHECK(step(&p, PVS_UNREAD, 0, -1, 0, 830) == PVA_SET && p.cur == 66);
+	CHECK(p.event == PVE_NONE && p.fault == PVE_NONE && p.phase == PH_RUN);
+	/* its rule is still missing: said at the next scan, the cycle waits */
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 890) == PVA_NONE && p.event == PVE_WAITING);
+	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 1420) == PVA_OFF);
+	/* the VID set, its check unread: not "did not take effect" */
+	CHECK(step(&p, PVS_ONE, 70, 128, 0, 1430) == PVA_SET && p.cur == 70);
+	CHECK(step(&p, PVS_UNREAD, 0, -1, 0, 1440) == PVA_NONE && p.phase == PH_APPLY);
+	CHECK(p.fault != PVE_NOTAPPLIED);
+	CHECK(step(&p, PVS_MANUAL, 70, 255, 0, 1500) == PVA_NONE && p.event == PVE_INEFFECT);
 }
 
 /* Two scans without the rule wanted: the second may start a cycle. */
@@ -1589,7 +1632,7 @@ static void test_pvid_classify(void)
 	r[0].cvid = 0; /* priority-tagged */
 	CHECK(classify(r, 1, 0, &s) == PVS_BAD);
 	r[0].cvid = 77;
-	pv_classify(r, 1, 0, 77, &s); /* management.vlan: never */
+	pv_classify(r, 1, 1, 0, 77, &s); /* management.vlan: never */
 	CHECK(s.kind == PVS_BAD && s.vid == 77);
 	/* more rules than kept: what the others give is not known */
 	for (k = 0; k < L2_MAX; k++)
@@ -1756,12 +1799,21 @@ static void test_pvid_unresolved(void)
 static void test_pvid_blocked(void)
 {
 	struct pvid p;
+	char why[64];
 	struct pv_scan miss = { PVS_MISSING, 0, -1, 0 }, one = { PVS_ONE, 66, 128, 0 };
 
 	/* a trial-guard window or a MAC trial: no change, and status says so */
 	pv_init(&p, 0, 66);
 	CHECK(pv_step(&p, &miss, 1, 100) == PVA_NONE && !p.blocked);
-	CHECK(pv_step(&p, &miss, 1, 110) == PVA_NONE && p.blocked && p.cur == 66);
+	CHECK(pv_step(&p, &miss, PVB_FW, 110) == PVA_NONE && p.blocked && p.cur == 66);
+	/* said at once, once, with what it waits for; only the cycle waits */
+	CHECK(p.event == PVE_WAITING && p.fault == PVE_WAITING);
+	pv_why(&p, why, sizeof(why));
+	CHECK_STR(why, "a firmware trial's guard runs");
+	CHECK(pv_step(&p, &miss, PVB_MAC, 111) == PVA_NONE && p.event == PVE_NONE);
+	pv_why(&p, why, sizeof(why));
+	CHECK_STR(why, "a MAC trial runs");
+	CHECK(pv_step(&p, &miss, PVB_FW, 112) == PVA_NONE && p.event == PVE_NONE);
 	CHECK_STR(pvtext(&p), "vid 66: its rule is missing; a change waits for the trial guard");
 	CHECK(pv_step(&p, &miss, 0, 120) == PVA_OFF && !p.blocked);
 	/* omci_app restarted in the middle: back to what it started with */
@@ -1769,6 +1821,7 @@ static void test_pvid_blocked(void)
 	CHECK(p.phase == PH_RUN && p.cur == 66 && p.missing == 0);
 	pv_init(&p, 0, 0);
 	CHECK(pv_step(&p, &one, 1, 15) == PVA_NONE && p.blocked && p.cur == 0);
+	CHECK(p.event == PVE_WAITING && p.olt == 66 && p.rule == 128);
 	CHECK(pv_step(&p, &one, 0, 45) == PVA_SET && p.cur == 66);
 }
 
@@ -1909,6 +1962,7 @@ void test_pvid(void)
 	test_pvid_pinned();
 	test_pvid_unresolved();
 	test_pvid_blocked();
+	test_pvid_unread();
 
 	/* omcicli's iotvlancfg message (omcicli 0x403480..0x403540) */
 	omci_iotvlan_msg(&m, 66, 5);
