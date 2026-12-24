@@ -2,11 +2,12 @@
 with each terminal type compiled into its libtinfo, history across
 sessions, and completion, yash's own and odi's (fw/yash/completion/odi)
 from the built odi's `odi __complete` (docs/odi-cli.md, "Shorthand and
-completion"), run under qemu-user like yash. Runs in the builder container
-(fw/scripts/test-yash.sh); only os, re, sys and time, which the image's
-python3-minimal has.
+completion"), run under qemu-user like yash; and the login message
+(docs/ymod-ssh.md, "Login message") from the image's profile. Runs in the
+builder container (fw/scripts/test-yash.sh); only os, re, sys and time,
+which the image's python3-minimal has.
 
-    test-yash.py <yash> <yash-lib dir> <yashrc> <odi> <scratch dir>
+    test-yash.py <yash> <yash-lib dir> <image root> <odi> <scratch dir>
 """
 
 import os
@@ -14,16 +15,19 @@ import re
 import sys
 import time
 
-YASH, LIB, RC, ODI, TMP = sys.argv[1:6]
+YASH, LIB, ROOT, ODI, TMP = sys.argv[1:6]
+RC = ROOT + "/.yashrc"
 TERMS = ["linux", "vt100", "xterm", "xterm-256color"]
 TIMEOUT = 60
 fails = 0
 
-# odi on PATH: the built odi under qemu, for `odi __complete` only (the
-# tests never run an odi command: the line is echoed instead). Each call is
+# odi on PATH: the built odi under qemu, for `odi __complete` and the
+# login's `odi __motd` only (the tests never run an odi command: the line is
+# echoed instead). Each call for completion is
 # logged, to check the words yash passes. With $TMP/old-odi it acts as an
 # odi from before __complete: its usage and status 2.
 WRAP = r"""#!/bin/sh
+[ "${1-}" != __motd ] || exec qemu-mips '%s' "$@"
 [ "${1-}" = __complete ] || { echo "test-yash: odi run as a command: $*" >&2; exit 2; }
 printf '%%s|' "$@" >> "$TMP/complete.log"; echo >> "$TMP/complete.log"
 if [ -e "$TMP/old-odi" ]; then echo "usage: odi <command>"; exit 2; fi
@@ -39,7 +43,7 @@ def plain(b):
 
 
 class Session:
-    def __init__(self, term, rc):
+    def __init__(self, term, rc, args=("-i",), arg0=YASH, extra=()):
         env = {
             "PATH": TMP + "/bin:/usr/bin:/bin",
             "HOME": TMP + "/home",
@@ -47,12 +51,14 @@ class Session:
             "YASH_LOADPATH": LIB,
             "TMP": TMP,
         }
+        env.update(extra)
         self.out = b""
         self.pid, self.fd = os.forkpty()
         if self.pid == 0:
             try:
                 os.chdir(TMP + "/home")
-                os.execvpe("qemu-mips", ["qemu-mips", YASH, "-i", "--rcfile=" + rc], env)
+                os.execvpe("qemu-mips", ["qemu-mips", "-0", arg0, YASH] + list(args) +
+                          ["--rcfile=" + rc], env)
             finally:
                 os._exit(127)
         os.set_blocking(self.fd, False)
@@ -127,7 +133,7 @@ def line(s, text, since=0):
 os.makedirs(TMP + "/bin", exist_ok=True)
 os.makedirs(TMP + "/home", exist_ok=True)
 with open(TMP + "/bin/odi", "w") as f:
-    f.write(WRAP % ODI)
+    f.write(WRAP % (ODI, ODI))
 os.chmod(TMP + "/bin/odi", 0o755)
 
 # The image's yashrc, with the history file moved out of /var/run.
@@ -263,6 +269,84 @@ check("odi without __complete: asked, no usage text",
 os.remove(TMP + "/old-odi")
 status = s.close()
 check("exit status 0", os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0)
+
+# The login message, from the image's own profile (only its PATH and HOME are
+# the test's). dropbear starts "-yash" with SSH_TTY set for a login on a
+# terminal. No odi daemon runs here, so the message says so.
+with open(ROOT + "/etc/profile") as f:
+    text = f.read()
+for a, b in (("PATH=/bin:/etc/scripts", "PATH=" + TMP + "/bin:/usr/bin:/bin"),
+             ("HOME=/ ", "HOME=" + TMP + "/home ")):
+    check("profile sets %s" % a.strip(), text.count(a) == 1)
+    text = text.replace(a, b)
+with open(TMP + "/profile", "w") as f:
+    f.write(text)
+with open(ROOT + "/.yash_profile") as f:
+    text = f.read()
+check(".yash_profile reads /etc/profile", text.count("\n. /etc/profile\n") == 1)
+with open(TMP + "/home/.yash_profile", "w") as f:
+    f.write(text.replace(". /etc/profile", ". " + TMP + "/profile"))
+LOGO = "/_/ /  / / /_/ / /_/ /"
+DEAD = "odi daemon is not running: no monitoring, log or traps"
+SSH = {"SSH_TTY": "/dev/pts/0"}
+
+s = Session("xterm-256color", rc, args=(), arg0="-yash", extra=SSH)
+check("login: the prompt", s.expect(prompt), s)
+out = plain(s.out)
+check("login: the logo, once", out.count(LOGO) == 1, s)
+check("login: the daemon is not running", re.search("^FAULT +" + DEAD + "$", out, re.M), s)
+check("login: before the prompt", out.find(DEAD) < out.find(prompt), s)
+check("login: 256 colours", b"\x1b[38;5;51m" in s.out, s)
+m = s.type("%s '%s' --rcfile='%s'\r" % ("qemu-mips", YASH, rc), 1)
+s.type("echo nes''ted\r", 1)
+check("a yash in the session: the prompt", line(s, "nested", m), s)
+check("a yash in the session: no message", LOGO not in plain(s.out[m:]), s)
+s.close()
+
+s = Session("xterm", rc, args=(), arg0="-yash")
+check("a login that is not SSH's: the prompt", s.expect(prompt), s)
+check("a login that is not SSH's: no message", LOGO not in plain(s.out), s)
+s.close()
+
+s = Session("xterm", rc, args=("-c", "echo only"), extra=SSH)
+while s.read():
+    time.sleep(0.02)
+check("a command on a terminal: not one extra byte", s.out == b"only\r\n", s)
+os.close(s.fd)
+os.waitpid(s.pid, 0)
+
+# a login without a terminal (a script on ssh's stdin)
+r, w = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.dup2(os.open("/dev/null", os.O_RDONLY), 0)
+    os.dup2(w, 1)
+    os.dup2(w, 2)
+    os.close(r)
+    os.execvpe("qemu-mips", ["qemu-mips", "-0", "-yash", YASH, "-i", "--rcfile=" + rc],
+               {"PATH": TMP + "/bin:/usr/bin:/bin", "HOME": TMP + "/home", "TERM": "xterm",
+                "YASH_LOADPATH": LIB, "TMP": TMP, "SSH_TTY": "/dev/pts/0"})
+os.close(w)
+out = b""
+while True:
+    b = os.read(r, 65536)
+    if not b:
+        break
+    out += b
+os.waitpid(pid, 0)
+check("no terminal: no message", LOGO not in plain(out) and "FAULT" not in plain(out))
+
+# odi missing, or failing: the shell starts, and says nothing of it
+for name, body in (("failing", "#!/bin/sh\necho broken >&2\nexit 1\n"), ("missing", None)):
+    os.remove(TMP + "/bin/odi")
+    if body:
+        with open(TMP + "/bin/odi", "w") as f:
+            f.write(body)
+        os.chmod(TMP + "/bin/odi", 0o755)
+    s = Session("xterm", rc, args=(), arg0="-yash", extra=SSH)
+    check("odi %s: the prompt" % name, s.expect(prompt), s)
+    check("odi %s: no other text" % name, plain(s.out).split(prompt)[0].strip() == "", s)
+    s.close()
 
 if fails:
     print("test-yash: %d failure(s)" % fails, file=sys.stderr)
