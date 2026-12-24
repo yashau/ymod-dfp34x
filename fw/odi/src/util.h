@@ -40,6 +40,7 @@ enum {
 	P_RGLAN,       /* run dir: the RG LAN interface indices odi added */
 	P_BRREADD,     /* run dir: eth0.2 added back to br0 since boot (pin.h) */
 	P_L2RULES,     /* run dir: the OLT's upstream rules for the LAN port (l2hint.h) */
+	P_L2BASE,      /* run dir: the rules the OLT was last seen to settle on (l2hint.h) */
 	P_SFPAPP,      /* run dir: odi daemon's count of messages for user app 5 */
 	P_GUARDLOCK,   /* run dir: taken by every writer of P_GUARD (guard.c) */
 	P_PVID,        /* config dir: the OLT's VID last seen, for vlan.mode pvid (pvid.h) */

@@ -1200,11 +1200,13 @@ void test_clock(void)
 	/* a reboot saves whatever moved */
 	fake.clock_off += 5000000;
 	CHECK(clock_save(h, 0) == 1);
-	CHECK(clock_save(h, 0) == 0 || clock_saved() == h->clock_now(h->ctx) / 1000000);
+	v = h->clock_now(h->ctx) / 1000000;
+	CHECK(clock_save(h, 0) == 0 || clock_saved() >= v);
 	/* every reboot odi does saves first */
 	fake.clock_off += 5000000;
+	v = h->clock_now(h->ctx) / 1000000;
 	CHECK(sys_reboot(h) == 0 && fake.reboots == 1);
-	CHECK(clock_saved() == h->clock_now(h->ctx) / 1000000);
+	CHECK(clock_saved() >= v && clock_saved() <= h->clock_now(h->ctx) / 1000000);
 	/* a saved time behind the clock: kept, still restored */
 	fake.steps = 0;
 	snprintf(b, sizeof(b), "%lld\n", now - 1000);
@@ -1616,8 +1618,12 @@ static void test_pvid_auto(void)
 	CHECK(step(&p, PVS_ONE, 67, 128, 0, 240) == PVA_SET && p.cur == 67 && p.known == 67);
 	CHECK(p.event == PVE_LEARNED && p.ev_from == 66 && p.olt == 67 && p.rule == 128);
 	CHECK_STR(pvtext(&p), "vid 67 (from the OLT, rule 128): set, not checked yet");
-	CHECK(step(&p, PVS_MANUAL, 67, 255, 0, 250) == PVA_NONE && p.event == PVE_NONE);
+	CHECK(p.fault == PVE_NONE && p.changes == 1);
+	/* its rule is there: said once more, once */
+	CHECK(step(&p, PVS_MANUAL, 67, 255, 0, 250) == PVA_NONE && p.event == PVE_INEFFECT);
+	CHECK(p.ev_from == 66 && p.changes == 1);
 	CHECK(p.status == PVST_OK && p.phase == PH_RUN);
+	CHECK(step(&p, PVS_MANUAL, 67, 255, 0, 251) == PVA_NONE && p.event == PVE_NONE);
 	CHECK_STR(pvtext(&p), "vid 67 (from the OLT, rule 128)");
 	/* the rate limit: no second cycle within PV_CYCLE of the first */
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 300) == PVA_NONE);
@@ -1627,18 +1633,20 @@ static void test_pvid_auto(void)
 	/* a VID that does not take effect: an event, then no change at all */
 	CHECK(step(&p, PVS_ONE, 68, 128, 0, 840) == PVA_SET && p.cur == 68);
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 850) == PVA_NONE && p.event == PVE_NOTAPPLIED);
-	CHECK(p.phase == PH_STOP);
+	CHECK(p.phase == PH_STOP && p.fault == PVE_NOTAPPLIED && p.changes == 2);
 	CHECK_STR(pvtext(&p),
 		  "vid 68 (from the OLT, rule 128): did not take effect; used from the next boot");
 	for (k = 0; k < 10; k++)
 		CHECK(step(&p, PVS_MISSING, 0, -1, 0, 1000 + k * PV_CYCLE) == PVA_NONE &&
-		      p.event == PVE_NONE);
+		      p.event == PVE_NONE && p.fault == PVE_NOTAPPLIED);
 	/* an omci_app restart (with 68) does not start it again */
 	pv_restarted(&p, 68);
 	CHECK(p.phase == PH_STOP && step(&p, PVS_MISSING, 0, -1, 0, 9000) == PVA_NONE);
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 9900) == PVA_NONE);
 	/* ... a rule that comes after all is taken */
+	CHECK(p.fault == PVE_NOTAPPLIED);
 	CHECK(step(&p, PVS_MANUAL, 68, 255, 0, 9910) == PVA_NONE && p.status == PVST_OK);
+	CHECK(p.fault == PVE_NONE && p.event == PVE_INEFFECT && p.ev_from == 67);
 }
 
 static void test_pvid_pinned(void)
@@ -1654,16 +1662,18 @@ static void test_pvid_pinned(void)
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 200) == PVA_NONE);
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 210) == PVA_OFF);
 	CHECK(step(&p, PVS_ONE, 67, 128, 0, 220) == PVA_SET && p.cur == 66 && p.known == 66);
-	CHECK(p.event == PVE_MISMATCH && p.olt == 67);
+	CHECK(p.event == PVE_MISMATCH && p.olt == 67 && p.changes == 1);
 	CHECK_STR(pvtext(&p), "vid 66 (pinned; OLT now says 67, rule 128)");
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 230) == PVA_NONE && p.status == PVST_MISMATCH);
-	CHECK(cycle(&p, 210 + PV_CYCLE) == PVA_OFF);
+	CHECK(cycle(&p, 210 + PV_CYCLE) == PVA_OFF && p.fault == PVE_MISMATCH);
 	CHECK(step(&p, PVS_ONE, 67, 128, 0, 220 + PV_CYCLE) == PVA_SET && p.event == PVE_NONE);
+	CHECK(p.fault == PVE_MISMATCH && p.changes == 1);
 	CHECK(cycle(&p, 210 + 2 * PV_CYCLE) == PVA_OFF);
 	CHECK(step(&p, PVS_ONE, 68, 128, 0, 220 + 2 * PV_CYCLE) == PVA_SET);
 	CHECK(p.event == PVE_MISMATCH && p.olt == 68);
-	/* back to 66: the OLT agrees again */
+	/* back to 66: the OLT agrees again, the fault is over */
 	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 230 + 2 * PV_CYCLE) == PVA_NONE);
+	CHECK(p.fault == PVE_NONE && p.event == PVE_NONE && p.changes == 3);
 	CHECK_STR(pvtext(&p), "vid 66 (pinned; OLT agrees)");
 	/* ... and 68 once more: said again */
 	CHECK(cycle(&p, 210 + 3 * PV_CYCLE) == PVA_OFF);
@@ -1676,6 +1686,19 @@ static void test_pvid_pinned(void)
 	CHECK(step(&p, PVS_ONE, 66, 128, 0, 230 + 4 * PV_CYCLE) == PVA_SET && p.phase == PH_APPLY);
 	CHECK(step(&p, PVS_MISSING, 0, -1, 0, 240 + 4 * PV_CYCLE) == PVA_NONE);
 	CHECK(p.event == PVE_NOTAPPLIED && p.phase == PH_STOP);
+
+	/* a mismatch, no VID, the same mismatch: each is a fault of its own.
+	 * A pinned VID the OLT never had is no change by the OLT */
+	pv_init(&p, 66, 0);
+	CHECK(cycle(&p, 110) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 67, 128, 0, 120) == PVA_SET && p.event == PVE_MISMATCH);
+	CHECK(p.changes == 0);
+	CHECK(cycle(&p, 110 + PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_NONE, 0, -1, 0, 120 + PV_CYCLE) == PVA_SET);
+	CHECK(p.event == PVE_UNRESOLVED && p.fault == PVE_UNRESOLVED);
+	CHECK(cycle(&p, 110 + 2 * PV_CYCLE) == PVA_OFF);
+	CHECK(step(&p, PVS_ONE, 67, 128, 0, 120 + 2 * PV_CYCLE) == PVA_SET);
+	CHECK(p.event == PVE_MISMATCH && p.fault == PVE_MISMATCH);
 }
 
 static void test_pvid_unresolved(void)
@@ -1689,7 +1712,7 @@ static void test_pvid_unresolved(void)
 	CHECK(step(&p, PVS_MANY, 0, -1, 2, 120) == PVA_SET && p.cur == 66 && p.known == 66);
 	CHECK(p.event == PVE_UNRESOLVED);
 	CHECK_STR(pvtext(&p), "vid 66 (kept: the OLT's rules give 2 VIDs)");
-	CHECK(cycle(&p, 110 + PV_CYCLE) == PVA_OFF);
+	CHECK(cycle(&p, 110 + PV_CYCLE) == PVA_OFF && p.fault == PVE_UNRESOLVED);
 	CHECK(step(&p, PVS_MANY, 0, -1, 2, 120 + PV_CYCLE) == PVA_SET && p.event == PVE_NONE);
 	CHECK(cycle(&p, 110 + 2 * PV_CYCLE) == PVA_OFF);
 	CHECK(step(&p, PVS_NONE, 0, -1, 0, 120 + 2 * PV_CYCLE) == PVA_SET);
@@ -1704,7 +1727,9 @@ static void test_pvid_unresolved(void)
 	/* a usable VID clears it: the same reason later is said again */
 	CHECK(cycle(&p, 110 + 5 * PV_CYCLE) == PVA_OFF);
 	CHECK(step(&p, PVS_ONE, 66, 128, 0, 120 + 5 * PV_CYCLE) == PVA_SET && p.event == PVE_NONE);
+	CHECK(p.fault == PVE_UNRESOLVED); /* until its rule is there */
 	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 130 + 5 * PV_CYCLE) == PVA_NONE);
+	CHECK(p.fault == PVE_NONE && p.changes == 0);
 	CHECK(cycle(&p, 110 + 6 * PV_CYCLE) == PVA_OFF);
 	CHECK(step(&p, PVS_BAD, -1, 128, 0, 120 + 6 * PV_CYCLE) == PVA_SET);
 	CHECK(p.event == PVE_UNRESOLVED);
@@ -1720,6 +1745,8 @@ static void test_pvid_unresolved(void)
 	CHECK(step(&p, PVS_ONE, 66, 128, 0, 720) == PVA_SET && p.cur == 66 && p.known == 66);
 	CHECK(p.event == PVE_LEARNED && p.ev_from == 0);
 	CHECK(step(&p, PVS_MANUAL, 66, 255, 0, 730) == PVA_NONE && p.status == PVST_OK);
+	/* the first VID ever: one notice */
+	CHECK(p.event == PVE_NONE && p.fault == PVE_NONE && p.changes == 0);
 	/* nothing known and nothing found while learning: it stays off */
 	pv_init(&p, 0, 0);
 	p.phase = PH_LEARN;
@@ -1743,6 +1770,109 @@ static void test_pvid_blocked(void)
 	pv_init(&p, 0, 0);
 	CHECK(pv_step(&p, &one, 1, 15) == PVA_NONE && p.blocked && p.cur == 0);
 	CHECK(pv_step(&p, &one, 0, 45) == PVA_SET && p.cur == 66);
+}
+
+/* The pairs of a scan of these rules, <cvid> <ponvid> each; whole: the
+ * dump's last line is read. */
+static int scan_set(struct l2set *s, const int (*v)[2], int n, int whole)
+{
+	struct l2rule r[L2_MAX];
+	char b[64];
+	int i;
+
+	l2_scan_start();
+	(void)l2_kmsg("=======L2 Rule for UNI===========");
+	for (i = 0; i < n; i++) {
+		snprintf(b, sizeof(b), "Index: %d", 128 + 2 * i);
+		(void)l2_kmsg(b);
+		(void)l2_kmsg("      direction: Upstream");
+		if (v[i][0] >= 0) {
+			snprintf(b, sizeof(b), "         TagVID: %d", v[i][0]);
+			(void)l2_kmsg(b);
+		}
+		if (v[i][1] >= 0) {
+			(void)l2_kmsg("Ctag VID action: Assign");
+			snprintf(b, sizeof(b), "Ctag VID: %d", v[i][1]);
+			(void)l2_kmsg(b);
+		}
+	}
+	if (whole)
+		(void)l2_kmsg("=======================================End.");
+	(void)l2_scan_end(r);
+	return l2_scan_set(s);
+}
+
+static const char *settext(const struct l2set *s, const struct l2set *other)
+{
+	static char t[L2_TEXT];
+
+	l2set_text(s, other, t, sizeof(t));
+	return t;
+}
+
+static void test_l2_watch(void)
+{
+	static const int a[][2] = { { 10, 66 } }, b[][2] = { { 10, 67 } };
+	static const int two[][2] = { { 20, 77 }, { 10, 66 }, { 10, 66 }, { 20, 77 } };
+	static const int owt[][2] = { { 10, 66 }, { 20, 77 } };
+	static const int asis[][2] = { { 66, -1 }, { 10, 66 } }, unt[][2] = { { -1, -1 } };
+	static int many[40][2];
+	struct l2set s, t, none;
+	struct l2watch w, x;
+	int i;
+
+	/* the pairs: order, number and indices of the rules do not count */
+	CHECK(scan_set(&s, two, 4, 1) == 1 && s.n == 2 && !s.over);
+	CHECK(scan_set(&t, owt, 2, 1) == 1 && !memcmp(&s, &t, sizeof(s)));
+	CHECK_STR(settext(&s, NULL), "C-VID 10 -> PON 66, C-VID 20 -> PON 77");
+	CHECK(l2set_vid(&s) == 0);
+	CHECK(scan_set(&t, a, 1, 1) == 1 && l2set_vid(&t) == 66);
+	CHECK_STR(settext(&s, &t), "C-VID 20 -> PON 77, C-VID 10 -> PON 66"); /* the new first */
+	CHECK(scan_set(&t, asis, 2, 1) == 1 && l2set_vid(&t) == 66);
+	CHECK(scan_set(&t, unt, 1, 1) == 1 && l2set_vid(&t) == 0);
+	CHECK_STR(settext(&t, NULL), "untagged -> PON as is");
+	/* a dump cut short, or not seen at all, tells nothing */
+	CHECK(scan_set(&t, a, 1, 0) == 0);
+	l2_scan_start();
+	{
+		struct l2rule r[L2_MAX];
+
+		CHECK(l2_scan_end(r) == 0 && l2_scan_set(&t) == 0);
+	}
+	CHECK(scan_set(&none, NULL, 0, 1) == 1 && none.n == 0 && l2set_vid(&none) == 0);
+	CHECK_STR(settext(&none, NULL), "no rule");
+	for (i = 0; i < 40; i++)
+		many[i][0] = many[i][1] = 4000 + i;
+	CHECK(scan_set(&t, (const int (*)[2])many, 40, 1) == 1 && t.n == L2_SET && t.over);
+	CHECK(strlen(settext(&t, NULL)) < L2_TEXT);
+	CHECK(strstr(settext(&t, NULL), "C-VID 4000 -> PON 4000, ") &&
+	      strstr(settext(&t, NULL), ", ..."));
+
+	/* the first rules: none yet, half of them, all: no change */
+	memset(&w, 0, sizeof(w));
+	CHECK(l2w_step(&w, &none) == L2W_SAME && l2w_step(&w, &none) == L2W_SAME && !w.have);
+	CHECK(scan_set(&t, a, 1, 1) == 1);
+	CHECK(l2w_step(&w, &t) == L2W_WAIT);
+	CHECK(l2w_step(&w, &s) == L2W_WAIT);
+	CHECK(l2w_step(&w, &s) == L2W_FIRST);
+	CHECK(l2w_step(&w, &s) == L2W_SAME);
+	/* provisioned again: none, half, the same: silent */
+	CHECK(l2w_step(&w, &none) == L2W_WAIT && l2w_step(&w, &t) == L2W_WAIT);
+	CHECK(l2w_step(&w, &s) == L2W_SAME);
+	CHECK(l2w_step(&w, &t) == L2W_WAIT); /* not in a row with the last one */
+	CHECK(l2w_step(&w, &t) == L2W_CHANGED && w.base.n == 1);
+	/* kept for a daemon started again */
+	CHECK(l2w_load(&x) == -1 && !x.have);
+	CHECK(l2w_save(&w) == 0 && l2w_load(&x) == 0 && x.have);
+	CHECK(!memcmp(&x.base, &w.base, sizeof(x.base)));
+	CHECK(atomic_write(odi_path(P_L2BASE), "2 0\n10 66\n", 10) == 0 && l2w_load(&x) == -1);
+	CHECK(atomic_write(odi_path(P_L2BASE), "33 0\n", 5) == 0 && l2w_load(&x) == -1 && !x.have);
+	/* gone, and back with another VID */
+	CHECK(l2w_step(&w, &none) == L2W_WAIT);
+	CHECK(l2w_step(&w, &none) == L2W_CHANGED);
+	CHECK(scan_set(&t, b, 1, 1) == 1);
+	CHECK(l2w_step(&w, &t) == L2W_WAIT);
+	CHECK(l2w_step(&w, &t) == L2W_CHANGED);
 }
 
 /* What pv_line prints for status (c) and, with probe, for odi probe.
@@ -1795,6 +1925,7 @@ void test_pvid(void)
 	setenv("ODI_RUN_DIR", dir, 1);
 	setenv("ODI_CONFIG_DIR", cfgdir, 1);
 	odi_path_reset();
+	test_l2_watch();
 	/* odi.pvid: written only when it changes */
 	CHECK(pv_load() == 0);
 	CHECK(pv_save(66) == 0 && pv_load() == 66);

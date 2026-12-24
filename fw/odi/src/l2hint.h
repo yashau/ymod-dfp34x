@@ -29,6 +29,18 @@ struct l2rule {
 		     * VID"), -1 none (Transparent, or no C-tag action) */
 };
 
+/* What the rules do, whatever their number, order and indices (a rebuild
+ * of the same service may change those, and one VLAN may have a rule for
+ * each priority): the different C-VID and PON VID pairs, sorted. */
+#define L2_SET 32
+struct l2set {
+	int n;
+	int over; /* there were more than L2_SET */
+	struct l2vids {
+		int cvid, ponvid; /* as in struct l2rule */
+	} v[L2_SET];
+};
+
 void l2_scan_start(void);
 /* One kernel log line's text (without "<N>" and the time). 1 when it is a
  * line of the dump the scan asked for: not to be logged. 0 for any other
@@ -38,6 +50,40 @@ int l2_kmsg(const char *line);
 /* End the scan: the upstream rules for the LAN port (at most L2_MAX in r)
  * and their count, or -1 when no scan was running. */
 int l2_scan_end(struct l2rule *r);
+/* After l2_scan_end: that scan's pairs. 1 when its dump was read from the
+ * first line to the last one; 0 when not, and s then says nothing of the
+ * rules (no pair does not mean no rule). pf_rg prints both lines with no
+ * rule set too (pf_rtl96xx_DumpL2Serv: 0x3c, 0x198). */
+int l2_scan_set(struct l2set *s);
+/* The one VID every pair sends to the PON; 0 when there is none, several,
+ * or untagged frames go as they are. */
+int l2set_vid(const struct l2set *s);
+/* "C-VID 10 -> PON 66, untagged -> PON 77", "no rule"; the pairs not in
+ * other (may be NULL) first, so that what changed is named even when the
+ * rest does not fit (", ..."). */
+#define L2_TEXT 96
+void l2set_text(const struct l2set *s, const struct l2set *other, char *b, size_t cap);
+
+/* vlan.mode auto: a change of the OLT's rules. A scan may land in the
+ * middle of the OLT's provisioning, so rules count once two scans in a
+ * row found the same ones. */
+struct l2watch {
+	int have; /* base is set */
+	struct l2set base; /* the rules the OLT settled on */
+	int pending; /* pend, other rules than base, was the last scan's */
+	struct l2set pend;
+};
+enum {
+	L2W_SAME,   /* nothing new (or no rule yet this boot) */
+	L2W_WAIT,   /* new rules: the next scan decides */
+	L2W_FIRST,  /* the first rules of this boot, now base */
+	L2W_CHANGED /* other rules than before, now base */
+};
+int l2w_step(struct l2watch *w, const struct l2set *s);
+/* base in a run file, for a daemon started again in the same boot; 0 or
+ * -1. */
+int l2w_save(const struct l2watch *w);
+int l2w_load(struct l2watch *w);
 /* The last scan's rules from the run file (at most L2_MAX in r) and
  * their count, or -1 when there is none; *vid (may be NULL) omci_app's
  * manual PVID the scan was made under, 0 when vlan.mode was not pvid,

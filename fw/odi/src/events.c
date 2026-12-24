@@ -60,6 +60,8 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 		d->rec_actions = s->rec_actions;
 		d->omci_planned = s->omci_planned;
 		d->vlan_events = s->vlan_events;
+		d->vlan_faults = s->vlan_faults;
+		d->vlan_rule_events = s->vlan_rule_events;
 		n = emit(out, n, max, TRAP_COLDSTART, 0, 0);
 	}
 	/* GPON: out of O5, once O5 was seen or the boot grace is over. */
@@ -111,10 +113,22 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 	/* no repeats: the link that would carry them is down */
 	n = cond(d, EC_LINK, s->link_dropped != 0, TRAP_LINK_DROPPED, TRAP_LINK_RESTORED, 0, 0, c,
 		 now, out, n, max);
-	/* vlan.mode pvid: each one is its own event (pvid.h) */
+	/* vlan.mode pvid: a VID learned or in effect is its own event, a fault
+	 * a condition; another fault is raised anew (pvid.h) */
 	if (d->vlan_events != s->vlan_events) {
 		d->vlan_events = s->vlan_events;
 		n = emit(out, n, max, TRAP_VLAN_VID, s->vlan_event, 0);
+	}
+	if (d->vlan_faults != s->vlan_faults) {
+		d->vlan_faults = s->vlan_faults;
+		d->c[EC_VLAN].active = 0;
+	}
+	n = cond(d, EC_VLAN, s->vlan_fault != 0, TRAP_VLAN_VID, TRAP_VLAN_NORMAL, s->vlan_fault, 1,
+		 c, now, out, n, max);
+	/* vlan.mode auto: the OLT changed its rules */
+	if (d->vlan_rule_events != s->vlan_rule_events) {
+		d->vlan_rule_events = s->vlan_rule_events;
+		n = emit(out, n, max, TRAP_VLAN_RULES, 0, 0);
 	}
 	/* safe mode lasts the whole boot: raised once, repeated, never cleared */
 	n = cond(d, EC_SAFE, s->safe_mode != 0, TRAP_SAFE_MODE, TRAP_SAFE_MODE, 0, 1, c, now, out,

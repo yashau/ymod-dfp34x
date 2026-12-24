@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "hw.h"
+#include "l2hint.h"
 
 /* Seconds after daemon start before "not in O5" counts as a GPON
  * failure when O5 has not been seen yet (AGENTS.md: about 3 minutes
@@ -59,9 +60,22 @@ struct odi_stat {
 	int vlan_vid;              /* omci_app's manual PVID; 0 off, or another mode */
 	int vlan_olt;              /* the OLT's VID as last seen; 0 not known */
 	int vlan_rule;             /* the rule it was seen in; -1 none */
+	int vlan_known;            /* the VID to use (vlan.vid, else the OLT's last); 0 none */
 	int vlan_from;             /* the last event: the VID before it */
-	int vlan_event;            /* the last event, PVE_* */
-	unsigned vlan_events;      /* events since the daemon started */
+	int vlan_event;            /* the last event: PVE_LEARNED or PVE_INEFFECT */
+	unsigned vlan_events;      /* those events since the daemon started */
+	int vlan_checked;          /* pvid mode, and the rules were read: vlan_fault holds */
+	int vlan_fault;            /* PVE_MISMATCH, UNRESOLVED, NOTAPPLIED; 0 none */
+	unsigned vlan_faults;      /* faults since the daemon started, another reason or VID
+				    * counting as another fault */
+	char vlan_why[64];         /* PVE_UNRESOLVED: why (pv_why) */
+	/* any vlan.mode */
+	int vlan_pon;              /* the one PON VID of the OLT's rules as last read; 0 not
+				    * read, none or several */
+	unsigned vlan_changes;     /* changes of the OLT's VID (pvid) or rules (auto) */
+	/* vlan.mode auto (struct l2watch, l2hint.h) */
+	unsigned vlan_rule_events; /* the changes of the rules reported */
+	char vlan_old[L2_TEXT], vlan_new[L2_TEXT]; /* the last one: before and after */
 };
 
 enum { CFGEV_NONE, CFGEV_APPLIED, CFGEV_CONFIRMED, CFGEV_ROLLEDBACK };
@@ -85,6 +99,8 @@ enum {
 	TRAP_PON_RECOVERY,
 	TRAP_SAFE_MODE,
 	TRAP_VLAN_VID,
+	TRAP_VLAN_NORMAL,
+	TRAP_VLAN_RULES,
 	TRAP_N
 };
 
@@ -97,7 +113,7 @@ struct ev {
 
 /* Conditions with a raised/cleared state. EC_ALARM.. is a range of 7. */
 /* NOLINTNEXTLINE(cert-int09-c) */
-enum { EC_GPON, EC_ALARM, EC_OMCI = EC_ALARM + 7, EC_RXLOW, EC_LINK, EC_SAFE, EC_N };
+enum { EC_GPON, EC_ALARM, EC_OMCI = EC_ALARM + 7, EC_RXLOW, EC_LINK, EC_SAFE, EC_VLAN, EC_N };
 
 struct ev_det {
 	int started, seen_o5;
@@ -108,7 +124,8 @@ struct ev_det {
 		long long sent;
 	} c[EC_N];
 	int omci_pid, omci_skip;
-	unsigned omci_checks, omci_planned, rollbacks, rec_actions, vlan_events;
+	unsigned omci_checks, omci_planned, rollbacks, rec_actions, vlan_events, vlan_faults,
+	    vlan_rule_events;
 };
 
 struct ev_cfg {
@@ -117,7 +134,7 @@ struct ev_cfg {
 	int rx_low;       /* 0.01 dBm */
 };
 
-#define EV_MAX 16
+#define EV_MAX 20
 
 void ev_init(struct ev_det *d, long long now);
 /* Events for this snapshot, in order; returns how many (<= max). */

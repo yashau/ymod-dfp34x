@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "ctl.h"
+#include "pvid.h"
 #include "snmp_agent.h"
 #include "util.h"
 
@@ -223,6 +224,7 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 					       "sf", "sd",  "tx_too_long", "tx_mismatch" };
 	static const char *const rstates[6] = { "",           "idle",    "stalled",
 						"recovering", "blocked", "disabled" };
+	static const char *const vfaults[] = { "mismatch", "unresolved", "not_applied" };
 	const struct odi_stat *s = m->st;
 	struct out o = { buf, 0, cap, 0 };
 	char lab[48];
@@ -276,6 +278,23 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 	metric(&o, "odi_gpon_recovery_actions_total", "counter",
 	       "PON stall recovery actions (omci_app restarts, PON re-activations).",
 	       s->rec_actions, 0);
+
+	if (s->vlan_vid > 0)
+		metric(&o, "odi_vlan_vid", "gauge",
+		       "VID of omci_app's manual PVID (vlan.mode pvid).", s->vlan_vid, 0);
+	if (s->vlan_pon > 0)
+		metric(&o, "odi_vlan_olt_vid", "gauge",
+		       "PON VID of the OLT's rules for the LAN port, as last read.", s->vlan_pon, 0);
+	if (s->vlan_checked) {
+		head(&o, "odi_vlan_fault", "gauge",
+		     "VLAN fault raised (1) or not (0) (vlan.mode pvid).");
+		for (t = PVE_MISMATCH; t <= PVE_NOTAPPLIED; t++) {
+			snprintf(lab, sizeof(lab), "{reason=\"%s\"}", vfaults[t - PVE_MISMATCH]);
+			sample(&o, "odi_vlan_fault", lab, s->vlan_fault == t, 0);
+		}
+	}
+	metric(&o, "odi_vlan_changes_total", "counter",
+	       "Changes of the LAN port's VLAN by the OLT.", s->vlan_changes, 0);
 
 	if (s->optics_rc == 0) {
 		metric(&o, "odi_optics_temperature_celsius", "gauge", "Transceiver temperature.",

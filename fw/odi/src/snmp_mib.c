@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "confirm.h"
+#include "pvid.h"
 
 /* Object ids; the table maps them to OIDs. G_ALARM.. is a range of 7. */
 /* NOLINTNEXTLINE(cert-int09-c) */
@@ -46,11 +47,17 @@ enum {
 	S_SAFEMODE,
 	G_PVID,
 	G_OLTVID,
+	G_VLANFAULT,
+	G_VLANOLTVID,
+	G_VLANCHANGES,
 	E_ALARM,
 	E_REPEAT,
 	E_ACTION,
 	E_ATTEMPT,
-	E_VLAN /* E_*: accessible-for-notify, in traps only */
+	E_VLAN,
+	E_FROM,
+	E_OLD,
+	E_NEW /* E_*: accessible-for-notify, in traps only */
 };
 
 /* pfx 0: system (1.3.6.1.2.1.1.a.0); 1: odiObjects (PEN.1.a.b.0). */
@@ -59,21 +66,22 @@ struct ent {
 };
 
 static const struct ent tab[] = {
-	{ 0, 1, 0, SYS_DESCR },    { 0, 2, 0, SYS_OBJECTID }, { 0, 3, 0, SYS_UPTIME },
-	{ 0, 4, 0, SYS_CONTACT },  { 0, 5, 0, SYS_NAME },     { 0, 6, 0, SYS_LOCATION },
-	{ 1, 1, 1, G_STATE },      { 1, 1, 2, G_DURATION },   { 1, 1, 3, G_LASTCHANGE },
-	{ 1, 1, 4, G_ALARM },      { 1, 1, 5, G_ALARM + 1 },  { 1, 1, 6, G_ALARM + 2 },
-	{ 1, 1, 7, G_ALARM + 3 },  { 1, 1, 8, G_ALARM + 4 },  { 1, 1, 9, G_ALARM + 5 },
-	{ 1, 1, 10, G_ALARM + 6 }, { 1, 1, 11, G_OLTMODE },   { 1, 1, 12, G_SERIAL },
-	{ 1, 1, 13, G_SD },        { 1, 1, 14, G_SYNC },      { 1, 1, 15, G_INOCT },
-	{ 1, 1, 16, G_OUTOCT },    { 1, 1, 17, G_RECSTATE },  { 1, 1, 18, G_RECACTIONS },
-	{ 1, 1, 19, G_PVID },      { 1, 1, 20, G_OLTVID },    { 1, 2, 1, O_TEMP },
-	{ 1, 2, 2, O_VOLT },       { 1, 2, 3, O_BIAS },       { 1, 2, 4, O_TX },
-	{ 1, 2, 5, O_RX },         { 1, 3, 1, S_VERSION },    { 1, 3, 2, S_STOCKBASE },
-	{ 1, 3, 3, S_RUNBANK },    { 1, 3, 4, S_COMMITBANK }, { 1, 3, 5, S_FWTRIAL },
-	{ 1, 3, 6, S_UPTIME },     { 1, 3, 7, S_OMCIRUN },    { 1, 3, 8, S_OMCIRESTARTS },
-	{ 1, 3, 9, S_CFGSTATE },   { 1, 3, 10, S_CFGEVENT },  { 1, 3, 11, S_CFGEVENTTIME },
-	{ 1, 3, 12, S_LINKDROP },  { 1, 3, 13, S_SAFEMODE },
+	{ 0, 1, 0, SYS_DESCR },     { 0, 2, 0, SYS_OBJECTID },   { 0, 3, 0, SYS_UPTIME },
+	{ 0, 4, 0, SYS_CONTACT },   { 0, 5, 0, SYS_NAME },       { 0, 6, 0, SYS_LOCATION },
+	{ 1, 1, 1, G_STATE },       { 1, 1, 2, G_DURATION },     { 1, 1, 3, G_LASTCHANGE },
+	{ 1, 1, 4, G_ALARM },       { 1, 1, 5, G_ALARM + 1 },    { 1, 1, 6, G_ALARM + 2 },
+	{ 1, 1, 7, G_ALARM + 3 },   { 1, 1, 8, G_ALARM + 4 },    { 1, 1, 9, G_ALARM + 5 },
+	{ 1, 1, 10, G_ALARM + 6 },  { 1, 1, 11, G_OLTMODE },     { 1, 1, 12, G_SERIAL },
+	{ 1, 1, 13, G_SD },         { 1, 1, 14, G_SYNC },        { 1, 1, 15, G_INOCT },
+	{ 1, 1, 16, G_OUTOCT },     { 1, 1, 17, G_RECSTATE },    { 1, 1, 18, G_RECACTIONS },
+	{ 1, 1, 19, G_PVID },       { 1, 1, 20, G_OLTVID },      { 1, 1, 21, G_VLANFAULT },
+	{ 1, 1, 22, G_VLANOLTVID }, { 1, 1, 23, G_VLANCHANGES }, { 1, 2, 1, O_TEMP },
+	{ 1, 2, 2, O_VOLT },        { 1, 2, 3, O_BIAS },         { 1, 2, 4, O_TX },
+	{ 1, 2, 5, O_RX },          { 1, 3, 1, S_VERSION },      { 1, 3, 2, S_STOCKBASE },
+	{ 1, 3, 3, S_RUNBANK },     { 1, 3, 4, S_COMMITBANK },   { 1, 3, 5, S_FWTRIAL },
+	{ 1, 3, 6, S_UPTIME },      { 1, 3, 7, S_OMCIRUN },      { 1, 3, 8, S_OMCIRESTARTS },
+	{ 1, 3, 9, S_CFGSTATE },    { 1, 3, 10, S_CFGEVENT },    { 1, 3, 11, S_CFGEVENTTIME },
+	{ 1, 3, 12, S_LINKDROP },   { 1, 3, 13, S_SAFEMODE },
 };
 #define NTAB ((int)(sizeof(tab) / sizeof(tab[0])))
 
@@ -184,6 +192,17 @@ static int get(int id, const struct mib_ctx *c, struct snmp_val *v)
 	case G_RECACTIONS: v_uint(v, SNMP_COUNTER32, s->rec_actions); break;
 	case G_PVID: v_int(v, s->vlan_vid); break;
 	case G_OLTVID: v_int(v, s->vlan_olt); break;
+	case G_VLANFAULT:
+		if (!s->vlan_checked)
+			return -1;
+		v_int(v, s->vlan_fault);
+		break;
+	case G_VLANOLTVID:
+		if (!s->vlan_pon)
+			return -1;
+		v_int(v, s->vlan_pon);
+		break;
+	case G_VLANCHANGES: v_uint(v, SNMP_COUNTER32, s->vlan_changes); break;
 	case G_OLTMODE: v_int(v, c->olt_mode); break;
 	case G_SERIAL: v_str(v, c->gpon_sn); break;
 	case G_SD:
@@ -370,7 +389,8 @@ size_t snmp_answer(const uint8_t *in, size_t len, uint8_t *out, size_t cap, cons
 }
 
 /* Each notification's objects (besides sysUpTime.0 and snmpTrapOID.0;
- * odiEventRepeat ends every one of ours). */
+ * odiEventRepeat ends every one of ours; odiVlanVid appends one more, as
+ * RFC 3416 4.2.6 allows, since its OBJECTS can no longer change). */
 #define TRAP_OBJS 3
 static const uint8_t trap_objs[TRAP_N][TRAP_OBJS] = {
 	[TRAP_GPON_DOWN] = { G_STATE, G_LASTCHANGE },
@@ -386,7 +406,9 @@ static const uint8_t trap_objs[TRAP_N][TRAP_OBJS] = {
 	[TRAP_LINK_RESTORED] = { G_STATE, 0 },
 	[TRAP_PON_RECOVERY] = { E_ACTION, E_ATTEMPT }, /* ev->repeat is the attempt */
 	[TRAP_SAFE_MODE] = { S_SAFEMODE, 0 },
-	[TRAP_VLAN_VID] = { E_VLAN, G_PVID, G_OLTVID },
+	[TRAP_VLAN_VID] = { E_VLAN, G_PVID, G_OLTVID }, /* and E_FROM */
+	[TRAP_VLAN_NORMAL] = { G_PVID, G_OLTVID },
+	[TRAP_VLAN_RULES] = { E_OLD, E_NEW },
 };
 
 static void obj_oid(int id, struct snmp_oid *o)
@@ -439,14 +461,23 @@ size_t snmp_trap(uint8_t *out, size_t cap, const struct mib_ctx *c, const struct
 	v.o = &t;
 	bad |= snmp_enc_vb(&e, &o, &v);
 	if (ev->trap != TRAP_COLDSTART) {
-		for (k = 0; k <= TRAP_OBJS; k++) {
-			int id = k < TRAP_OBJS ? trap_objs[ev->trap][k] : E_REPEAT;
+		for (k = 0; k <= TRAP_OBJS + 1; k++) {
+			int id = k < TRAP_OBJS               ? trap_objs[ev->trap][k]
+				 : k == TRAP_OBJS            ? E_REPEAT
+				 : ev->trap == TRAP_VLAN_VID ? E_FROM
+							     : 0;
 
 			if (!id)
 				continue;
 			obj_oid(id, &o);
 			if (id == E_ALARM || id == E_ACTION || id == E_VLAN)
 				v_int(&v, ev->arg);
+			else if (id == E_FROM)
+				v_int(&v, ev->arg == PVE_LEARNED || ev->arg == PVE_INEFFECT
+					      ? c->st->vlan_from
+					      : 0);
+			else if (id == E_OLD || id == E_NEW)
+				v_str(&v, id == E_OLD ? c->st->vlan_old : c->st->vlan_new);
 			else if (id == E_ATTEMPT)
 				v_uint(&v, SNMP_GAUGE32, ev->repeat);
 			else if (id == E_REPEAT)
