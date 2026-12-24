@@ -186,7 +186,7 @@ def main():
         text = text.replace(a, b)
     with open(".profile", "w") as f:
         f.write(text)
-    logo, dead = "/_/ /  / / /_/ / /_/ /", "FAULT  "
+    logo, dead = "/ /_/ / /  / / /_/ / /_/ /", "odi daemon is not running"
     for name, argv, extra, want in (
             ("ash login over SSH", ["-ash"], {"SSH_TTY": "/dev/pts/0"}, 1),
             ("ash login on the console", ["-ash"], {}, 0),

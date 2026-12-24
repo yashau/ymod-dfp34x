@@ -286,7 +286,7 @@ with open(ROOT + "/.yash_profile") as f:
 check(".yash_profile reads /etc/profile", text.count("\n. /etc/profile\n") == 1)
 with open(TMP + "/home/.yash_profile", "w") as f:
     f.write(text.replace(". /etc/profile", ". " + TMP + "/profile"))
-LOGO = "/_/ /  / / /_/ / /_/ /"
+LOGO = "/ /_/ / /  / / /_/ / /_/ /"
 DEAD = "odi daemon is not running: no monitoring, log or traps"
 SSH = {"SSH_TTY": "/dev/pts/0"}
 
@@ -306,6 +306,7 @@ s.close()
 s = Session("xterm", rc, args=(), arg0="-yash")
 check("a login that is not SSH's: the prompt", s.expect(prompt), s)
 check("a login that is not SSH's: no message", LOGO not in plain(s.out), s)
+bare = plain(s.out).split(prompt)[0]  # yash's own mark of a line's start
 s.close()
 
 s = Session("xterm", rc, args=("-c", "echo only"), extra=SSH)
@@ -345,7 +346,7 @@ for name, body in (("failing", "#!/bin/sh\necho broken >&2\nexit 1\n"), ("missin
         os.chmod(TMP + "/bin/odi", 0o755)
     s = Session("xterm", rc, args=(), arg0="-yash", extra=SSH)
     check("odi %s: the prompt" % name, s.expect(prompt), s)
-    check("odi %s: no other text" % name, plain(s.out).split(prompt)[0].strip() == "", s)
+    check("odi %s: no other text" % name, plain(s.out).split(prompt)[0] == bare, s)
     s.close()
 
 if fails:
