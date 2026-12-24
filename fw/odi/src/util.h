@@ -51,6 +51,7 @@ enum {
 	P_TRIALLOST,   /* run dir: that marker, once its trial has failed */
 	P_ROLLED,      /* config dir: why a config was rolled back with a reboot (ctl.h) */
 	P_ROLLWHY,     /* run dir: ... without one */
+	P_BANKSET,     /* run dir: odi's last write of a bank variable (fw.c) */
 	P_OLDVID,      /* run dir: VLANs the OLT moved the service away from (attnd.h) */
 	P_NPATHS
 };

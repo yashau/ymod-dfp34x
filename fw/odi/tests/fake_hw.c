@@ -1124,7 +1124,7 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 		static const char vars[] = "bootdelay=1\0sw_active=0\0sw_version0=V1\0";
 		const char *ta = getenv("FAKE_TRYACTIVE"), *cm = getenv("FAKE_COMMIT");
 		size_t o = 4 + sizeof(vars) - 1;
-		char cf[8];
+		char cf[8], tf[8];
 		long cn;
 		uint32_t c;
 
@@ -1139,6 +1139,12 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 		memset(envblob, 0, sizeof(envblob));
 		memcpy(envblob + 4, vars, sizeof(vars));
 		o += (size_t)snprintf((char *)envblob + o, 32, "sw_commit=%s", cm ? cm : "0") + 1;
+		/* the same for sw_tryactive */
+		if ((cn = root_file("/fake/sw_tryactive", tf, sizeof(tf) - 1)) > 0) {
+			tf[cn] = 0;
+			tf[strcspn(tf, "\n")] = 0;
+			ta = tf;
+		}
 		if (ta)
 			snprintf((char *)envblob + o, 32, "sw_tryactive=%s", ta);
 		c = crc32_ieee(envblob + 4, sizeof(envblob) - 4);
@@ -1378,6 +1384,15 @@ static int fk_run(void *ctx, char *const argv[])
 		fprintf(f, "%s\n", argv[3]);
 		if (fclose(f))
 			return 5;
+	}
+	/* sw_tryactive only where the test keeps that file */
+	if (root && i == 4 && !strcmp(argv[1], "setenv") && !strcmp(argv[2], "sw_tryactive")) {
+		snprintf(p, sizeof(p), "%s/fake/sw_tryactive", root);
+		if ((f = fopen(p, "r+"))) {
+			fprintf(f, "%s\n", argv[3]);
+			if (fclose(f))
+				return 5;
+		}
 	}
 	return 0;
 }

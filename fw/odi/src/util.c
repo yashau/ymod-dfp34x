@@ -67,6 +67,7 @@ const char *odi_path(int which)
 		[P_TRIALLOST] = "trial-failed",
 		[P_ROLLED] = "odi.rolledback",
 		[P_ROLLWHY] = "rolledback",
+		[P_BANKSET] = "bank-set",
 		[P_OLDVID] = "old-vlans",
 	};
 	const char *dir;
