@@ -2132,6 +2132,55 @@ static void test_fw_banks(void)
 	CHECK(strstr(err, "no k0") != NULL);
 }
 
+/* A bank's image with any one byte wrong, or cut anywhere (the seed is a
+ * yMod image from tests/mkbank.py): an answer, never a read outside it. */
+static unsigned char im_buf[8192];
+static size_t im_n;
+
+static long im_read(void *ctx, int num, unsigned long off, void *buf, unsigned long len)
+{
+	int inside = off <= im_n && len <= im_n - off;
+
+	(void)ctx;
+	(void)num;
+	CHECK(inside);
+	if (!inside)
+		return -EINVAL;
+	memcpy(buf, im_buf + off, len);
+	return (long)len;
+}
+
+static void test_fw_image(void)
+{
+	static const char want[] = "yMod 0.1.0-debug+gba9876543210";
+	FILE *f = fopen("fuzz/corpus/image/ymod", "rb");
+	struct hw_ro h = { 0 };
+	char t[FW_TEXT];
+	size_t k, whole;
+	int broken = 0;
+
+	CHECK(f != NULL);
+	if (!f)
+		return;
+	whole = im_n = fread(im_buf, 1, sizeof(im_buf), f);
+	fclose(f);
+	h.mtd_read = im_read;
+	fw_image_text(&h, 5, im_n, t, sizeof(t));
+	CHECK_STR(t, want);
+	for (k = 0; k < whole; k++) {
+		im_buf[k] ^= 0xff;
+		fw_image_text(&h, 5, im_n, t, sizeof(t));
+		im_buf[k] ^= 0xff;
+		CHECK(t[0] != 0);
+		broken += !strcmp(t, "no valid image");
+	}
+	CHECK(broken > 100);
+	for (im_n = 0; im_n < whole; im_n++) {
+		fw_image_text(&h, 5, im_n, t, sizeof(t));
+		CHECK_STR(t, "no valid image");
+	}
+}
+
 /* ---- storm drift (the daemon's re-assert check) ---- */
 
 /* ---- trial guard ---- */
@@ -2880,6 +2929,7 @@ int main(void)
 	test_flash();
 	test_import();
 	test_fw_banks();
+	test_fw_image();
 	test_storm_drift();
 	test_mgmt_trap();
 	test_apply_l2();

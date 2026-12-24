@@ -178,24 +178,41 @@ struct answers {
 	struct xmlvals x;
 };
 
-static void prepare(struct answers *a)
+/* The running config into ca, and the versions the OLT is told. */
+static void versions(const struct hw_ro *h, struct omci_vers *v)
 {
 	static struct envpair ep;
-	struct hw_ro ro = hw_readonly(odi_hw());
 	const char *env[2] = { NULL, NULL };
+
+	/* what this boot runs, not an apply waiting for the next one */
+	if (load_running(&ca) < 0)
+		cfg_init(&ca); /* a broken file: answer the defaults */
+	if (env_load(h, &ep) == 0 && ep.pick >= 0) {
+		env[0] = env_get(&ep.e[ep.pick], "sw_version0");
+		env[1] = env_get(&ep.e[ep.pick], "sw_version1");
+	}
+	omci_versions(&ca, env, v);
+}
+
+void flash_sw_version(const struct hw_ro *h, int bank, char *out, size_t cap)
+{
+	struct omci_vers v;
+
+	if (override(bank ? "OMCI_SW_VER2" : "OMCI_SW_VER1", out, cap))
+		return;
+	versions(h, &v);
+	snprintf(out, cap, "%s", v.sw[bank != 0]);
+}
+
+static void prepare(struct answers *a)
+{
+	struct hw_ro ro = hw_readonly(odi_hw());
 	char e[160];
 
 	if (a->loaded)
 		return;
 	a->loaded = 1;
-	/* what this boot runs, not an apply waiting for the next one */
-	if (load_running(&ca) < 0)
-		cfg_init(&ca); /* a broken file: answer the defaults */
-	if (env_load(&ro, &ep) == 0 && ep.pick >= 0) {
-		env[0] = env_get(&ep.e[ep.pick], "sw_version0");
-		env[1] = env_get(&ep.e[ep.pick], "sw_version1");
-	}
-	omci_versions(&ca, env, &a->v);
+	versions(&ro, &a->v);
 	memset(&a->x, 0, sizeof(a->x));
 	if (xml_read_file(odi_path(P_XML_HS), &a->x, e, sizeof(e)) < 0)
 		memset(&a->x, 0, sizeof(a->x));

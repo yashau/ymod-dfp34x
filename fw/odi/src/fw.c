@@ -10,7 +10,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "flash.h"
 #include "guard.h"
+#include "image.h"
 #include "md5.h"
 #include "show.h"
 #include "util.h"
@@ -41,6 +43,7 @@ int fw_banks(const struct hw_ro *h, struct banks *b, char *err, size_t cap)
 	int k, root = -1;
 
 	b->kmtd[0] = b->kmtd[1] = b->rmtd[0] = b->rmtd[1] = -1;
+	b->rsize[0] = b->rsize[1] = 0;
 	if ((n = h->read_file(h->ctx, "/proc/mtd", mtd, sizeof(mtd) - 1)) <= 0) {
 		snprintf(err, cap, "/proc/mtd not readable");
 		return -1;
@@ -54,8 +57,11 @@ int fw_banks(const struct hw_ro *h, struct banks *b, char *err, size_t cap)
 		if (mtd_line(line, &idx, &size, &nm))
 			continue;
 		for (k = 0; k < 4; k++)
-			if (!strncmp(nm, names[k], strlen(names[k])))
+			if (!strncmp(nm, names[k], strlen(names[k]))) {
 				*(k & 1 ? &b->rmtd[k / 2] : &b->kmtd[k / 2]) = idx;
+				if (k & 1)
+					b->rsize[k / 2] = size;
+			}
 	}
 	if (b->kmtd[0] < 0 || b->kmtd[1] < 0 || b->rmtd[0] < 0 || b->rmtd[1] < 0) {
 		snprintf(err, cap, "/proc/mtd has no k0, r0, k1 and r1 partitions");
@@ -154,23 +160,20 @@ static int all_of(const char *s, size_t min, size_t max, const char *set)
 
 #define HEX "0123456789abcdef"
 #define DIGITS "0123456789"
+#define VERSION_CHARS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" DIGITS "._+-"
 
-/* key = "string" or key = integer, one per line; '#' comments. */
-int fw_manifest_read(const char *path, int sidecar, struct manifest *m, char *err, size_t cap)
+/* key = "string" or key = integer, one per line; '#' comments. Closes f. */
+static int manifest_parse(FILE *f, const char *path, int sidecar, struct manifest *m, char *err,
+			  size_t cap)
 {
 	static const char *const keys[] = {
 		"device",     "version",      "commit",         "build_time", "payload_sha256",
 		"image_size", "image_sha256", "partition_size", "padded_md5", NULL
 	};
 	char line[256], seen[9] = { 0 }, *v[9] = { 0 }, val[9][80];
-	FILE *f = fopen(path, "r");
 	int ln = 0, k, need = sidecar ? 9 : 5;
 
 	memset(m, 0, sizeof(*m));
-	if (!f) {
-		snprintf(err, cap, "%s: %s", path, strerror(errno));
-		return -1;
-	}
 	while (fgets(line, sizeof(line), f)) {
 		char *key = line, *eq, *val_s, *end;
 
@@ -214,9 +217,8 @@ int fw_manifest_read(const char *path, int sidecar, struct manifest *m, char *er
 			return -1;
 		}
 	if (!all_of(v[0], 1, sizeof(m->device) - 1, "abcdefghijklmnopqrstuvwxyz" DIGITS "-") ||
-	    !all_of(v[1], 1, 64,
-		    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" DIGITS "._+-") ||
-	    !all_of(v[2], 40, 40, HEX) || !all_of(v[3], 1, 12, DIGITS) || !all_of(v[4], 64, 64, HEX) ||
+	    !all_of(v[1], 1, 64, VERSION_CHARS) || !all_of(v[2], 40, 40, HEX) ||
+	    !all_of(v[3], 1, 12, DIGITS) || !all_of(v[4], 64, 64, HEX) ||
 	    (sidecar && (!all_of(v[5], 1, 9, DIGITS) || !all_of(v[6], 64, 64, HEX) ||
 			 !all_of(v[7], 1, 9, DIGITS) || !all_of(v[8], 32, 32, HEX)))) {
 		snprintf(err, cap, "%s: a value is malformed", path);
@@ -236,6 +238,17 @@ int fw_manifest_read(const char *path, int sidecar, struct manifest *m, char *er
 	return 0;
 }
 
+int fw_manifest_read(const char *path, int sidecar, struct manifest *m, char *err, size_t cap)
+{
+	FILE *f = fopen(path, "r");
+
+	if (!f) {
+		snprintf(err, cap, "%s: %s", path, strerror(errno));
+		return -1;
+	}
+	return manifest_parse(f, path, sidecar, m, err, cap);
+}
+
 static void when(long long t, char *buf, size_t cap)
 {
 	time_t tt = (time_t)t;
@@ -245,16 +258,21 @@ static void when(long long t, char *buf, size_t cap)
 		snprintf(buf, cap, "%lld", t);
 }
 
-int fw_print_version(const char *odi_version, FILE *o)
+/* The running image's. */
+static const char *own_manifest(void)
 {
 	const char *path = getenv("ODI_MANIFEST");
+
+	return path ? path : "/etc/odi/manifest";
+}
+
+int fw_print_version(const char *odi_version, FILE *o)
+{
 	struct manifest m;
 	char err[160], t[40];
 
 	fprintf(o, "odi         %s\n", odi_version);
-	if (!path)
-		path = "/etc/odi/manifest";
-	if (fw_manifest_read(path, 0, &m, err, sizeof(err))) {
+	if (fw_manifest_read(own_manifest(), 0, &m, err, sizeof(err))) {
 		fprintf(o, "image       no valid manifest (%s)\n", err);
 		return 1;
 	}
@@ -272,6 +290,97 @@ static const struct envblob *env_now(const struct hw_ro *h)
 	if (env_load(h, &ep) || ep.pick < 0)
 		return NULL;
 	return &ep.e[ep.pick];
+}
+
+void fw_image_text(const struct hw_ro *h, int num, unsigned long size, char *out, size_t cap)
+{
+	char text[2048], ver[65], err[160];
+	struct manifest m;
+	FILE *f;
+
+	switch (img_read(h, num, size, text, sizeof(text))) {
+	case IMG_ODI:
+		if (text[0] && (f = fmemopen(text, strlen(text), "r")) &&
+		    !manifest_parse(f, "manifest", 0, &m, err, sizeof(err)))
+			snprintf(out, cap, "yMod %s", m.version);
+		else
+			snprintf(out, cap, "yMod, version unknown");
+		break;
+	case IMG_STOCK:
+		stock_base(text, ver, sizeof(ver));
+		if (strcmp(ver, "unknown") && all_of(ver, 1, sizeof(ver) - 1, VERSION_CHARS))
+			snprintf(out, cap, "stock %s", ver);
+		else
+			snprintf(out, cap, "stock, version unknown");
+		break;
+	case IMG_OTHER: snprintf(out, cap, "unknown firmware"); break;
+	case IMG_FORMAT: snprintf(out, cap, "unknown (not a squashfs 4.0 LZMA image)"); break;
+	case IMG_UNREAD: snprintf(out, cap, "unknown (mtd%d not readable)", num); break;
+	case IMG_BAD:
+	default: snprintf(out, cap, "no valid image"); break;
+	}
+}
+
+static void own_text(char *out, size_t cap)
+{
+	struct manifest m;
+	char err[160];
+
+	if (fw_manifest_read(own_manifest(), 0, &m, err, sizeof(err)))
+		snprintf(out, cap, "yMod, version unknown");
+	else
+		snprintf(out, cap, "yMod %s", m.version);
+}
+
+/* The bank a variable names, or -1. */
+static int env_bank(const struct envblob *env, const char *name)
+{
+	const char *v = env ? env_get(env, name) : NULL;
+
+	return v && (*v == '0' || *v == '1') && !v[1] ? *v - '0' : -1;
+}
+
+void fw_banks_lines(const struct hw_ro *h, FILE *o)
+{
+	const struct envblob *env = env_now(h);
+	int commit = env_bank(env, "sw_commit"), armed = env_bank(env, "sw_tryactive"), k;
+	char t[FW_TEXT], err[128];
+	struct banks b;
+
+	if (fw_banks(h, &b, err, sizeof(err))) {
+		fprintf(o, "%-12s(%s)\n", "banks", err);
+		return;
+	}
+	fprintf(o, "%-12s", "banks");
+	for (k = 0; k < 2; k++) {
+		const char *sep = " (";
+
+		if (k == b.running)
+			own_text(t, sizeof(t));
+		else
+			fw_image_text(h, b.rmtd[k], b.rsize[k], t, sizeof(t));
+		fprintf(o, "%s%d: %s", k ? "; " : "", k, t);
+		if (k == b.running) {
+			fprintf(o, "%srunning", sep);
+			sep = ", ";
+		}
+		if (k == commit) {
+			fprintf(o, "%scommitted", sep);
+			sep = ", ";
+		}
+		if (k == armed) {
+			fprintf(o, "%strial at the next boot", sep);
+			sep = ", ";
+		}
+		if (*sep == ',')
+			fputc(')', o);
+	}
+	fprintf(o, "%s\n",
+		!env         ? "; U-Boot environment not readable"
+		: commit < 0 ? "; no bank committed"
+			     : "");
+	flash_sw_version(h, b.running, t, sizeof(t));
+	fprintf(o, "%-12s%s\n", "olt version", t);
 }
 
 int trial_load(int which, struct trial *t)
@@ -555,24 +664,17 @@ int fw_commit(const struct hw *h, FILE *o)
 
 int fw_status(const struct hw_ro *h, FILE *o)
 {
-	static const char *const vars[] = { "sw_commit",   "sw_tryactive", "sw_active",
-					    "sw_version0", "sw_version1",  NULL };
 	const struct envblob *env;
 	struct banks b;
 	char err[128];
-	int k;
 
 	if (fw_banks(h, &b, err, sizeof(err)))
 		return fail(o, "%s", err);
 	fprintf(o, "running     bank %d (mtd%d kernel, mtd%d rootfs)\n", b.running,
 		b.kmtd[b.running], b.rmtd[b.running]);
+	fw_banks_lines(h, o);
 	if (!(env = env_now(h)))
 		return fail(o, "%s", "the U-Boot environment is not readable");
-	for (k = 0; vars[k]; k++) {
-		const char *v = env_get(env, vars[k]);
-
-		fprintf(o, "%-12s%s\n", vars[k], v ? v : "-");
-	}
 	if (env_get(env, "sw_commit"))
 		guard_status(h, b.running, (int)str_num(env_get(env, "sw_commit"), -1, 1), o);
 	return 0;

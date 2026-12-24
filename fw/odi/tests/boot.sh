@@ -1546,7 +1546,7 @@ rm -f "$T/run/daemon.pid"
 # -- odi system firmware
 run 0 system firmware status
 has '^running     bank 0 (mtd4 kernel, mtd5 rootfs)$' "$T/out"
-has '^sw_commit   0$' "$T/out"
+has '^banks       0: yMod.* (running, committed); 1: no valid image$' "$T/out"
 head -c 40000 /dev/urandom >"$T/img"
 md5=$( (cat "$T/img"; head -c 25536 /dev/zero | tr '\0' '\377') | md5sum | cut -d' ' -f1)
 # the build's sidecar manifest (fw/scripts/assemble-rootfs.sh writes it)

@@ -11,6 +11,7 @@
 #include "ctl.h"
 #include "dns.h"
 #include "extvlan.h"
+#include "fw.h"
 #include "l2hint.h"
 #include "apply.h"
 #include "attn.h"
@@ -307,28 +308,6 @@ static void sfp_app_line(FILE *out)
 			"sfp app", count, count == 1 ? "" : "s", last);
 }
 
-static void banks_line(const struct hw_ro *h, FILE *out)
-{
-	static struct envpair ep;
-	const struct envblob *e;
-	const char *v;
-	static const char *const keys[] = { "sw_active",   "sw_commit",   "sw_tryactive",
-					    "sw_version0", "sw_version1", NULL };
-	int k;
-
-	if (env_load(h, &ep) || ep.pick < 0) {
-		fprintf(out, "%-12s(U-Boot environment not readable)\n", "banks");
-		return;
-	}
-	e = &ep.e[ep.pick];
-	fprintf(out, "%-12s", "banks");
-	for (k = 0; keys[k]; k++) {
-		v = env_get(e, keys[k]);
-		fprintf(out, "%s%s=%s", k ? " " : "", keys[k], v ? v : "-");
-	}
-	fprintf(out, "\n");
-}
-
 static void confirm_line(FILE *out)
 {
 	char buf[256];
@@ -459,7 +438,7 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 		fprintf(out, "%-12srunning (pid %d)\n", "omci_app", pid);
 	else
 		fprintf(out, "%-12snot running\n", "omci_app");
-	banks_line(h, out);
+	fw_banks_lines(h, out);
 	confirm_line(out);
 	show_reboot_line(out);
 	at_show(out);
