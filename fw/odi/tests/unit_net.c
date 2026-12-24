@@ -1380,7 +1380,7 @@ void test_rate(void)
 	CHECK(fake.rate == -500000);
 	memset(&t, 0, sizeof(t));
 	ppb = 400000;
-	CHECK(sntp_rate(&t, 200 * 1800, 1800, &ppb) == SR_SET && ppb == RATE_MAX);
+	CHECK(sntp_rate(&t, 360000, 1800, &ppb) == SR_SET && ppb == RATE_MAX);
 
 	/* a slew that is not done at the next sync: what is left of it is
 	 * not drift */
