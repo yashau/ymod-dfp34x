@@ -151,6 +151,29 @@ long long sntp_retry_ms(int fails, long long interval_ms, int synced)
 	return w < cap ? w : cap;
 }
 
+int sntp_rate(struct tstate *t, long long drift_us, long long now, long *ppb)
+{
+	long long s = now - t->span_mono, sum = t->span_us + drift_us, rate, w;
+
+	if (s < RATE_SPAN) {
+		t->span_us = sum;
+		return SR_WAIT;
+	}
+	t->span_mono = now;
+	t->span_us = 0;
+	/* 1 us in 1 s is 1000 ppb; the first check keeps sum * 1000 in range */
+	if (sum / s > 2 * RATE_ODD / 1000 || sum / s < -2 * RATE_ODD / 1000)
+		return SR_BAD;
+	rate = sum * 1000 / s;
+	if (*ppb + rate > RATE_ODD || *ppb + rate < -RATE_ODD)
+		return SR_BAD;
+	w = t->rate_s + s < RATE_MEMORY ? t->rate_s + s : RATE_MEMORY;
+	rate = *ppb + (s < w ? rate * s / w : rate);
+	*ppb = (long)(rate > RATE_MAX ? RATE_MAX : rate < -RATE_MAX ? -RATE_MAX : rate);
+	t->rate_s = (int)w;
+	return SR_SET;
+}
+
 /* ---- the client ---- */
 
 void sntp_init(struct sntpc *c)
@@ -270,15 +293,58 @@ void sntp_tick(struct sntpc *c, const struct hw *h, struct dnsc *d, long long no
 	c->sent_ms = now;
 }
 
+/* After the clock was set: correct its rate by the drift since the last
+ * sync. A span is one server's: what two servers differ by is not drift. */
+static void learn(struct tstate *t, const struct hw *h, long long drift_us, long long now, int same)
+{
+	long ppb;
+	int rc;
+
+	if (!same || h->clock_rate(h->ctx, &ppb)) {
+		t->span_mono = now;
+		t->span_us = 0;
+		return;
+	}
+	rc = sntp_rate(t, drift_us, now, &ppb);
+	if (rc == SR_BAD)
+		odi_log(LS_DEBUG, "ntp", NULL, "%s: no clock drifts that far: rate kept", t->server);
+	if (rc == SR_SET && (rc = h->clock_rate_set(h->ctx, ppb))) {
+		t->rate_s = 0; /* not in force: nothing learned */
+		odi_log(LS_WARNING, "ntp", NULL, "setting the clock's rate: %s", strerror(-rc));
+	}
+}
+
+int sntp_set(const struct sntpc *c, const struct hw *h, struct tstate *t, long long off_us,
+	     long long now)
+{
+	int act = sntp_action(!c->synced, off_us, c->step_us), rc, same;
+	long long left;
+
+	/* what the last slew has still to apply is not drift; read it before
+	 * the clock is set, which ends that slew */
+	same = c->synced && t->span_mono && !strcmp(t->server, c->server) &&
+	       !h->clock_slew_left(h->ctx, &left);
+	rc = act == SA_STEP ? h->clock_step(h->ctx, off_us) : h->clock_slew(h->ctx, off_us);
+	if (rc)
+		return rc;
+	learn(t, h, same ? off_us - left : 0, now, same);
+	t->st = TS_SYNCED;
+	snprintf(t->server, sizeof(t->server), "%s", c->server);
+	t->offset_us = off_us;
+	t->stepped = act == SA_STEP;
+	return 0;
+}
+
 int sntp_input(struct sntpc *c, const struct hw *h, long long now)
 {
 	unsigned char p[512];
 	struct sntp_reply r;
 	struct tstate t;
 	long long t4, off, delay;
-	char sd[200] = "", o[24], dl[24], st[8], a[16];
+	char sd[LOG_SD_MAX + 1] = "", o[24], dl[24], st[8], a[16], ppm[24] = "?";
 	ssize_t n;
-	int e, act, rc, bound;
+	long ppb;
+	int e, rc, bound;
 
 	for (;;) {
 		if ((n = recv(c->fd, p, sizeof(p), 0)) < 0) {
@@ -305,8 +371,8 @@ int sntp_input(struct sntpc *c, const struct hw *h, long long now)
 	}
 	sntp_offset(c->t1_us, r.t2_us, r.t3_us, t4, &off, &delay);
 	bound = sntp_delay(delay, clock_step_us(), &delay);
-	act = sntp_action(!c->synced, off, c->step_us);
-	rc = act == SA_STEP ? h->clock_step(h->ctx, off) : h->clock_slew(h->ctx, off);
+	tstate_load(&t);
+	rc = sntp_set(c, h, &t, off, mono_now());
 	if (rc) {
 		char m[64];
 
@@ -317,12 +383,9 @@ int sntp_input(struct sntpc *c, const struct hw *h, long long now)
 	sntp_close(c);
 	if (c->on_sync)
 		c->on_sync(); /* the sync's own line is stamped synced */
-	tstate_load(&t);
-	t.st = TS_SYNCED;
-	snprintf(t.server, sizeof(t.server), "%s", c->server);
+	if (!h->clock_rate(h->ctx, &ppb))
+		fmt_ppm(ppb, ppm, sizeof(ppm));
 	fmt_ipv4(c->addr, t.addr, sizeof(t.addr));
-	t.offset_us = off;
-	t.stepped = act == SA_STEP;
 	t.sync_real = h->clock_now(h->ctx) / 1000000;
 	t.sync_mono = mono_now();
 	t.next_mono = t.sync_mono + c->interval_ms / 1000;
@@ -334,12 +397,12 @@ int sntp_input(struct sntpc *c, const struct hw *h, long long now)
 	snprintf(st, sizeof(st), "%d", r.stratum);
 	snprintf(a, sizeof(a), "%s", t.addr);
 	log_sd(sd, sizeof(sd), "ntp", "server", c->server, "addr", a, "offset", o, "delay", dl,
-	       "stratum", st, "action", act == SA_STEP ? "step" : "slew",
+	       "stratum", st, "action", t.stepped ? "step" : "slew", "rate", ppm,
 	       /* last: what "delay" then is */
 	       bound ? "delayIs" : LOG_SD_END, "upperBound", LOG_SD_END);
-	odi_log(!c->synced || act == SA_STEP ? LS_NOTICE : LS_INFO, "ntp", sd, "%s %s by %s s (%s)",
-		c->synced ? "clock" : "first sync: clock", act == SA_STEP ? "stepped" : "slewed", o,
-		c->server);
+	odi_log(!c->synced || t.stepped ? LS_NOTICE : LS_INFO, "ntp", sd,
+		"%s %s by %s s (%s), rate %s ppm", c->synced ? "clock" : "first sync: clock",
+		t.stepped ? "stepped" : "slewed", o, c->server, ppm);
 	c->synced = 1;
 	c->fails = c->round_fails = 0;
 	c->next_ms = now + c->interval_ms;

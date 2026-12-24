@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
+#include <sys/timex.h>
 #include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -660,6 +661,41 @@ static int lx_clock_slew(void *ctx, long long delta_us)
 	return adjtime(&tv, NULL) < 0 ? -errno : 0;
 }
 
+static int lx_clock_slew_left(void *ctx, long long *us)
+{
+	struct timeval tv;
+
+	(void)ctx;
+	if (adjtime(NULL, &tv) < 0)
+		return -errno;
+	*us = (long long)tv.tv_sec * 1000000 + tv.tv_usec;
+	return 0;
+}
+
+/* The kernel's frequency is in 2^-16 ppm: 65536 is 1000 ppb. */
+static int lx_clock_rate(void *ctx, long *ppb)
+{
+	struct timex tx;
+
+	(void)ctx;
+	memset(&tx, 0, sizeof(tx));
+	if (adjtimex(&tx) < 0)
+		return -errno;
+	*ppb = (long)(((long long)tx.freq * 1000 + (tx.freq < 0 ? -32768 : 32768)) / 65536);
+	return 0;
+}
+
+static int lx_clock_rate_set(void *ctx, long ppb)
+{
+	struct timex tx;
+
+	(void)ctx;
+	memset(&tx, 0, sizeof(tx));
+	tx.modes = ADJ_FREQUENCY;
+	tx.freq = (long)(((long long)ppb * 65536 + (ppb < 0 ? -500 : 500)) / 1000);
+	return adjtimex(&tx) < 0 ? -errno : 0;
+}
+
 static int frame_fd = -1;
 
 static long lx_frame_recv(void *ctx, const char *ifname, unsigned char *buf, unsigned long cap,
@@ -807,6 +843,9 @@ struct hw *hw_linux(void)
 	h.clock_now = lx_clock_now;
 	h.clock_step = lx_clock_step;
 	h.clock_slew = lx_clock_slew;
+	h.clock_slew_left = lx_clock_slew_left;
+	h.clock_rate = lx_clock_rate;
+	h.clock_rate_set = lx_clock_rate_set;
 	h.frame_recv = lx_frame_recv;
 	h.sfp_app_recv = lx_sfp_app_recv;
 	return &h;

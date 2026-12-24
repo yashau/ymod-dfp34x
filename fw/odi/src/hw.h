@@ -63,6 +63,14 @@ struct hw {
 	long long (*clock_now)(void *ctx);
 	int (*clock_step)(void *ctx, long long delta_us);
 	int (*clock_slew)(void *ctx, long long delta_us);
+	/* What the last slew still has to apply (a step drops it). */
+	int (*clock_slew_left)(void *ctx, long long *us);
+	/* The correction of the clock's rate in force, in parts per billion
+	 * (positive: the clock is made to run faster), and setting it. The
+	 * kernel keeps it through steps and slews, until the reboot, and
+	 * limits it to +-500000. */
+	int (*clock_rate)(void *ctx, long *ppb);
+	int (*clock_rate_set)(void *ctx, long ppb);
 	/* The next frame received on ifname, without waiting: an AF_PACKET
 	 * socket for every protocol, bound to ifname on the first call
 	 * (ifname NULL closes it). Its first cap bytes go to buf, and *host

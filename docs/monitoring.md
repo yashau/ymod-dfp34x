@@ -333,7 +333,7 @@ sends the line to `/dev/log`. Besides the [events](#events):
 | MSGID | Severity | SD params | When |
 |---|---|---|---|
 | `gpon` | notice when O5 is entered or left, else info | `state`, `prev` (`O1`..`O7`) | every ONU state change (checked every 2 s) |
-| `ntp` | notice for the first sync and a step, info for a slew | `server`, `addr`, `offset`, `delay`, `stratum`, `action` (`step`, `slew`), `delayIs` | each sync. `delayIs="upperBound"`: the round trip was shorter than the clock's step (10 ms, the kernel's tick), so `delay` is that step, not a measurement |
+| `ntp` | notice for the first sync and a step, info for a slew | `server`, `addr`, `offset`, `delay`, `stratum`, `action` (`step`, `slew`), `rate`, `delayIs` | each sync. `rate` is the [rate correction](#the-clocks-rate) in force, ppm. `delayIs="upperBound"`: the round trip was shorter than the clock's step (10 ms, the kernel's tick), so `delay` is that step, not a measurement |
 | `ntp` | warning | `error` | a round in which no server answered |
 | `reassert` | warning | `what` (`stormControl`, `macTable`, `br0Port`), `count` | odi put back what something else changed; said the 1st, 2nd, 4th, 8th... time, for the OLT may undo it at every provisioning (`odi_reasserts_total` counts all) |
 | `vlanScan` | warning | | once: more than 32 different VLAN rules for the LAN port, so a change of the others is not seen |
@@ -483,6 +483,30 @@ minutes at most before the first sync).
 - The state is in `/var/run/odi/time`; [`odi show time`](odi-cli.md#odi-show-time)
   prints it.
 
+### The clock's rate
+
+The stick's clock runs fast or slow by some 100 ppm (0.2 s in 30 min). The
+daemon learns by how much and has the kernel correct it (`adjtimex`), so
+that a sync only has the rest to set:
+
+- The drift between syncs is measured over at least 15 min (shorter
+  intervals are added up) and added to the correction in force. The first
+  measurement counts in full, later ones by their share of the last 4 h: 1/8
+  at an interval of 30 min, in full from 4 h on.
+- Not measured: the first sync of a boot, what the last slew has still to
+  apply, and the time between syncs with two different `ntp.servers`
+  entries. A failed sync only makes the span longer.
+- A drift that would make the clock's own error more than 1000 ppm is the
+  server's error and is dropped. The correction is at most 500 ppm, the
+  kernel's limit.
+- The kernel keeps the correction until the reboot: through a daemon restart
+  and with `ntp.servers` changed or emptied. It is saved in `odi.clock` with
+  the time, and `odi init` sets it at the next boot, in safe mode too.
+
+`odi show time` and each sync's log line show it: `-121.6` ppm slows down a
+clock that runs 121.6 ppm fast. A correction only makes the clock's ticks
+shorter or longer: it never sets the time.
+
 ### No RTC: what the clock says
 
 The stick has no battery-backed clock: at power-on it is 1970. `odi init`
@@ -491,7 +515,9 @@ step 4), before it loads the config and starts `omci_app`, and marks the
 clock restored but not synced. RFC 5424 lines keep the nil timestamp until
 the first real sync, and `odi log` marks them `~`.
 
-`/var/config/odi.clock` holds the time in decimal seconds. It is written:
+`/var/config/odi.clock` holds the time in decimal seconds and, once learned,
+the [rate correction](#the-clocks-rate) on a second line, `rate <ppb>
+<seconds measured>`. It is written:
 
 - at every orderly reboot: the reboots odi makes (the trial guard, a confirm
   rollback) save before they reboot, and busybox `reboot` and `poweroff` run

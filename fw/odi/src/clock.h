@@ -26,11 +26,21 @@ struct tstate {
 	long long next_mono; /* the next attempt, monotonic s (0: none) */
 	int fails;           /* failed attempts since the last sync */
 	char err[96];        /* why the last attempt failed */
+	/* learning the clock's rate (sntp_rate()) */
+	long long span_mono; /* the measured span's start, monotonic s (0: none) */
+	long long span_us;   /* the clock's own drift since then */
+	int rate_s;          /* seconds of drift the rate in force stands for (0: not learned) */
 };
 
 void tstate_load(struct tstate *t);
 int tstate_save(const struct tstate *t);
 const char *tstate_name(int st);
+
+/* The kernel's limit for a correction of the clock's rate, ppb. */
+#define RATE_MAX 500000L
+/* The seconds of drift a learned rate stands for at most: what is older
+ * fades out, so that the rate follows the temperature. */
+#define RATE_MEMORY 14400
 
 /* The running clock is saved at most once a day, and only once it is
  * worth keeping (synced, or restored and moved on since). */
@@ -47,7 +57,8 @@ long long clock_saved(void);
 /* Save the clock if clock_should_save says so: 1 saved, 0 not, -1 error. */
 int clock_save(const struct hw *h, int periodic);
 /* `odi init`: step the clock to the saved time (never back), mark it
- * restored. 0, or 1 if the step failed. */
+ * restored, and correct its rate by the one saved with it. 0, or 1 if
+ * the step or the rate failed. */
 int clock_restore(const struct hw *h, FILE *o);
 
 /* Every reboot odi does: save the clock, then reboot. */
@@ -56,6 +67,8 @@ int sys_reboot(const struct hw *h);
 /* `odi show time` */
 int show_time(const struct hw *h, const struct cfg *c, FILE *o);
 
+/* A rate as "-121.6" (ppm). */
+void fmt_ppm(long ppb, char *buf, size_t cap);
 /* "2026-12-16 10:00:00" (UTC) */
 void fmt_utc(long long sec, char *buf, size_t cap);
 

@@ -30,6 +30,7 @@ extern int fails, checks;
 void test_log(void);
 void test_dns(void);
 void test_sntp(void);
+void test_rate(void);
 void test_clock(void);
 void test_safe(void);
 void test_pvid(void);

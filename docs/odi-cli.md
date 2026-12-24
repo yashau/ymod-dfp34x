@@ -272,13 +272,15 @@ state       synced
 server      ntp.example:123 (192.0.2.1)
 offset      +0.003125 s, stepped
 last sync   2026-12-16 10:00:00 UTC, 4 min ago
+rate        -121.6 ppm
 next        in 25 min
 ```
 
 Other states: `restored, not synced (saved time ...)`, `not synced: no RTC and
 no saved time, it started at 1970`; `ntp         off (ntp.servers is empty)`;
 `last sync   never`; after failed rounds an `error` line (`<reason> (N failed
-rounds)`); `offset ... slewed` for a slew.
+rounds)`); `offset ... slewed` for a slew. `rate` is the [correction of the
+clock's rate](monitoring.md#the-clocks-rate) in force.
 
 ### odi show counters [lan|pon] [--all] [--clear]
 
