@@ -31,6 +31,9 @@ struct fake {
 	int nosync, storm_off;
 	int steps, slews;
 	long long clock_off;
+	long long slew_left; /* of the last slew; fake_clock_run() applies it */
+	long rate;           /* the rate correction, ppb */
+	int rate_sets;
 	int pon;        /* ONU state served; 0 = 5 (or $FAKE_PON) */
 	int port_down;  /* port 0 admin-disabled */
 	/* RG's LAN interfaces (fake_hw.c's rgif_*) */
@@ -88,6 +91,9 @@ extern struct fake fake;
 
 struct hw *fake_hw(void);
 void fake_reset(void);
+/* s seconds go by for a clock that runs ppb fast on its own (without
+ * ODI_FAKE_ROOT). */
+void fake_clock_run(long long s, long ppb);
 void fake_state_set(const char *key, const void *val, size_t len);
 /* 1, with the target in key, if a target both know holds different values */
 int fake_state_diff(const struct fake *a, const struct fake *b, char *key, size_t cap);

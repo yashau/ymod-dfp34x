@@ -104,7 +104,7 @@ has '<3>1 - stick1 kernel - - \[timeQuality tzKnown="1" isSynced="0"\]\[meta sys
 has '<30>1 - stick1 odi - - \[timeQuality tzKnown="1" isSynced="0"\]\[meta sysUpTime="[0-9]*"\] odi init: done' "$S"
 has "<30>1 - stick1 odi $dpid - \\[timeQuality.*odi daemon: started" "$S"
 # the sync itself, stamped
-hasE "^<29>1 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z stick1 odi $dpid ntp \\[ntp@1187710599 server=\"time.test:$P_ntp\" addr=\"127.0.0.1\" offset=\"\\+[0-9.]+\" delay=\"[0-9.]+\" stratum=\"2\" action=\"step\"\\] first sync: clock stepped by" "$S"
+hasE "^<29>1 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z stick1 odi $dpid ntp \\[ntp@1187710599 server=\"time.test:$P_ntp\" addr=\"127.0.0.1\" offset=\"\\+[0-9.]+\" delay=\"[0-9.]+\" stratum=\"2\" action=\"step\" rate=\"0.0\"( delayIs=\"upperBound\")?\\] first sync: clock stepped by" "$S"
 has 'clock step 17' "$T/log"
 has "kod " "$T/net/ntp.log"
 run 0 show time
@@ -112,6 +112,7 @@ has 'state       synced' "$T/out"
 has "server      time.test:$P_ntp (127.0.0.1)" "$T/out"
 hasE 'offset      \+[0-9]+\.[0-9]{6} s, stepped' "$T/out"
 has 'last sync   20' "$T/out"
+has 'rate        0.0 ppm' "$T/out"
 has 'next        in ' "$T/out"
 # the clock is real now: odi.clock was saved (once a day at most)
 now=$(date +%s)
@@ -235,6 +236,36 @@ count 1 'eth0: link down' "$S"
 run 0 log
 has 'odi daemon: started' "$T/out"
 count 2 'odi daemon: started' "$T/out"
+stop_daemon
+# the rate: 0.36 s ahead 30 min after the last sync is 200 ppm, and the
+# span measured outlives the daemon
+up=$(cut -d. -f1 /proc/uptime)
+sed -i "s/^span_mono=.*/span_mono=$((up - 1800))/; s/^span_us=.*/span_us=0/" "$T/run/time"
+echo 360000 >"$R/fake/clock"
+: >"$T/log"
+start_daemon
+wait_for 'clock rate -' "$T/log"
+hasE 'clock rate -(19[0-9]|20[0-9])[0-9]{3}$' "$T/log"
+wait_for 'rate=\"-[12][0-9.]*\"' "$S"
+run 0 show time
+hasE 'rate        -(19|20)[0-9]\.[0-9] ppm' "$T/out"
+stop_daemon
+hasE '^rate_s=1[0-9]{3}$' "$T/run/time"
+# 5 s in 30 min is no clock's drift: refused, and the log says so
+up=$(cut -d. -f1 /proc/uptime)
+sed -i "s/^span_mono=.*/span_mono=$((up - 1800))/; s/^span_us=.*/span_us=0/" "$T/run/time"
+echo 5000000 >"$R/fake/clock"
+: >"$T/log"
+start_daemon
+wait_for "time.test:$P_ntp: -[45]\.[0-9]* s off after 180[0-9] s is no clock's drift: rate kept" "$S"
+lacks 'clock rate' "$T/log"
+stop_daemon
+# started again: nothing applied twice
+: >"$T/log"
+start_daemon
+wait_for 'clock s' "$T/log"
+sleep 0.5
+lacks 'clock rate' "$T/log"
 stop_daemon
 if [ "$(wc -l <"$S")" -gt "$before" ]; then ok; else bad "nothing sent after the restart"; fi
 # with the default ntp.step_ms, a clock 0.3 s ahead is slewed, not stepped

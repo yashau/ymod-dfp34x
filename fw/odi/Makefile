@@ -272,12 +272,9 @@ CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-ex
 cppcheck:
 	@rm -rf $(B)/cppcheck; mkdir -p $(B)/cppcheck/real $(B)/cppcheck/fake
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/real $(ODI_SRC)
-	@# In the fake-backend build hw_linux() has no caller: odi_hw() is the
-	@# fake's there (the real build above does call it). The fake's
-	@# callbacks take what struct hw's function pointers declare, so their
+	@# The fake's callbacks take what struct hw's function pointers declare, so their
 	@# parameters cannot be made const alone.
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/fake \
-		--suppress=unusedFunction:src/hw_linux.c \
 		--suppress=constParameterCallback:tests/fake_hw.c $(FAKE) $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c \
 		$(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
 

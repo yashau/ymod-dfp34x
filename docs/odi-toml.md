@@ -24,7 +24,7 @@ Working files, for reference:
 | `/var/run/odi/booted.toml` | the reboot keys this boot started with, written by `odi init`: what runs until the next boot (`omci_app` and its restarts, the `flash` shim, `odi sshd`, `show`). A reboot key whose `odi.toml` value differs is listed as waiting for a reboot |
 | `/var/config/odi.toml.rst2dfl` | `odi.toml` moved aside by a boot with `rst2dfl=1` (factory reset) |
 | `/var/config/odi.boots` | boots in a row that were not healthy ([safe mode](odi-cli.md#system-safe-mode)) |
-| `/var/config/odi.clock` | the saved clock (no RTC) |
+| `/var/config/odi.clock` | the saved clock (no RTC) and its rate correction |
 | `/var/config/dropbear_ed25519_host_key` | SSH host key, made on the first boot |
 | `/var/config/omci_mib.cfg`, `omci_custom_opt.conf` | `omci_app`'s files, rendered from `[omci]` by `odi init` (and on a restart by `odi daemon`, from this boot's values); `apply` only checks that they build |
 | `/var/config/lastgood_hs.xml`, `lastgood.xml` | the stock base's settings: read by `odi import`, never written |
@@ -349,7 +349,8 @@ level = "notice"
 
 ## [ntp]
 
-SNTP client in `odi daemon`; the stick has no RTC. All `live`.
+SNTP client in `odi daemon`; the stick has no RTC. It also corrects [the
+clock's rate](monitoring.md#the-clocks-rate). All `live`.
 
 | Key | Note |
 |---|---|

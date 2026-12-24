@@ -32,8 +32,9 @@ In order:
    `/var/config/odi.clock` holds a plausible time ahead of the clock, step
    to it and mark the clock "restored, not synced"; before the config is
    loaded and `omci_app` starts, so every later line carries it ([No RTC:
-   what the clock says](monitoring.md#no-rtc-what-the-clock-says)). A failed step counts
-   as a failure.
+   what the clock says](monitoring.md#no-rtc-what-the-clock-says)). The rate
+   correction saved with it is set too. A failed step or rate counts as a
+   failure.
 5. **Config.** If the kernel command line has `rst2dfl=1`, move `odi.toml` to
    `odi.toml.rst2dfl` (stock `reset_default.sh` deletes `lastgood.xml`; `odi`
    loses nothing for good). With no `odi.toml` (nor `odi.toml.rst2dfl`) and
