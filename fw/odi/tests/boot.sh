@@ -887,6 +887,7 @@ run 0 daemon --passes 790
 l2reads 5
 l2change 1
 has 'vlanRules@1187710599 old="C-VID 20 -> PON 77, C-VID 10 -> PON 66" new="C-VID 20 -> PON 78, C-VID 10 -> PON 66"\]' "$T/out"
+has '^REBOOT ADVISED: the OLT moved the LAN port from VLAN 77; the LAN port stays a member of VLAN 77 until a reboot, which is all it is for \[rebootNeeded@1187710599 reason="oldVlan" need="advised"\]' "$T/out"
 has '^VLAN CHANGED by the OLT: its rules for the LAN port were: C-VID 20 -> PON 77, C-VID 10 -> PON 66; now: C-VID 20 -> PON 78, C-VID 10 -> PON 66 ' "$T/out"
 rm -f "$R"/fake/omci-l2.r*
 # one odd scan (the OLT provisions anew): nothing
@@ -900,14 +901,36 @@ FAKE_PON_OUT='195 30' run 0 daemon --passes 230
 has 'PON state .*O5.* -> .*O1' "$T/out"
 l2change 0
 rm -f "$R"/fake/omci-l2.r*
-# rules gone altogether; a dump that was not read says nothing
+# rules gone altogether; a dump that was not read says nothing of the
+# rules: three in a row are a fault of their own, a read one ends it
 rm -f "$R/fake/omci-l2"
-run 0 daemon --passes 130
+run 0 daemon --passes 70
 l2change 0
+lacks 'rulesUnread' "$T/out"
+run 0 daemon --passes 160
+l2change 0
+has "^FAULT: the OLT's VLAN rules cannot be read: 3 scans in a row or more got no whole dump from /proc/omci/l2; .*reason=\"rulesUnread\"" "$T/out"
+l2rules '10 66' '20 78'
+mv "$R/fake/omci-l2" "$R/fake/omci-l2.r4"
+run 0 daemon --passes 230
+has 'problem@1187710599 reason="rulesUnread"' "$T/out"
+has 'problemCleared@1187710599 reason="rulesUnread"' "$T/out"
+l2change 0
+rm -f "$R"/fake/omci-l2.r*
 l2rules
 run 0 daemon --passes 130
 l2change 1
 has 'old="C-VID 10 -> PON 66, C-VID 20 -> PON 78" new="no rule"' "$T/out"
+# more rules than odi keeps: said, once
+i=1
+set --
+while [ $i -le 34 ]; do
+	set -- "$@" "$((100 + i)) $((200 + i))"
+	i=$((i + 1))
+done
+l2rules "$@"
+run 0 daemon --passes 130
+if [ "$(grep -c 'the OLT gives the LAN port more than 32 different VLAN rules: ' "$T/out")" = 1 ]; then ok; else bad "want 1 vlanScan line"; cat "$T/out" >&2; fi
 # another boot: the PON VID differs from the one kept
 rm -f "$T/run/omci-l2-base"
 echo 66 >"$T/cfg/odi.pvid"
@@ -1073,6 +1096,7 @@ cp "$R/fake/omci-l2.r4" "$R/fake/omci-l2.r5"
 run 0 daemon --passes 820
 has 'reason="learned" vid="68" olt="68" from="67"' "$T/out"
 has 'reason="inEffect" vid="68" olt="68" from="67"' "$T/out"
+has '^REBOOT ADVISED: the OLT moved the LAN port from VLAN 67 to 68; the LAN port stays a member of VLAN 67 until a reboot' "$T/out"
 rm -f "$R"/fake/omci-l2.r*
 # back to 67 for the next one
 l2as off '67 0 Transparent'
@@ -1088,6 +1112,7 @@ run 0 daemon --passes 1300
 if [ "$(pvsends)" = "iotvlancfg type 0 mode 255 pri 255 vid 65535,iotvlancfg type 1 mode 1 pri 0 vid 68," ]; then ok
 else bad "pvid not applied: $(pvsends)"; fi
 if [ "$(grep -c 'reason="notApplied"' "$T/out")" = 1 ]; then ok; else bad "want 1 notApplied event"; fi
+has '^REBOOT REQUIRED: VID 68 (from the OLT) was set but the LAN port has no rule for it: no service on it; .*reason="vlan" need="required"' "$T/out"
 has '^odi daemon: pvid: vid 68 (from the OLT, rule 128): did not take effect; used from the next boot$' "$T/out"
 has '^68$' "$T/cfg/odi.pvid"
 # pinned: kept; the OLT's other VID is said once, and read again at most
