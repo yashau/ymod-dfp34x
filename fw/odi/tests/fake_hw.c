@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "../src/clock.h"
+#include "../src/guard.h"
 #include "../src/omci.h"
 #include "../src/ubootenv.h"
 #include "../src/util.h"
@@ -1357,6 +1358,22 @@ static int fk_insmod(void *ctx, const char *path)
 	return 0;
 }
 
+/* Wait for an armed trial guard to change its state: 1, or 0 when it has
+ * not within 10 s (100 of the suite's ticks). */
+static int guard_gone(void)
+{
+	const struct timespec ms = { 0, 1000000 };
+	long long end = mono_ms() + 10000;
+	struct gstate g;
+
+	while (guard_load(&g) == 0 && g.st == G_ARMED) {
+		if (mono_ms() > end)
+			return 0;
+		nanosleep(&ms, NULL);
+	}
+	return 1;
+}
+
 static int fk_run(void *ctx, char *const argv[])
 {
 	const char *root = getenv("ODI_FAKE_ROOT");
@@ -1384,6 +1401,10 @@ static int fk_run(void *ctx, char *const argv[])
 			return 5; /* nv's own status when it can't store */
 		fprintf(f, "%s\n", argv[3]);
 		if (fclose(f))
+			return 5;
+		/* $FAKE_NV_GUARD: nv returns only once the trial guard has
+		 * seen the new value and stopped by itself */
+		if (getenv("FAKE_NV_GUARD") && !guard_gone())
 			return 5;
 	}
 	/* sw_tryactive only where the test keeps that file */

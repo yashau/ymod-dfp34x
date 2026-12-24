@@ -458,6 +458,13 @@ void guard_init_done(int fails, const char *steps)
 	atomic_write(odi_path(P_INITDONE), t, (size_t)n);
 }
 
+int guard_active(void)
+{
+	struct gstate g;
+
+	return guard_load(&g) == 0 && (g.st == G_ARMED || g.st == G_HEALTHY);
+}
+
 int guard_stop(void)
 {
 	struct gstate g;
@@ -465,9 +472,12 @@ int guard_stop(void)
 
 	if (lk < 0)
 		return 0;
-	if (guard_load(&g) == 0 && (g.st == G_ARMED || g.st == G_HEALTHY)) {
-		g.st = G_COMMITTED;
-		r = guard_save(&g) == 0;
+	if (guard_load(&g) == 0) {
+		r = g.st == G_COMMITTED;
+		if (g.st == G_ARMED || g.st == G_HEALTHY) {
+			g.st = G_COMMITTED;
+			r = guard_save(&g) == 0;
+		}
 	}
 	close(lk);
 	return r;
