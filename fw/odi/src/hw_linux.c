@@ -21,6 +21,7 @@
 #include <sys/msg.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/timex.h>
@@ -309,6 +310,33 @@ static int lx_find_pid(void *ctx, const char *comm)
 	}
 	closedir(d);
 	return pid;
+}
+
+static int lx_count_dir(void *ctx, const char *path)
+{
+	DIR *d = opendir(path);
+	const struct dirent *e;
+	int n = 0;
+
+	(void)ctx;
+	if (!d)
+		return -errno;
+	while ((e = readdir(d)))
+		n += e->d_name[0] >= '0' && e->d_name[0] <= '9';
+	closedir(d);
+	return n;
+}
+
+static int lx_fs_space(void *ctx, const char *path, long long *size, long long *avail)
+{
+	struct statvfs v;
+
+	(void)ctx;
+	if (statvfs(path, &v))
+		return -errno;
+	*size = (long long)v.f_blocks * (long long)v.f_frsize;
+	*avail = (long long)v.f_bavail * (long long)v.f_frsize;
+	return 0;
 }
 
 static void sleep_ms(long ms)
@@ -845,6 +873,8 @@ struct hw *hw_linux(void)
 	h.omci_restart = lx_omci_restart;
 	h.omci_send = lx_omci_send;
 	h.find_pid = lx_find_pid;
+	h.count_dir = lx_count_dir;
+	h.fs_space = lx_fs_space;
 	h.reboot = lx_reboot;
 	h.mount = lx_mount;
 	h.bind_mount = lx_bind_mount;

@@ -33,6 +33,11 @@ struct hw {
 	int (*omci_send)(void *ctx, const struct omci_msg *m);
 	/* PID of a running process by name, or 0. */
 	int (*find_pid)(void *ctx, const char *comm);
+	/* The entries of a directory with a number for a name (/proc's
+	 * processes, /proc/self/fd), or -errno. */
+	int (*count_dir)(void *ctx, const char *path);
+	/* Size and free bytes of the filesystem path is on; 0 or -errno. */
+	int (*fs_space)(void *ctx, const char *path, long long *size, long long *avail);
 	int (*reboot)(void *ctx);
 	/* Boot-time plumbing for `odi init`. All return 0 or -errno. */
 	int (*mount)(void *ctx, const char *src, const char *dir, const char *type);

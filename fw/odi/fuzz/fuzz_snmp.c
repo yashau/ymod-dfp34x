@@ -28,6 +28,15 @@ static void inside(const uint8_t *p, size_t n, const uint8_t *buf, size_t len)
 		FUZZ_ASSERT(p >= buf && n <= len && p - buf <= (ptrdiff_t)(len - n));
 }
 
+static const struct res *resources(void)
+{
+	static struct res r;
+
+	r.mem[RM_FREE] = flags & 0x10 ? -1 : 7052;
+	r.cpu[RC_IDLE] = 1LL << 40;
+	return &r;
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	static struct snmp_msg m, back;
@@ -82,6 +91,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	c.gpon_sn = "ABCD00000001";
 	c.olt_mode = 1;
 	c.octets = octets;
+	c.res = resources;
 
 	r = snmp_answer(data, size, out, cap, &c);
 	FUZZ_ASSERT(r <= cap);

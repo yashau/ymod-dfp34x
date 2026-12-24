@@ -2906,6 +2906,7 @@ static void test_mgmt_trap(void)
 #include "unit_snmp.c" /* NOLINT(bugprone-suspicious-include) */
 #include "unit_health.c" /* NOLINT(bugprone-suspicious-include) */
 #include "unit_attn.c" /* NOLINT(bugprone-suspicious-include) */
+#include "unit_res.c" /* NOLINT(bugprone-suspicious-include) */
 
 int main(void)
 {
@@ -2949,6 +2950,10 @@ int main(void)
 	test_snmp();
 	test_health();
 	test_attn();
+	test_res_parse();
+	test_res_cputime();
+	test_res_out();
+	test_res_linux();
 	test_raw_acl();
 	test_cli();
 	printf("unit: %d checks, %d failed\n", checks, fails);

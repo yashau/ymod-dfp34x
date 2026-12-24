@@ -19,6 +19,7 @@ cleanup() {
 	rm -rf "$T"
 }
 trap cleanup EXIT
+trap "exit 1" HUP INT PIPE TERM # dash runs no EXIT trap for a signal
 
 ok() { n=$((n + 1)); }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL: $*" >&2; }
@@ -55,6 +56,17 @@ has '^ymod_gpon_recovery_state{state="disabled"} 1$' "$T/scrape"
 has '^ymod_vlan_changes_total 0$' "$T/scrape"
 has '^ymod_reboot{reason="config",need="pending"} 0$' "$T/scrape"
 has '^ymod_problem{reason="config_partition"} 0$' "$T/scrape"
+has '^ymod_memory_free_bytes 7221248$' "$T/scrape"
+has '^ymod_memory_slab_unreclaimable_bytes 3514368$' "$T/scrape"
+has '^ymod_load1 0.07$' "$T/scrape"
+has '^ymod_cpu_seconds_total{mode="idle"} 900.00$' "$T/scrape"
+has '^ymod_uptime_seconds 996.46$' "$T/scrape"
+has '^ymod_filesystem_free_bytes{mount="/var/config"} 118784$' "$T/scrape"
+has '^ymod_processes 38$' "$T/scrape"
+has '^ymod_process_resident_memory_bytes{process="odi"} ' "$T/scrape"
+has '^ymod_process_resident_memory_bytes{process="omci_app"} ' "$T/scrape"
+has '^ymod_process_cpu_seconds_total{process="omci_app"} 33.45$' "$T/scrape"
+has '^ymod_process_open_fds{process="odi"} 12$' "$T/scrape"
 has '^ymod_reasserts_total{what="' "$T/scrape"
 if grep -q '^ymod_vlan_\(vid\|olt_vid\|fault\)' "$T/scrape"; then bad "a VLAN value before any was read"; else ok; fi
 has '^ymod_info{version="dev",stock_base="V1.1.4-250620"} 1$' "$T/scrape"

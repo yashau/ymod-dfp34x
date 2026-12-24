@@ -568,7 +568,12 @@ matching `odi show optics` in base units (RX power in dBm, bias in
 amperes). `curl -s -o /dev/null -w '%{http_code}' -X POST
 http://10.0.2.1:9100/metrics` prints 405. Report the scrape and
 `grep VmRSS /proc/$(cat /var/run/odi/daemon.pid)/status` before and after
-enabling it.
+enabling it. Resource use: `ymod_memory_free_bytes`,
+`ymod_memory_slab_unreclaimable_bytes` and
+`ymod_process_resident_memory_bytes` must match `MemFree`, `SUnreclaim` and
+`VmRSS` on the stick (`grep -E 'MemFree|SUnreclaim' /proc/meminfo; grep VmRSS
+/proc/$(pidof omci_app)/status`) but for what moved between the two reads,
+and `snmpwalk ... YMOD-MIB::ymodResources` must give the same.
 
 **PON stall recovery.** A stuck O2..O4 can't be made on demand (it needs
 an OLT that won't finish ranging), so this checks what can be checked.

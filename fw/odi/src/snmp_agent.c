@@ -192,6 +192,11 @@ static int octets(void *ctx, int dir, uint64_t *v)
 	return hw ? rt_stat(&hw->rt.ro, RT_PORT_PON, dir ? 5 : 0, v) : -1; /* ifIn/ifOutOctets */
 }
 
+static const struct res *resources(void)
+{
+	return res_get(hw, ev_stat.omci_pid, mono_ms());
+}
+
 static void mib(struct mib_ctx *c)
 {
 	memset(c, 0, sizeof(*c));
@@ -207,6 +212,7 @@ static void mib(struct mib_ctx *c)
 	c->gpon_sn = cfg_str(&ca, k_sn);
 	c->olt_mode = enum_index(en_olt_mode, cfg_str(&ca, k_olt));
 	c->octets = octets;
+	c->res = resources;
 }
 
 /* ---- socket ---- */
@@ -869,6 +875,7 @@ void agent_start(const struct hw *h, FILE *o)
 	min.odi_version = ODI_VERSION;
 	min.stock_base = base;
 	min.octets = octets;
+	min.res = resources;
 	/* A daemon that died with the host link down must not leave it so. */
 	if (ev_port_admin_get(&ro, &en) == 0 && !en) {
 		fprintf(o, "odi daemon: the host link was left down; bringing it up\n");

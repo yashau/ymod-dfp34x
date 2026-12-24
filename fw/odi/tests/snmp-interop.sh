@@ -13,6 +13,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 MIB=$(cd "$HERE/../mib" && pwd)
 IMAGE=odi-snmp-tools:$(sha256sum "$HERE/snmp/Dockerfile" | cut -c1-16)
 PORT=${SNMP_PORT:-39161} TPORT=${SNMP_TRAP_PORT:-39162}
+MPORT=${METRICS_PORT:-39163}
 T=$(mktemp -d "${TMPDIR:-.}/odi-snmp.XXXXXX") || exit 1
 fails=0 n=0 dpid='' trapd=''
 cleanup() {
@@ -21,6 +22,7 @@ cleanup() {
 	rm -rf "$T"
 }
 trap cleanup EXIT
+trap "exit 1" HUP INT PIPE TERM # dash runs no EXIT trap for a signal
 
 ok() { n=$((n + 1)); }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL: $*" >&2; }
@@ -72,6 +74,9 @@ port = $PORT
 allowed_sources = ["127.0.0.0/8"]
 sys_name = "stick"
 trap_receivers = ["127.0.0.1:$TPORT"]
+[metrics]
+enable = true
+port = $MPORT
 EOF
 # as odi init leaves them: nothing in it failed, and what it ran with
 echo 0 >"$T/run/init-done"
@@ -118,11 +123,21 @@ lacks 'Wrong Type\|Error\|Timeout\|OID not increasing' "$T/walk"
 # the walk of the whole tree ends where the MIB view does
 has '= No more variables left in this MIB View' "$T/walk"
 lacks 'Wrong Type\|Error\|Timeout\|OID not increasing' "$T/bulk"
+# resource use: units, and a value the same as in /metrics
+has '^YMOD-MIB::ymodMemFree.0 = Gauge32: 7052 kB$' "$T/walk"
+has '^YMOD-MIB::ymodLoad15.0 = Gauge32: 105 0.01$' "$T/walk"
+has '^YMOD-MIB::ymodOmciAppCpu.0 = Counter64: 3345 centiseconds$' "$T/walk"
+has '^YMOD-MIB::ymodKernelUptime.0 = Timeticks: (99646) ' "$T/walk"
+curl -s "http://127.0.0.1:$MPORT/metrics" >"$T/scrape"
+has "^ymod_memory_free_bytes $((7052 * 1024))\$" "$T/scrape"
+# shellcheck disable=SC2086
+tools snmpwalk $S YMOD-MIB::ymodResources >"$T/res" 2>&1
+if [ "$(grep -c '\.0 = [CGT]' "$T/res")" = 27 ]; then ok; else bad "want 27 objects in ymodResources"; cat "$T/res" >&2; fi
 # every object (the fake makes them all readable but the two VLAN ones that
 # need the OLT's rules), the same in either walk
 sed -n '/No more variables/!s/ = .*//p' "$T/walk" >"$T/walk.names"
 sed -n '/No more variables/!s/ = .*//p' "$T/bulk" >"$T/bulk.names"
-if [ "$(grep -c . "$T/walk.names")" = 48 ]; then ok; else bad "want 48 objects in the walk"; cat "$T/walk" >&2; fi
+if [ "$(grep -c . "$T/walk.names")" = 75 ]; then ok; else bad "want 75 objects in the walk"; cat "$T/walk" >&2; fi
 if cmp -s "$T/walk.names" "$T/bulk.names"; then ok; else bad "walk and bulkwalk differ"; diff "$T/walk.names" "$T/bulk.names" >&2; fi
 
 # shellcheck disable=SC2086

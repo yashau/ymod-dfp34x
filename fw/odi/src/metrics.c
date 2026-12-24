@@ -219,6 +219,75 @@ static void label_value(struct out *o, const char *s)
 	}
 }
 
+/* One family: name{key="label"} for each value that is known. */
+static void family(struct out *o, const char *name, const char *type, const char *help,
+		   const char *key, const char *const *labels, const long long *v, int n, int dec)
+{
+	char lab[48];
+	int k, said = 0;
+
+	for (k = 0; k < n; k++) {
+		if (v[k] < 0)
+			continue;
+		if (!said++)
+			head(o, name, type, help);
+		snprintf(lab, sizeof(lab), "{%s=\"%s\"}", key, labels[k]);
+		sample(o, name, lab, v[k], dec);
+	}
+}
+
+static void known(struct out *o, const char *name, const char *help, long long v, int dec)
+{
+	if (v >= 0)
+		metric(o, name, "gauge", help, v, dec);
+}
+
+static void resources(struct out *o, const struct res *r)
+{
+	static const struct {
+		const char *name, *help;
+	} mem[RM_N] = {
+		{ "ymod_memory_total_bytes", "Memory the kernel manages." },
+		{ "ymod_memory_free_bytes", "Memory not used at all." },
+		{ "ymod_memory_buffers_bytes", "Block device cache." },
+		{ "ymod_memory_cached_bytes", "Page cache, the files in /var included." },
+		{ "ymod_memory_slab_reclaimable_bytes", "Kernel slab memory it can free." },
+		{ "ymod_memory_slab_unreclaimable_bytes", "Kernel slab memory it can't free." },
+	};
+	static const char *const loads[3] = { "ymod_load1", "ymod_load5", "ymod_load15" };
+	static const char *const lhelp[3] = { "Load average, 1 minute.", "Load average, 5 minutes.",
+					      "Load average, 15 minutes." };
+	static const char *const modes[RC_N] = { "user",   "nice", "system", "idle",
+						 "iowait", "irq",  "softirq" };
+	static const char *const names[RP_N] = { "odi", "omci_app", "dropbear" };
+	static const char *const cfg[1] = { "/var/config" };
+	long long v[RP_N];
+	int k;
+
+	for (k = 0; k < RM_N; k++)
+		known(o, mem[k].name, mem[k].help, r->mem[k] < 0 ? -1 : r->mem[k] * 1024, 0);
+	for (k = 0; k < 3; k++)
+		known(o, loads[k], lhelp[k], r->load[k], 2);
+	family(o, "ymod_cpu_seconds_total", "counter", "CPU time by mode.", "mode", modes, r->cpu,
+	       RC_N, 2);
+	known(o, "ymod_uptime_seconds", "Seconds since the kernel started.", r->uptime, 2);
+	family(o, "ymod_filesystem_size_bytes", "gauge", "Size of the filesystem.", "mount", cfg,
+	       &r->cfg_size, 1, 0);
+	family(o, "ymod_filesystem_free_bytes", "gauge", "Free space of the filesystem.", "mount",
+	       cfg, &r->cfg_free, 1, 0);
+	known(o, "ymod_processes", "Processes, kernel threads included.", r->procs, 0);
+	for (k = 0; k < RP_N; k++)
+		v[k] = r->proc[k].rss < 0 ? -1 : r->proc[k].rss * 1024;
+	family(o, "ymod_process_resident_memory_bytes", "gauge", "Resident memory of the process.",
+	       "process", names, v, RP_N, 0);
+	for (k = 0; k < RP_N; k++)
+		v[k] = r->proc[k].cpu;
+	family(o, "ymod_process_cpu_seconds_total", "counter", "CPU time of the process.",
+	       "process", names, v, RP_N, 2);
+	family(o, "ymod_process_open_fds", "gauge", "Open file descriptors of the process.",
+	       "process", names, &r->fds, 1, 0);
+}
+
 size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 {
 	static const char *const alarms[8] = { "",   "los", "lof",         "lom",
@@ -352,6 +421,8 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 		snprintf(lab, sizeof(lab), "{what=\"%s\"}", again[t]);
 		sample(&o, "ymod_reasserts_total", lab, s->reasserts[t], 0);
 	}
+	if (m->res)
+		resources(&o, m->res());
 	return o.full ? 0 : o.n;
 }
 

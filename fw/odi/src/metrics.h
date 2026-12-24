@@ -14,6 +14,7 @@
 #include <poll.h>
 
 #include "events.h"
+#include "res.h"
 
 /* The whole request (line and headers) must fit. */
 #define HTTP_REQ_MAX 1024
@@ -45,6 +46,7 @@ struct metrics_in {
 	/* PON octets: dir 0 in, 1 out; 0 or -1 */
 	int (*octets)(void *ctx, int dir, uint64_t *v);
 	void *octx;
+	const struct res *(*res)(void); /* read when asked */
 };
 
 /* The exposition text (format 0.0.4); its length, or 0 if it did not

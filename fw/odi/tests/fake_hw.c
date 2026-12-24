@@ -1120,6 +1120,31 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 		s = "dev:    size   erasesize  name\n"
 		    "mtd0: 00040000 00001000 \"boot\"\n"
 		    "mtd1: 00000400 00001000 \"env\"\n";
+	/* resource use (res.h), in the 2.6.30 kernel's formats */
+	else if (!strcmp(path, "/proc/meminfo"))
+		s = "MemTotal:          23296 kB\nMemFree:            7052 kB\n"
+		    "Buffers:            2516 kB\nCached:             6524 kB\n"
+		    "SwapCached:            0 kB\nActive:             4100 kB\n"
+		    "Slab:               4132 kB\nSReclaimable:        700 kB\n"
+		    "SUnreclaim:         3432 kB\nPageTables:          200 kB\n";
+	else if (!strcmp(path, "/proc/stat"))
+		s = "cpu  1500 0 2500 90000 12 34 5600 0 0\n"
+		    "cpu0 1500 0 2500 90000 12 34 5600 0 0\nintr 1\n";
+	else if (!strcmp(path, "/proc/loadavg"))
+		s = "0.07 0.12 1.05 1/41 612\n";
+	else if (!strcmp(path, "/proc/uptime"))
+		s = "996.46 900.00\n";
+	else if (!strcmp(path, "/proc/self/stat"))
+		s = "300 (odi) R 1 300 300 0 -1 256 200 0 5 0 150 250 0 0 20 0 1 0 3000 1000000 "
+		    "121 4294967295 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+	else if (!strcmp(path, "/proc/1234/stat"))
+		s = "1234 (omci_app) S 300 1234 300 0 -1 256 900 0 9 0 1000 2345 0 0 20 0 9 0 3100 "
+		    "9000000 400 4294967295 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+	else if (!strcmp(path, "/var/run/dropbear.pid"))
+		s = "310\n";
+	else if (!strcmp(path, "/proc/310/stat"))
+		s = "310 (dropbear) S 1 310 310 0 -1 256 50 0 0 0 3 4 0 0 20 0 1 0 2900 800000 90 "
+		    "4294967295 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 	if (!strcmp(path, "/dev/mtd1")) {
 		/* FAKE_TRYACTIVE: sw_tryactive (stock: 2, no trial armed);
 		 * FAKE_COMMIT: sw_commit (default 0) */
@@ -1270,6 +1295,21 @@ static int fk_find_pid(void *ctx, const char *comm)
 	if (e)
 		return strcmp(e, "0") ? 1234 : 0;
 	return fake.omci_down ? 0 : 1234;
+}
+
+static int fk_count_dir(void *ctx, const char *path)
+{
+	(void)ctx;
+	return !strcmp(path, "/proc") ? 38 : 13;
+}
+
+static int fk_fs_space(void *ctx, const char *path, long long *size, long long *avail)
+{
+	(void)ctx;
+	(void)path;
+	*size = 245760;
+	*avail = 118784;
+	return 0;
 }
 
 static int fk_reboot(void *ctx)
@@ -1778,6 +1818,8 @@ struct hw *fake_hw(void)
 	h.omci_restart = fk_omci_restart;
 	h.omci_send = fk_omci_send;
 	h.find_pid = fk_find_pid;
+	h.count_dir = fk_count_dir;
+	h.fs_space = fk_fs_space;
 	h.reboot = fk_reboot;
 	h.mount = fk_mount;
 	h.bind_mount = fk_bind_mount;

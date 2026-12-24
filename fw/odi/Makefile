@@ -108,14 +108,15 @@ LIB = src/toml.c src/reg.c src/cfg.c src/rtdrv.c src/omci.c src/ubootenv.c src/c
       src/md5.c src/fw.c src/image.c src/boot.c src/daemon.c src/guard.c src/clock.c src/log.c \
       src/logd.c src/dns.c src/sntp.c src/safe.c src/backup.c src/snmp_ber.c src/snmp_mib.c \
       src/snmp_agent.c src/events.c src/metrics.c src/reference.c src/pin.c \
-      src/attn.c src/attnd.c src/extvlan.c src/l2hint.c src/pvid.c src/cli.c $(DBG_SRC)
+      src/attn.c src/attnd.c src/extvlan.c src/l2hint.c src/pvid.c src/cli.c src/res.c $(DBG_SRC)
 HDR = $(wildcard src/*.h)
 ODI_SRC = $(LIB) src/main.c src/hw_linux.c
 HOST_SRC = $(ODI_SRC) tests/fake_hw.c
 UNIT_SRC = $(LIB) src/hw_linux.c tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c
-# unit.c #includes unit_snmp.c, unit_health.c and unit_attn.c.
-TEST_HDR = $(HDR) tests/fake_hw.h tests/check.h tests/unit_snmp.c tests/unit_health.c tests/unit_attn.c
-FUZZERS = toml xml env rtdrv cli snmp manifest image apply metrics syslog dns sntp
+# unit.c #includes unit_snmp.c, unit_health.c, unit_attn.c and unit_res.c.
+TEST_HDR = $(HDR) tests/fake_hw.h tests/check.h tests/unit_snmp.c tests/unit_health.c tests/unit_attn.c \
+	tests/unit_res.c
+FUZZERS = toml xml env rtdrv cli snmp manifest image apply metrics syslog dns sntp res
 # Every C file the analysers look at.
 ALL_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/fuzz.h \
 	fuzz/replay.c $(HDR) tests/fake_hw.h tests/check.h

@@ -374,6 +374,23 @@ static int well_formed(const char *t)
 	return 1;
 }
 
+static const struct res *big_res(void)
+{
+	static struct res r;
+	const long long b = 1LL << 50;
+	int k;
+
+	for (k = 0; k < RM_N; k++)
+		r.mem[k] = b;
+	for (k = 0; k < RC_N; k++)
+		r.cpu[k] = b;
+	for (k = 0; k < RP_N; k++)
+		r.proc[k].rss = r.proc[k].cpu = b;
+	r.load[0] = r.load[1] = r.load[2] = b;
+	r.uptime = r.cfg_size = r.cfg_free = r.procs = r.fds = b;
+	return &r;
+}
+
 static void test_metrics_render(void)
 {
 	static char out[METRICS_OUT_MAX], small[64];
@@ -460,8 +477,10 @@ static void test_metrics_render(void)
 	tst.vlan_changes = tst.rec_actions = tst.omci_restarts = tst.cfg_rollbacks = 0xffffffffu;
 	m.uptime = tst.t = 4294967295LL;
 	m.stock_base = "V2.0.0-odi-a-long-version-string-of-forty-bytes";
+	m.res = big_res;
 	n = metrics_render(out, sizeof(out), &m);
 	CHECK(n > 0 && n + HTTP_HEAD_MAX < METRICS_OUT_MAX);
+	m.res = NULL;
 
 	/* responses: the body is rendered at HTTP_HEAD_MAX and moved up */
 	memcpy(out + HTTP_HEAD_MAX, "a 1\n", 5);

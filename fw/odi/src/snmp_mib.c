@@ -7,6 +7,9 @@
 #include "confirm.h"
 #include "pvid.h"
 
+/* The objects of ymodResources. */
+#define RES_OBJS 27
+
 /* Object ids; the table maps them to OIDs. G_ALARM.. is a range of 7. */
 /* NOLINTNEXTLINE(cert-int09-c) */
 enum {
@@ -54,7 +57,8 @@ enum {
 	G_VLANFAULT,
 	G_VLANOLTVID,
 	G_VLANCHANGES,
-	E_ALARM,
+	R_RES, /* ymodResources: R_RES + its last arc - 1 */
+	E_ALARM = R_RES + RES_OBJS,
 	E_REPEAT,
 	E_ACTION,
 	E_ATTEMPT,
@@ -89,7 +93,16 @@ static const struct ent tab[] = {
 	{ 1, 3, 6, S_UPTIME },      { 1, 3, 7, S_OMCIRUN },      { 1, 3, 8, S_OMCIRESTARTS },
 	{ 1, 3, 9, S_CFGSTATE },    { 1, 3, 10, S_CFGEVENT },    { 1, 3, 11, S_CFGEVENTTIME },
 	{ 1, 3, 12, S_LINKDROP },   { 1, 3, 13, S_SAFEMODE },    { 1, 3, 14, S_REBOOT },
-	{ 1, 3, 15, S_REASONS },    { 1, 3, 16, S_PROBLEMS },
+	{ 1, 3, 15, S_REASONS },    { 1, 3, 16, S_PROBLEMS },    { 1, 5, 1, R_RES },
+	{ 1, 5, 2, R_RES + 1 },     { 1, 5, 3, R_RES + 2 },      { 1, 5, 4, R_RES + 3 },
+	{ 1, 5, 5, R_RES + 4 },     { 1, 5, 6, R_RES + 5 },      { 1, 5, 7, R_RES + 6 },
+	{ 1, 5, 8, R_RES + 7 },     { 1, 5, 9, R_RES + 8 },      { 1, 5, 10, R_RES + 9 },
+	{ 1, 5, 11, R_RES + 10 },   { 1, 5, 12, R_RES + 11 },    { 1, 5, 13, R_RES + 12 },
+	{ 1, 5, 14, R_RES + 13 },   { 1, 5, 15, R_RES + 14 },    { 1, 5, 16, R_RES + 15 },
+	{ 1, 5, 17, R_RES + 16 },   { 1, 5, 18, R_RES + 17 },    { 1, 5, 19, R_RES + 18 },
+	{ 1, 5, 20, R_RES + 19 },   { 1, 5, 21, R_RES + 20 },    { 1, 5, 22, R_RES + 21 },
+	{ 1, 5, 23, R_RES + 22 },   { 1, 5, 24, R_RES + 23 },    { 1, 5, 25, R_RES + 24 },
+	{ 1, 5, 26, R_RES + 25 },   { 1, 5, 27, R_RES + 26 },
 };
 #define NTAB ((int)(sizeof(tab) / sizeof(tab[0])))
 
@@ -156,6 +169,47 @@ static void v_bool(struct snmp_val *v, int b)
 static struct snmp_oid odi_root;
 static char list[256]; /* a DisplayString, SIZE (0..255) */
 
+/* The value of ymodResources k + 1; 0, or -1: not known. */
+static int resource(const struct res *r, int k, struct snmp_val *v)
+{
+	uint8_t type = SNMP_GAUGE32;
+	long long n;
+
+	if (k < 6) {
+		n = r->mem[k];
+	} else if (k < 9) {
+		n = r->load[k - 6];
+	} else if (k < 16) {
+		type = SNMP_COUNTER64;
+		n = r->cpu[k - 9];
+	} else if (k == 16) {
+		type = SNMP_TIMETICKS;
+		n = r->uptime;
+	} else if (k == 17 || k == 18) {
+		n = k == 17 ? r->cfg_size : r->cfg_free;
+		n = n < 0 ? n : n / 1024;
+	} else if (k == 19) {
+		n = r->procs;
+	} else if (k == 22) {
+		n = r->fds;
+	} else {
+		static const uint8_t of[] = { RP_ODI,  RP_ODI,      0,          RP_OMCI,
+					      RP_OMCI, RP_DROPBEAR, RP_DROPBEAR };
+		int cpu = k == 21 || k == 24 || k == 26;
+
+		type = cpu ? SNMP_COUNTER64 : SNMP_GAUGE32;
+		n = cpu ? r->proc[of[k - 20]].cpu : r->proc[of[k - 20]].rss;
+	}
+	if (n < 0)
+		return -1;
+	if (type == SNMP_TIMETICKS)
+		n &= 0xffffffffLL;
+	else if (type == SNMP_GAUGE32 && n > 0xffffffffLL)
+		n = 0xffffffffLL;
+	v_uint(v, type, (uint64_t)n);
+	return 0;
+}
+
 /* The value of object id; 0, or -1 when there is no instance now (the
  * reading failed). */
 static int get(int id, const struct mib_ctx *c, struct snmp_val *v)
@@ -170,6 +224,8 @@ static int get(int id, const struct mib_ctx *c, struct snmp_val *v)
 		v_bool(v, (s->alarms >> (id - G_ALARM + 1) & 1) != 0);
 		return 0;
 	}
+	if (id >= R_RES && id < R_RES + RES_OBJS)
+		return c->res ? resource(c->res(), id - R_RES, v) : -1;
 	switch (id) {
 	case SYS_DESCR: v_str(v, c->descr); break;
 	case SYS_OBJECTID:
