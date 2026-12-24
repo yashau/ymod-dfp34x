@@ -150,8 +150,25 @@ f.load()
 os.execvp(sys.argv[1], sys.argv[1:])' \
 	chroot "$R" /bin/dropbear -F -E -s -p "127.0.0.1:$PORT" -r /etc/dropbear/key > "$D/dropbear.log" 2>&1 &
 SPID=$!
+# Stop dropbear. Its SIGTERM handler only sets a flag, which main_noinetd
+# (svr-main.c) looks at before a select() without a timeout: a signal between
+# the two is lost until the next one. So send it again, and SIGKILL after 5 s.
+# A zombie (state Z) is gone: only wait is left to do.
+running() { # <pid>
+	case $(sed 's/.*) //' "/proc/$1/stat" 2> /dev/null) in '' | Z*) return 1 ;; esac
+}
 stop() {
-	kill "$SPID" 2> /dev/null || true
+	n=0
+	while running "$SPID"; do
+		if [ $n -ge 50 ]; then
+			echo "test-sftp: dropbear still runs 5 s after SIGTERM: SIGKILL" >&2
+			kill -KILL "$SPID" 2> /dev/null || true
+			break
+		fi
+		[ $((n % 5)) -ne 0 ] || kill "$SPID" 2> /dev/null || true
+		sleep 0.1
+		n=$((n + 1))
+	done
 	wait "$SPID" 2> /dev/null || true
 	umount "$R/proc" 2> /dev/null || true
 	[ "$fails" -eq 0 ] || { echo "test-sftp: dropbear's log:" >&2; sed 's/^/  /' "$D/dropbear.log" >&2; }
