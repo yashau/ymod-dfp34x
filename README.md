@@ -44,7 +44,7 @@ the router out, so its programs stay in RAM.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/ram-dark.svg">
-  <img alt="RAM in use: stock 21.5 MB, yMod 15.4 MB. Without the file cache: stock 12.3 MB, yMod 8.9 MB. Less is better." src="docs/img/ram-light.svg" width="720">
+  <img alt="The 2IY3's 23 MB of RAM. Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB. yMod: kernel and programs 8.9 MB, file cache 6.4 MB, free 7.9 MB." src="docs/img/ram-light.svg" width="720">
 </picture>
 
 | 2IY3 | 🟠 Stock | 🔵 yMod |
