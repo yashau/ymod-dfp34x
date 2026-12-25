@@ -77,7 +77,7 @@ host build, in either flavour.
 `fw/build.sh image` only makes sure the builder image exists; `fw/build.sh tag` prints its tag;
 `fw/build.sh vars` prints the version, commit and timestamp a build embeds.
 Downloads are cached in `fw/dl/`. CI (`.github/workflows/ci.yml`) runs the same
-script, with the image cached between runs, and then `fw/scripts/test-sftp.sh`
+script, one job per flavour, with the image cached between runs, and then `fw/scripts/test-sftp.sh`
 ([SFTP and scp](#sftp-and-scp)).
 
 ### SFTP and scp
