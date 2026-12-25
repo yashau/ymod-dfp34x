@@ -22,6 +22,7 @@
 #include "../src/omci.h"
 #include "../src/pin.h"
 #include "../src/rtdrv.h"
+#include "../src/sds.h"
 #include "../src/show.h"
 #include "../src/toml.h"
 #include "../src/ubootenv.h"
@@ -287,13 +288,14 @@ static void test_validators(void)
 	CHECK(chk_ssh_key("ssh-ed25519 AAAAC3Nz!aC1lZDI1NTE5AAAA", m, sizeof(m)) != 0);
 	CHECK(sds_mode_value("1000base-x") == 1 && sds_mode_value("sgmii-mac") == 3 &&
 	      sds_mode_value("sgmii-force") == 7 && sds_mode_value("hsgmii") == -1);
-	/* 4 (forced 2.5G) only inside auto; auto boots in 0, what stock
-	 * 2IY3's runlansds.sh writes before boa searches; 2, 5, 6 neutral */
-	CHECK(sds_mode_value("2500-force") == -1 && sds_mode_value("auto") == 0 &&
-	      sds_mode_value("mode4") == -1 && sds_mode_value("mode2") == 2 &&
-	      sds_mode_value("mode5") == 5);
-	CHECK(sds_auto_cycle[0] == 1 && sds_auto_cycle[1] == 3 && sds_auto_cycle[2] == 4 &&
-	      sds_auto_cycle[3] == 7);
+	/* the 2IY3 kernel's names; none for 0 (off), and no old ones */
+	CHECK(sds_mode_value("sgmii-phy") == 2 && sds_mode_value("hisgmii-phy") == 4 &&
+	      sds_mode_value("hisgmii-mac") == 5 && sds_mode_value("2500base-x") == 6);
+	CHECK(sds_mode_value("auto") == -1 && sds_mode_value("mode2") == -1 &&
+	      sds_mode_value("mode5") == -1 && sds_mode_value("mode6") == -1);
+	CHECK_STR(sds_mode_name(7), "sgmii-force");
+	CHECK_STR(sds_mode_name(0), "?");
+	CHECK_STR(sds_mode_name(8), "?");
 	CHECK(chk_port_remap("00,01,00,00", m, sizeof(m)) == 0);
 	CHECK(chk_port_remap("0a,FF,00,00", m, sizeof(m)) == 0);
 	CHECK(chk_port_remap("00,01,00", m, sizeof(m)) != 0);
@@ -1048,10 +1050,10 @@ static void test_rtdrv_pin(void)
 }
 
 /* The calls marked verified, exactly: from both sticks' binaries (the
- * MAC table gets, the host link, the lookup-miss and PON LED writes), and
- * from `odi probe` matching stock diag on a 2IY3 running yMod (trial 7,
- * and trial 8 for the meter bucket; docs/ymod-stick-tests.md "Testing on
- * a stick"). */
+ * MAC table gets, the host link, the lookup-miss and PON LED writes), from
+ * the 2IY3 kernel (the PON link, the MAC force), and from `odi probe`
+ * matching stock diag on a 2IY3 running yMod (trial 7, and trial 8 for the
+ * meter bucket; docs/ymod-stick-tests.md "Testing on a stick"). */
 static int rt_is_verified(int k)
 {
 	static const enum rt_call v[] = {
@@ -1060,7 +1062,8 @@ static int rt_is_verified(int k)
 		RT_ALARM,         RT_SERIAL,           RT_TRCV,           RT_STAT_GET,
 		RT_PVID_GET,      RT_MAXPKT_GET,       RT_RG_SALIMIT_GET, RT_STORM_PORT_GET,
 		RT_STORM_IDX_GET, RT_METER_GET,        RT_METER_MODE_GET, RT_RG_INIT_GET,
-		RT_RG_INTF_FIND,  RT_METER_BUCKET_GET,
+		RT_RG_INTF_FIND,  RT_METER_BUCKET_GET, RT_PON_MODE,       RT_LINK,
+		RT_MACFORCE_GET,  RT_MACFORCE_ST_GET,  RT_MACFORCE_SET,   RT_MACFORCE_ST_SET,
 	};
 	unsigned i;
 
@@ -1096,7 +1099,7 @@ static void test_rtdrv(void)
 		CHECK(rt_calls[k].verified == rt_is_verified(k));
 		nv += rt_calls[k].verified;
 	}
-	CHECK(nv == 22);
+	CHECK(nv == 28);
 
 	memset(b, 0xee, sizeof(b));
 	rt_enc_alarm(b, 3);
@@ -2907,6 +2910,7 @@ static void test_mgmt_trap(void)
 #include "unit_health.c" /* NOLINT(bugprone-suspicious-include) */
 #include "unit_attn.c" /* NOLINT(bugprone-suspicious-include) */
 #include "unit_res.c" /* NOLINT(bugprone-suspicious-include) */
+#include "unit_sds.c" /* NOLINT(bugprone-suspicious-include) */
 
 int main(void)
 {
@@ -2954,6 +2958,11 @@ int main(void)
 	test_res_cputime();
 	test_res_out();
 	test_res_linux();
+	test_sds_search();
+	test_sds_hosts();
+	test_sds_pause();
+	test_sds_undo();
+	test_sds_files();
 	test_raw_acl();
 	test_cli();
 	printf("unit: %d checks, %d failed\n", checks, fails);

@@ -384,8 +384,8 @@ while [ $i -lt 70 ]; do
 	i=$((i + 1))
 done
 has '^yyyy' "$D/snap-7.log"
-"$ODI" debug-log boot "daemon: host link up in LAN_SDS_MODE 7" >/dev/null 2>&1
-has 'daemon: host link up in LAN_SDS_MODE 7' "$D/boot-7.log"
+"$ODI" debug-log boot "daemon: host SerDes: link up in sgmii-force (7)" >/dev/null 2>&1
+has 'daemon: host SerDes: link up in sgmii-force (7)' "$D/boot-7.log"
 # and link-<n>.log's share: the state after the host link still lands,
 # up to its own cap, once the earlier snapshots used everything else
 head -c 3999 /dev/zero | tr '\0' 'f' >"$T/mid"

@@ -41,14 +41,17 @@ Settled by the owner:
 
 Settled by the coordinator (technical):
 
-12. **`host.sds_mode` defaults to `auto`** (owner: it has worked on every
-    host they tried). Any
-    change needs `--confirm <time>`. `odi import` turns any stock
-    `LAN_SDS_MODE` 0..7 into `auto`: stock `boa` searches whatever it holds
-    (the 2IY3 holds 0). `auto` is `boa`'s search exactly (owner): the same
-    order, interval, link check, register write and port flap.
-13. **SerDes modes 2, 5 and 6 stay `mode2`, `mode5`, `mode6`** until a stick
-    shows what they do; forced 2.5G (4) is not offered (lockout risk).
+12. **`host.sds_mode` defaults to `auto`.** Any change needs `--confirm
+    <time>`. `odi import` turns any stock `LAN_SDS_MODE` 0..7 into `auto`:
+    stock `boa` searches whatever it holds (the 2IY3 holds 0). The search is
+    `odi`'s own (owner), not `boa`'s: a short 2.5G try, the mode that last
+    held a link, then 6, 1, 3, 4, 7
+    ([ymod-daemon.md](ymod-daemon.md)). `boa`'s starts over at every boot,
+    which costs a host that links in 7 some 90 s each time, and takes a
+    forced mode's SerDes link alone for a host.
+13. **SerDes modes carry the 2IY3 kernel's names** (`sgmii-phy`,
+    `hisgmii-phy`, `hisgmii-mac`, `2500base-x`), without aliases for the
+    older `mode2`, `mode5`, `mode6`. 2.5G is untested on real hardware.
 14. **A live `management.*` change replaces the RG LAN interfaces** (owner).
     `odi init` adds one per management address; `odi config apply` of
     those keys deletes them and adds the new set inside the `--confirm`

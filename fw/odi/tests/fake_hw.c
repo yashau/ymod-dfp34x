@@ -461,6 +461,27 @@ static int fk_acl_set(int k, const uint8_t *b)
 /* boa's 0x021808 = 0x70e0 write has been made (this process) */
 static int fiber_reg;
 
+/* The host behind the SerDes, for the search (sds.h): it links in the
+ * LAN_SDS_MODE $FAKE_HOST_MODE, where its frames come in ($FAKE_QUIET:
+ * none), and only locks the SerDes in $FAKE_HOST_LOCK. sds_mode is the
+ * one written last (none by this process: $FAKE_SDS_MODE); 4..7 leave the MAC forced
+ * and 4..6 the 2.5G line rate, as the 2IY3 kernel does, until odi or a
+ * mode 7 clears them. */
+static int sds_mode, sds_force, sds_rate;
+
+static int host_in(const char *name)
+{
+	const char *q = getenv(name), *m = getenv("FAKE_SDS_MODE");
+	int now = sds_mode ? sds_mode : m ? (int)str_num(m, 0, 9) : 0;
+
+	return q && now && str_num(q, 0, 9) == now;
+}
+
+static int host_port(void)
+{
+	return !fake.port_down && (sds_force || (host_in("FAKE_HOST_MODE") && !sds_rate));
+}
+
 /* The n-th read (0 first) of a sequence in $name: 'd' is down, anything
  * else up; past the end the last one repeats; unset is up. */
 static int seq_up(const char *name, unsigned n)
@@ -565,7 +586,11 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 						      40, 41, 42, 54, 55, 56, 58 };
 		uint64_t v = ((uint64_t)rt_be32(b) << 32) + 1000 * (uint64_t)rt_be32(b) +
 			     rt_be32(b + 0x20);
+		static unsigned host_frames;
 		unsigned i;
+
+		if (host_in("FAKE_HOST_MODE") && !getenv("FAKE_QUIET") && rt_be32(b) == RT_PORT_LAN)
+			v += ++host_frames;
 
 		for (i = 0; i < sizeof(none); i++)
 			if (rt_be32(b + 0x20) == none[i])
@@ -650,7 +675,9 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 4, RT_RG_SA_DROP);
 		break;
 	case RT_PORT_ADMIN_GET: rt_put32(b + 0x18, fake.port_down ? 0 : 1); break;
-	case RT_MACFORCE_ST_GET: rt_put32(b + 0x18, getenv("FAKE_FORCED") ? 1 : 0); break;
+	case RT_MACFORCE_ST_GET:
+		rt_put32(b + 0x18, getenv("FAKE_FORCED") || sds_force ? 1 : 0);
+		break;
 	/* the host port link: up, down with $FAKE_HOST_DOWN, or read by
 	 * read from $FAKE_PORT_SEQ ('u' up, 'd' down, the last one repeats);
 	 * with $FAKE_PORT_NEEDS_FIBER_REG down until boa's 0x021808 write;
@@ -660,6 +687,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 
 		if (getenv("FAKE_LINK_FAIL"))
 			return -EIO;
+		if (getenv("FAKE_HOST_MODE")) {
+			rt_put32(b + 4, (uint32_t)host_port());
+			break;
+		}
 		rt_put32(b + 4, getenv("FAKE_HOST_DOWN") ||
 					(getenv("FAKE_PORT_NEEDS_FIBER_REG") && !fiber_reg)
 				    ? 0
@@ -674,6 +705,16 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		logf_("reg get 0x%08x", (unsigned)rt_be32(b));
 		if (getenv("FAKE_REG_FAIL"))
 			return -EIO;
+		if (rt_be32(b) == RT_LINERATE_REG) {
+			rt_put32(b + 4, sds_rate ? RT_LINERATE_2500M | 5 : 5);
+			break;
+		}
+		if (getenv("FAKE_HOST_MODE")) {
+			rt_put32(b + 4, host_in("FAKE_HOST_MODE") || host_in("FAKE_HOST_LOCK")
+					    ? RT_SDS_LINK_UP
+					    : 0x100);
+			break;
+		}
 		rt_put32(b + 4, rt_be32(b) == RT_SDS_LINK_REG && seq_up("FAKE_SDS_SEQ", reads++)
 				    ? RT_SDS_LINK_UP
 				    : 0);
@@ -729,8 +770,9 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 8, 1);
 		break;
 	}
-	case RT_MACFORCE_GET: /* 1000 full, tx/rx pause on, link down, nway on */
-		rt_put32(b + 0xcc, 2);
+	case RT_MACFORCE_GET: /* 1000 (2500: the rate a host SerDes mode left) full, tx/rx
+			       * pause on, link down, nway on */
+		rt_put32(b + 0xcc, sds_rate ? RT_SPEED_2500 : RT_SPEED_1000);
 		rt_put32(b + 0xd0, 1);
 		rt_put32(b + 0xdc, 1);
 		rt_put32(b + 0xe0, 1);
@@ -921,11 +963,19 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 	if (k == RT_PORT_ADMIN_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN)
 		fake.port_down = !rt_be32((const uint8_t *)buf + 0x18);
 	logf_("set %d len %u", opt, len);
+	if (k == RT_MACFORCE_ST_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN) {
+		logf_("force state %u", rt_be32((const uint8_t *)buf + 0x18));
+		if (getenv("FAKE_REGSET_FAIL"))
+			return 3; /* an RT_ERR code */
+		sds_force = rt_be32((const uint8_t *)buf + 0x18) != 0;
+	}
 	if (k == RT_REG_SET) {
 		logf_("reg set 0x%08x 0x%08x", rt_be32((const uint8_t *)buf),
 		      rt_be32((const uint8_t *)buf + 4));
 		if (getenv("FAKE_REGSET_FAIL"))
 			return 3; /* an RT_ERR code */
+		if (rt_be32((const uint8_t *)buf) == RT_LINERATE_REG)
+			sds_rate = (rt_be32((const uint8_t *)buf + 4) & RT_LINERATE_2500M) != 0;
 		fiber_reg |= rt_be32((const uint8_t *)buf) == RT_SDS_FIBER_REG &&
 			     rt_be32((const uint8_t *)buf + 4) == RT_SDS_FIBER_VAL;
 	}
@@ -1195,6 +1245,11 @@ static int fk_write_proc(void *ctx, const char *path, const char *data)
 {
 	(void)ctx;
 	logf_("write %s %s", path, data);
+	if (!strcmp(path, "/proc/lan_sds/lan_sds_cfg")) {
+		sds_mode = (int)str_num(data, 0, 9);
+		sds_force |= sds_mode >= 4;
+		sds_rate = sds_mode >= 4 ? sds_mode <= 6 : sds_rate;
+	}
 	if (strcmp(path, "/dev/kmsg"))
 		fake_state_set(path, data, strlen(data));
 	return 0;
@@ -1846,6 +1901,7 @@ struct hw *fake_hw(void)
 void fake_reset(void)
 {
 	memset(&fake, 0, sizeof(fake));
+	sds_mode = sds_force = sds_rate = 0;
 }
 
 #ifdef ODI_FAKE_HW

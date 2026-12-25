@@ -18,6 +18,7 @@
 #include "omci.h"
 #include "pin.h"
 #include "pvid.h"
+#include "sds.h"
 #include "util.h"
 
 #define UNV(c) (rt_calls[c].verified ? "" : "  [unverified]")
@@ -398,6 +399,44 @@ static void host_port_line(const struct hw_ro *h, FILE *out)
 		UNV(RT_MACFORCE_GET));
 }
 
+/* The LAN_SDS_MODE that runs, by name (the kernel prints "lan_sds_mode =
+ * 7(SGMII Force)"), and for auto where the search is and what odi.sds
+ * holds. */
+static void host_sds_line(const struct hw_ro *h, const struct cfg *c, FILE *out)
+{
+	static const char *const state[SS_N] = { "searching", "searching", "linked",
+						 "SerDes linked, no frames from the host" };
+	const char *conf = cfg_str(c, K("host.sds_mode"));
+	char buf[128], *p;
+	long long ms;
+	struct sds s;
+	int m;
+
+	fprintf(out, "%-12s", "host serdes");
+	if (read_text(h, "/proc/lan_sds/lan_sds_cfg", buf, sizeof(buf)) < 0) {
+		fprintf(out, "(not readable)");
+	} else {
+		p = strchr(buf, '=');
+		p = p ? p + 1 : buf;
+		m = (int)str_num(p, 0, 99);
+		if (m >= 1 && m <= SDS_NMODES)
+			fprintf(out, "%s (%d)", sds_mode_name(m), m);
+		else
+			fprintf(out, "%s", buf);
+	}
+	fprintf(out, ", configured %s", conf);
+	if (!strcmp(conf, "auto")) {
+		if (!sds_read(&s, &ms))
+			fprintf(out, ", %s", state[s.state]);
+		m = sds_load();
+		fprintf(out, "; kept for the next boot: %s",
+			m > 0 ? sds_mode_name(m)
+			: m   ? "unusable odi.sds"
+			      : "none");
+	}
+	fprintf(out, "\n");
+}
+
 int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 {
 	char buf[128];
@@ -406,10 +445,7 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	pon_lines(h, out);
 	optic_value(h, RT_TRCV_RXPWR, "rx power", 12, out);
 	optic_value(h, RT_TRCV_TXPWR, "tx power", 12, out);
-	if (read_text(h, "/proc/lan_sds/lan_sds_cfg", buf, sizeof(buf)) < 0)
-		snprintf(buf, sizeof(buf), "(not readable)");
-	fprintf(out, "%-12s%s (configured %s)\n", "host serdes", buf,
-		cfg_str(applied, K("host.sds_mode")));
+	host_sds_line(h, applied, out);
 	host_port_line(h, out);
 	fprintf(out, "%-12s%s", "management", cfg_str(applied, K("management.address")));
 	if (cfg_int(applied, K("management.vlan")))

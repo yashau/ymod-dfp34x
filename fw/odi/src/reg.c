@@ -12,19 +12,13 @@ const char *const en_olt_mode[] = { "generic", "huawei", "zte", "custom", NULL }
 const char *const en_omci_log[] = { "off", "raw", "parsed", "both", "time", "console", NULL };
 const char *const en_omci_debug[] = { "off", "err", "warn", "info", "dbg", NULL };
 const char *const en_vlan_mode[] = { "auto", "pvid", NULL };
-/* LAN_SDS_MODE. Stock boa writes 1, 3, 4 and 7. 4 (2.5G forced on the
- * 2IY3) is not offered on its own: a host that doesn't take it has no
- * link, so no management (owner); auto still passes through it, as stock
- * does. No 2IY3 binary says what 2, 5 or 6 are, so they keep neutral
- * names. auto, the default, boots in 0: what stock 2IY3's runlansds.sh
- * writes, the LAN_SDS_MODE the stick holds (what the kernel makes of 0
- * is not in the dumps). odi daemon then runs boa's search through
- * sds_auto_cycle (daemon.c). */
-const char *const en_sds_mode[] = { "1000base-x", "sgmii-mac", "sgmii-force", "mode2",
-				    "mode5",      "mode6",     "auto",        NULL };
-static const int sds_values[] = { 1, 3, 7, 2, 5, 6, 0 };
-/* stock boa's order (2IY3 40c184..40c324, 2C3 40da74..40ddc8) */
-const int sds_auto_cycle[SDS_AUTO_N] = { 1, 3, 4, 7 };
+/* LAN_SDS_MODE, by the names of the 2IY3 kernel's own table (0x806b50f0:
+ * GE/FE PHY, Fiber 1G, SGMII PHY, SGMII MAC, HiSGMII PHY, HiSGMII MAC,
+ * 2500BaseX, SGMII Force). 0 turns the SerDes off, so it has no name
+ * here. auto is no mode: the search picks one (sds.h). */
+const char *const en_sds_mode[] = { "1000base-x",  "sgmii-phy",   "sgmii-mac",
+				    "hisgmii-phy", "hisgmii-mac", "2500base-x",
+				    "sgmii-force", "auto",        NULL };
 const char *const en_storm_unit[] = { "pps", "kbps", NULL };
 const char *const en_log_format[] = { "rfc5424", "rfc3164", NULL };
 /* syslog severities, 0..7 */
@@ -458,7 +452,12 @@ int sds_mode_value(const char *name)
 {
 	int k = enum_index(en_sds_mode, name);
 
-	return k < 0 ? -1 : sds_values[k];
+	return k < 0 || k >= SDS_NMODES ? -1 : k + 1;
+}
+
+const char *sds_mode_name(int mode)
+{
+	return mode >= 1 && mode <= SDS_NMODES ? en_sds_mode[mode - 1] : "?";
 }
 
 const char *reg_class_name(int c)
@@ -546,14 +545,19 @@ const struct key reg_keys[] = {
 	  "vlan.vid; downstream, pf_rg's rule removes the tag from frames with this p-bit "
 	  "(TagPri), the VLAN's untag set from the others"),
 
-	E("host.sds_mode", AC_REBOOT, BK_BOOT, KF_CONFIRM, en_sds_mode,
-	  "\"auto\"", "LAN_SDS_MODE: the SFP edge interface; auto: stock boa's search, the next mode every 21 s without host link"),
+	E("host.sds_mode", AC_REBOOT, BK_BOOT, KF_CONFIRM, en_sds_mode, "\"auto\"",
+	  "LAN_SDS_MODE: the SFP edge interface; auto: a short try of 2500base-x, the mode that "
+	  "last held a link, then each of 2500base-x, 1000base-x, sgmii-mac, hisgmii-phy and "
+	  "sgmii-force for 21 s until the host links"),
+	I("host.sds_try_2g5", AC_REBOOT, BK_BOOT, 0, 0, 60, "5",
+	  "host.sds_mode = auto: seconds of 2500base-x at each boot before the mode that last held "
+	  "a link; 0 none"),
 	E("host.speed", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_speed, "\"auto\"",
-	  "host port MAC speed; auto = as the boot left the MAC, else forced"),
-	E("host.duplex", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_duplex, "\"auto\"",
-	  "host port duplex; auto = as the boot left it, full when another host key forces"),
-	E("host.flow_control", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_fc, "\"auto\"",
-	  "host port pause frames; auto = as the boot left them, as the MAC has them when forced"),
+	  "host port MAC speed; auto = as the host SerDes mode sets it, else forced"),
+	E("host.duplex", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_duplex,
+	  "\"auto\"", "host port duplex; auto = as the host SerDes mode sets it, full when another host key forces"),
+	E("host.flow_control", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_fc,
+	  "\"auto\"", "host port pause frames; auto = as the host SerDes mode sets them, as the MAC has them when forced"),
 
 	S("management.address", AC_LIVE, BK_MGMT, KF_CONFIRM, 18, chk_cidr, "\"192.168.1.1/24\"",
 	  "management address on br0, a.b.c.d/n"),

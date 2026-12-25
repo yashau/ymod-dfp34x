@@ -24,6 +24,7 @@ Working files, for reference:
 | `/var/run/odi/booted.toml` | the reboot keys this boot started with, written by `odi init`: what runs until the next boot (`omci_app` and its restarts, the `flash` shim, `odi sshd`, `show`). A reboot key whose `odi.toml` value differs is listed as waiting for a reboot |
 | `/var/config/odi.toml.rst2dfl` | `odi.toml` moved aside by a boot with `rst2dfl=1` (factory reset) |
 | `/var/config/odi.boots` | boots in a row that were not healthy ([safe mode](odi-cli.md#system-safe-mode)) |
+| `/var/config/odi.sds` | the host SerDes mode that last held a link ([the search](ymod-daemon.md)) |
 | `/var/config/odi.clock` | the saved clock (no RTC) and its rate correction |
 | `/var/config/dropbear_ed25519_host_key` | SSH host key, made on the first boot |
 | `/var/config/omci_mib.cfg`, `omci_custom_opt.conf` | `omci_app`'s files, rendered from `[omci]` by `odi init` (and on a restart by `odi daemon`, from this boot's values); `apply` only checks that they build |
@@ -188,14 +189,18 @@ The SFP edge towards the host (router).
 
 | Key | Class | Note |
 |---|---|---|
-| `sds_mode` | `reboot + confirm` | `auto` (default): stock's search, the next of 1, 3, 4, 7 every 21 s without host link. Or fixed: `1000base-x` (1), `sgmii-mac` (3), `sgmii-force` (7), `mode2`, `mode5`, `mode6`. A mode the host can't link with cuts off management: the `--confirm` trial puts the old mode back |
-| `speed`, `duplex`, `flow_control` | `live + confirm` | `auto` = the MAC as the boot left it: a 2IY3 running yMod reads it forced (1000 full, link up) with every key `auto`. Back to `auto` puts back the force state and ability `odi init` saved. Setting any one forces the MAC (link up, no auto-negotiation); the others' `auto` then means 1000, full duplex, pause as the MAC has it |
+| `sds_mode` | `reboot + confirm` | `auto` (default): [the search](ymod-daemon.md), a short 2.5G try, the mode that last held a link for 3 minutes, then 6, 1, 3, 4 and 7 for 21 s each. Or fixed: `1000base-x` (1), `sgmii-phy` (2), `sgmii-mac` (3), `hisgmii-phy` (4), `hisgmii-mac` (5), `2500base-x` (6), `sgmii-force` (7). A mode the host can't link with cuts off management: the `--confirm` trial puts the old mode back |
+| `sds_try_2g5` | `reboot` | 0..60, default 5: seconds of `2500base-x` at each boot of `auto` before the mode that last held a link; 0 = no try, for a host that stays 1G |
+| `speed`, `duplex`, `flow_control` | `live + confirm` | `auto` = the MAC as the host SerDes mode sets it: 4 to 7 force it (1000 or 2500 full, link up), 1 to 3 don't. Back to `auto` puts that back. Setting any one forces the MAC (link up, no auto-negotiation); the others' `auto` then means 1000, full duplex, pause as the MAC has it. In a 2.5G mode the speed stays 2500 |
+
+2.5G (4, 5, 6) is untested on real hardware. GPON's upstream is about
+1.24 Gbit/s, so a 2.5G host should shape its upstream to that.
 
 Per-stick SerDes evidence: [odi-coverage.md](odi-coverage.md#serdes-modes-lan_sds_mode).
 
 ```toml
 [host]
-sds_mode = "sgmii-force"          # pin the mode once auto found it
+sds_try_2g5 = 0                   # a 1G host: no 2.5G try at boot
 ```
 
 ## [management]
@@ -448,6 +453,7 @@ priority = 0
 
 [host]
 sds_mode = "auto"                 # reboot + confirm
+sds_try_2g5 = 5                   # reboot
 speed = "auto"                    # live + confirm; auto | 1000 | 100 | 10
 duplex = "auto"                   # live + confirm; auto | full | half
 flow_control = "auto"             # live + confirm; auto | on | off

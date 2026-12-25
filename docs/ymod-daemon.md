@@ -9,7 +9,7 @@ One process, one thread, a `poll()` loop with a 1-second pass:
 | 1 s | eth0.2 not a port of br0 (OMCI's `brctl delif`) → added back, with br0's MAC ([br0's port](ymod-management.md#br0s-port)) |
 | 1 s | the host's commands to user app 5 (stock `sfpapp`'s, [boot step 6](ymod-boot.md#new-boot-sequence)) read and dropped, counted for `show status`; if app 5 cannot be taken, retried every 60 s |
 | 2 s | PON link: signal without sync → reset the SerDes CDR (`pon.cdr_reset`; stock `pondetect`), logged once per episode; a PON state change is logged with `[gpon@1187710599 state=... prev=...]` |
-| 2 s | `host.sds_mode = "auto"`: stock `boa`'s host search, below |
+| 2 s | `host.sds_mode = "auto"`: the host SerDes search, below |
 | 5 s | a pending `config apply --confirm`: the deadline and the MAC trial check (the timer child of `config apply` is not forked while the daemon runs) |
 | 5 s | `omci_app` gone at two checks in a row → started again, at most once a minute; not during a MAC trial (there its exit means `mac_check` failed and the confirm rolls back), not while `identity.gpon_sn` is empty |
 | 5 s | the ONU stuck in O2..O4 with `omci_app` running → [PON stall recovery](#pon-stall-recovery) |
@@ -22,30 +22,57 @@ One process, one thread, a `poll()` loop with a 1-second pass:
 | 1 s | the status snapshot (ONU state, alarms, PON link; optics every 5 s), [events](monitoring.md) to the log and SNMP traps, the [host link drop](#host-link-drop); outside the lock, so events keep coming while a command runs |
 | always | the SNMP agent and [`/metrics`](monitoring.md#prometheus-metrics): their sockets are in the same `poll`, requests are answered from the snapshot |
 
-**The host SerDes search** (`host.sds_mode = "auto"`) is stock 2IY3
-`boa`'s main loop (40bff4..40c334), on the daemon's clock from its start
-(`boa` counts from its own start). `odi init` writes 0, as stock
-`runlansds.sh` does on the 2IY3. A host link is two things, as `boa` checks
-it: `rtk_port_link_get` on port 0 says up (libmib's
-`rtk_port_get_lan_phyStatus` maps LAN port 0 through `PORT_REMAPPING`, whose
-first byte is 0), and the host SerDes status register `0x021a78` holds
-`0x111` (`boa`'s `sfp_port_linkstatus_get` runs `diag register get
-0x00021a78` twice and compares the second read).
+**The host SerDes search** (`host.sds_mode = "auto"`) finds the
+`LAN_SDS_MODE` the host links with. `odi init` writes the first mode, the
+daemon the rest:
 
-- Every 21 s while there is no host link, or while linked in a forced mode
-  (4 or 7): check. Linked: logged when it is new. Not: the next of 1, 3, 4,
-  7 (wrapping) into `/proc/lan_sds/lan_sds_cfg`; with 1 also register
-  `0x021808 = 0x70e0`, as `boa` does.
-- Linked, each pass: port 0 down is a lost link, and the search starts over
-  at 1. Every 61 s, a port that says up while the SerDes register says not
-  linked is turned off and on (`rtk_port_adminEnable_set` 0, 1 s, 1).
-- A failed `rtk_port_link_get` counts as no link at a check (`boa`'s "Link
-  Down return err"); a failed register read counts as not linked (`boa`
-  compares `diag`'s output, which then has no `0x00000111`). Failures are
-  logged, the first and then every 30th in a row.
-- Nothing while the [host link drop](#host-link-drop) holds the port down.
-- Unlike `boa`, `odi` does not reset port 0's MIB counters when the link
-  drops (they are `odi`'s counters too).
+1. 6 (`2500base-x`) for `host.sds_try_2g5` seconds (5), counted from
+   `odi init`'s write.
+2. The mode an earlier boot kept (`/var/config/odi.sds`), for 21 s. A kept
+   2.5G mode (4 or 6) comes first instead, without the short try.
+3. 6, 1, 3, 4, 7, 21 s each, again and again. With nothing kept, the first
+   round starts at 1. 0 is never used: it turns the SerDes off.
+
+The daemon looks every 2 s and takes the link as soon as it is there:
+
+- In 1 and 3: port 0 is up (`rtk_port_link_get`) and the host SerDes status
+  register `0x021a78` holds `0x111`, `boa`'s check (its
+  `sfp_port_linkstatus_get` reads the register twice and compares the second
+  read).
+- 4, 6 and 7 force the MAC, so the port is always up, and the SerDes locks to
+  a host that still waits for auto-negotiation. There the host's frames count
+  too: port 0's received unicast, multicast and broadcast packets must have
+  grown since the mode was written. The same goes for 1 and 3 while a
+  `host.speed`, `duplex` or `flow_control` forces the MAC.
+- A round that found only SerDes links without frames stays in such a mode
+  (the kept one, else 7, 6, 4) for 300 s: the host may just be quiet, and its
+  first frame makes it a link. Then, or once the SerDes link goes, the next
+  round.
+
+Linked:
+
+- Port 0 down, or in a forced mode two checks in a row without SerDes link,
+  is a lost link: its own mode for another 21 s, then the list. A link that
+  lasted less than 21 s only lets the search go on.
+- In 1 and 3, every 61 s, a port that says up while the SerDes register says
+  not linked is turned off and on, as `boa` does (`rtk_port_adminEnable_set`
+  0, 1 s, 1).
+- After 180 s without a break the mode is kept in `odi.sds`, written only
+  when it changes, in safe mode too, and not without the config partition.
+  Anything but the name of a mode of the search in that file is ignored.
+
+The kernel's 1 and 3 do not undo what 4, 6 and 7 set, so the search does
+after writing them: port 0's MAC force (`rtk_port_macForceAbilityState_set` 0),
+the 2.5G line rate (`0x2d8b8` bit 19) and `0x021808` (`0x70e0`, what `boa`
+writes with 1; stock's 3 follows its 1, so it runs with that too).
+A `host.*` key that forces the MAC is applied again after each mode; a 2.5G
+mode keeps its speed.
+
+A failed read counts as no link; failures are logged, the first and then
+every 30th in a row. The search stands still while the
+[host link drop](#host-link-drop) holds the port down; after it a forced mode
+is written again and has to show frames again. A daemon started again gives
+the running mode 21 s.
 
 Every step, new link state, failure and flap goes to the log, and in the
 debug image to `boot-<n>.log` ([first-flash.md](first-flash.md#debug-image)).
