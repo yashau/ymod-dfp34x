@@ -208,9 +208,9 @@ own table and confidence in
 per stick. Ask the owner first: a mode the host can't link with cuts off
 management until the revert.
 
-Forced 2.5G (`LAN_SDS_MODE` 4 on the 2IY3) is **not offered** as a value:
-shelved, no 2.5G host, and a forced mode the host doesn't take leaves no
-link and no management. `auto` still passes through 4, as stock does.
+2.5G has never been run on real hardware: do 4, 5 and 6 only with a 2.5G host
+cage, and shape the host's upstream to GPON's ~1.24 Gbit/s for the throughput
+part.
 
 **You need** a 1G host SFP cage, the stick running the custom firmware, and
 SSH working on the current mode (note it: `odi config show | grep sds_mode`,
@@ -218,23 +218,38 @@ SSH working on the current mode (note it: `odi config show | grep sds_mode`,
 
 **Which values, in order:**
 
-- `mode2`, `mode5` and `mode6` (no evidence on either stick) at the host's 1G
-  settings, auto-negotiation on and off, to name them.
-- Then `auto` (the default) from a cold boot, once with the host's
-  auto-negotiation on and once off: report which mode `odi daemon` logs the
-  link in (`host link up in LAN_SDS_MODE <n>`) and when. Stock settles on 1
-  with auto-negotiation on and 7 with it off. The search starts 21 s after
-  the daemon and passes 1, 3, 4, 7, one every 21 s, so with
-  auto-negotiation off expect a link about 84 s after the daemon starts.
-  Report every `odi daemon` line about the host link (`odi log`, and in
-  the debug image `boot-<n>.log`).
+- `auto` (the default) from a cold boot. Report every `host SerDes` line
+  (`odi log`; in the debug image `boot-<n>.log` too) and the `host serdes`
+  line of `odi show status`. Times count from `odi init`'s write; the link
+  itself takes a few seconds more:
+
+  | Host | Nothing kept (`rm /var/config/odi.sds`) | Next boot |
+  |---|---|---|
+  | 1G, auto-negotiation off | 7, after 68 to 72 s | 7, after 5 to 7 s |
+  | 1G, auto-negotiation on | 1, after 5 to 7 s | the same |
+  | 2.5G | 6 at once, else 4 after 47 to 50 s | that mode at once |
+
+  Leave each linked for 3 minutes: `linked for 180 s: kept for the next boot`.
+- Swap the host's setting without a reboot, both ways: auto-negotiation off to
+  on (kept 7), and on to off (kept 1). The search has to leave the kept mode
+  by itself. After off to on, 7 may log SerDes status `0x00000111` with 0
+  frames; note it.
+- A host that sends nothing (port up, no address, no LLDP): the log says
+  `staying in ... for 300 s`, and the first frame makes the link.
+- A 2.5G host: also note the SerDes status and the frame count in the log. A
+  status other than `0x00000111` with frames counted means the search needs
+  another link check for 2.5G.
+- After a search that passed 4 or 6 and linked in 1 or 3: `odi show status`
+  says `host port   not forced`, and throughput is full 1G.
+- `sgmii-phy` at the host's 1G settings, auto-negotiation on and off;
+  `hisgmii-phy`, `hisgmii-mac` and `2500base-x` with a 2.5G host.
 
 **Each try:**
 
 1. Arm the trial with a deadline long enough to reboot and retry the host
    (here for 2):
    ```sh
-   odi set host.sds_mode mode2
+   odi set host.sds_mode sgmii-phy
    odi config apply --confirm 15m
    reboot
    ```
@@ -244,9 +259,7 @@ SSH working on the current mode (note it: `odi config show | grep sds_mode`,
    minutes again.
 3. Within them, check from the host: link up, at what speed, SSH works; then
    on the stick `cat /proc/lan_sds/lan_sds_cfg`, `odi show status`, and any
-   kernel message logged after the mode write (read `/proc/kmsg` briefly in
-   the background, [diagnostics.md](diagnostics.md); the dumps have no kernel
-   image, so whether it prints one is unknown). Write down the value, the host
+   kernel message logged after the mode write (`odi log`). Write down the value, the host
    settings (auto-negotiation on or off) and the messages.
 4. Then either `odi config confirm` to keep it, or let it lapse. With no link,
    do nothing: at the deadline `odi` restores the old `odi.toml` and reboots.

@@ -144,7 +144,7 @@ All `show` commands are read-only, except `counters --clear`.
 | `SAFE MODE` | first line, only in [safe mode](#system-safe-mode) |
 | `pon`, `alarms`, `pon link`, `serial` | ONU state, active PON alarms, signal and sync, the serial the PON MAC sends |
 | `rx power`, `tx power` | optics, dBm |
-| `host serdes` | `/proc/lan_sds/lan_sds_cfg` and the configured `host.sds_mode` |
+| `host serdes` | the `LAN_SDS_MODE` that runs (`/proc/lan_sds/lan_sds_cfg`) and the configured `host.sds_mode`; for `auto` also whether the [search](ymod-daemon.md) has a link, and the mode kept for the next boot |
 | `host port` | whether the host port's MAC is forced, and to what |
 | `management` | `management.address` on `br0` or `br0.<vlan>` |
 | `mac table` | RG's learning limit on the LAN port |
@@ -169,7 +169,7 @@ Abridged example:
 pon         O5 operation
 alarms      none
 rx power    -21.90 dBm  (raw ....)
-host serdes ... (configured auto)
+host serdes sgmii-force (7), configured auto, linked; kept for the next boot: sgmii-force
 host port   not forced  [unverified]
 management  10.0.2.1/24 on br0
 mac table   RG learning limit on lan none
@@ -503,7 +503,7 @@ covers the lockout traps in [AGENTS.md](../AGENTS.md#lockout-traps):
 | Trap | Guard |
 |---|---|
 | VLAN filtering enabled while port 0's PVID is 0 | `odi` never enables VLAN filtering on its own; in pvid mode with no VID known `omci_app` runs with its manual PVID off, as in auto, and `management.vlan` or an RG VLAN is never taken as the OLT's VID |
-| A `LAN_SDS_MODE` the host can't link with | the default is `auto`, which keeps searching; any change to `host.sds_mode` needs `--confirm <time>` and is reboot-class: the old mode comes back on the following boot if nobody confirms (replaces `sds_confirm` in `rc.local`). Forced 2.5G (4) is not offered on its own |
+| A `LAN_SDS_MODE` the host can't link with | the default is `auto`, which keeps searching; any change to `host.sds_mode` needs `--confirm <time>` and is reboot-class: the old mode comes back on the following boot if nobody confirms (replaces `sds_confirm` in `rc.local`) |
 | `ELAN_MAC_ADDR` without a matching `MAC_KEY` | `identity.mac` and `mac_key` are editable but must change together (both `auto` or both set), only with `--confirm`; in the trial boot, if `omci_app` is gone at three checks in a row (it exits on `mac_check fail`), `odi` restores the old startup config and reboots |
 | Management address, SSH keys | live + confirm |
 | Management VLAN, SSH port | reboot + confirm |

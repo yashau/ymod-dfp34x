@@ -138,8 +138,9 @@ the next install or `--commit`.
 The host link is required because a trial that never links to the host
 carries no traffic and cannot be reached to commit it, which is no better
 than a broken userland ([decision 31](ymod-decisions.md)). The `auto` search
-boots in 0 and steps every 21 s through 1, 3, 4 and 7, so it reaches 7,
-the last, about 84 s after `odi daemon` starts, inside the default 180 s.
+reaches 7, the last of its first round, about 70 s after `odi init` when no
+boot has kept a mode, and the worst case (a kept mode the host no longer
+takes) about 120 s after it, inside the default 180 s.
 A trial on a bench with no host plugged in rolls back; plug the host in
 first.
 
