@@ -70,6 +70,15 @@ void odi_path_reset(void); /* tests: the directories changed */
  * (errno set). */
 int atomic_write(const char *path, const char *data, size_t len);
 
+/* The same in steps, for a file written piece by piece: atomic_open makes
+ * the temp file (its name in tmp) and returns its fd; write_all writes to
+ * it; atomic_commit puts it in path's place, or atomic_abort drops it (errno
+ * kept). Both close the fd. -1 on error (errno set, the temp file gone). */
+int atomic_open(const char *path, char *tmp, size_t cap);
+int write_all(int fd, const char *data, size_t len);
+int atomic_commit(int fd, const char *tmp, const char *path);
+void atomic_abort(int fd, const char *tmp);
+
 int ensure_dir(const char *path);
 
 /* The decimal number s starts with (after blanks and a sign), like atoll()

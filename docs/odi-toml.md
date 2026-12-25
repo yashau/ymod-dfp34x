@@ -256,7 +256,7 @@ Without one, `ssh-keygen -t ed25519` makes it: the public key is the one line in
 `~/.ssh/id_ed25519.pub`.
 
 **In the image.** `fw/build-image.sh`'s second argument is a file of public
-keys, one per line, at most 4 KiB in all. They always work, whatever `odi.toml`
+keys, one per line, as many as you like. They always work, whatever `odi.toml`
 holds, and only a new image changes them.
 
 **On a running stick.** `odi set` replaces the whole list; there is no add or

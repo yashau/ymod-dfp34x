@@ -80,6 +80,18 @@ run 1 config save
 has 'config partition is not mounted' "$T/out"
 absent "$T/cfg/odi.toml"
 
+# -- the image's keys cannot be read (a directory: EISDIR): the boot fails and
+# says so, and the config's keys still go in
+reboot
+mkdir "$T/baked_keys"
+printf '[ssh]\nauthorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIConfigConfigConfig cfg"]\n' >"$T/cfg/odi.toml"
+run 1 init
+has 'CRIT: .*/baked_keys: Is a directory; keys of the image are missing' "$T/out"
+has '1 authorized key written (0 baked, 1 from ssh.authorized_keys)' "$T/out"
+has 'cfg$' "$T/run/authorized_keys"
+rmdir "$T/baked_keys"
+rm "$T/cfg/odi.toml"
+
 # -- first boot after stock: the stock XML is imported into odi.toml
 reboot
 cat >"$T/cfg/lastgood_hs.xml" <<'EOF'

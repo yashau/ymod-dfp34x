@@ -455,44 +455,86 @@ int apply_mgmt(const struct cfg *from, const struct cfg *to, int vlan, const str
 	return apply_extra_addrs(from, to, hw, out) ? -1 : 0;
 }
 
+/* The image's keys to fd, line by line; *n counts those neither blank nor a
+ * comment. A line the read failed in is not written: half a key is none.
+ * 0, or no such file; else the errno of the failed read (*wr 0) or write
+ * (*wr 1). */
+static int copy_baked_keys(int fd, unsigned *n, int *wr)
+{
+	FILE *f = fopen(odi_path(P_BAKED_KEYS), "r");
+	char *line = NULL;
+	size_t cap = 0;
+	ssize_t len;
+	int e = 0;
+
+	*n = 0;
+	*wr = 0;
+	if (!f)
+		return errno == ENOENT ? 0 : errno;
+	for (;;) {
+		errno = 0;
+		len = getline(&line, &cap, f);
+		if (ferror(f) || (len < 0 && !feof(f))) {
+			e = errno ? errno : EIO;
+			break;
+		}
+		if (len < 0)
+			break;
+		if (write_all(fd, line, (size_t)len) ||
+		    (line[len - 1] != '\n' && write_all(fd, "\n", 1))) {
+			e = errno;
+			*wr = 1;
+			break;
+		}
+		*n += line[0] != '\n' && line[0] != '#';
+	}
+	free(line);
+	fclose(f);
+	return e;
+}
+
 int apply_sshkeys(const struct cfg *c, FILE *out)
 {
-	static char buf[CFG_POOL + 4096];
-	int k = K("ssh.authorized_keys");
-	size_t o = 0, j;
-	unsigned i, keys, baked = 0;
-	FILE *f;
+	const char *path = odi_path(P_AUTHKEYS);
+	int k = K("ssh.authorized_keys"), fd, rd, wr;
+	unsigned i, keys, baked;
+	char tmp[160];
 
-	if ((f = fopen(odi_path(P_BAKED_KEYS), "r"))) {
-		o = fread(buf, 1, 4096, f);
-		fclose(f);
-		if (o && buf[o - 1] != '\n')
-			buf[o++] = '\n';
+	if (ensure_dir(odi_path(P_RUNDIR)) || (fd = atomic_open(path, tmp, sizeof(tmp))) < 0) {
+		fprintf(out, "  %s: %s\n", path, strerror(errno));
+		return -1;
 	}
-	/* a baked key is a line that is neither blank nor a comment */
-	for (j = 0; j < o; j++)
-		if ((j == 0 || buf[j - 1] == '\n') && buf[j] != '\n' && buf[j] != '#')
-			baked++;
-	for (i = 0; i < cfg_list_n(c, k); i++) {
-		const char *s = cfg_list_item(c, k, i);
-		size_t n = strlen(s);
+	rd = copy_baked_keys(fd, &baked, &wr);
+	if (wr) {
+		errno = rd;
+	} else if (rd) {
+		/* Keep the keys in use. At boot there are none yet: then
+		 * those read so far and the config's are better than no login. */
+		int kept = access(path, F_OK) == 0;
 
-		if (o + n + 1 > sizeof(buf)) {
-			fprintf(out, "  authorized_keys too large\n");
+		fprintf(out, "  CRIT: %s: %s; %s\n", odi_path(P_BAKED_KEYS), strerror(rd),
+			kept ? "the authorized keys stay as they were"
+			     : "keys of the image are missing");
+		if (kept) {
+			atomic_abort(fd, tmp);
 			return -1;
 		}
-		memcpy(buf + o, s, n);
-		o += n;
-		buf[o++] = '\n';
 	}
-	if (ensure_dir(odi_path(P_RUNDIR)) || atomic_write(odi_path(P_AUTHKEYS), buf, o) < 0) {
-		fprintf(out, "  %s: %s\n", odi_path(P_AUTHKEYS), strerror(errno));
+	for (i = 0; !wr && i < cfg_list_n(c, k); i++) {
+		const char *s = cfg_list_item(c, k, i);
+
+		wr = write_all(fd, s, strlen(s)) || write_all(fd, "\n", 1);
+	}
+	if (wr)
+		atomic_abort(fd, tmp);
+	if (wr || atomic_commit(fd, tmp, path)) {
+		fprintf(out, "  %s: %s\n", path, strerror(errno));
 		return -1;
 	}
 	keys = baked + cfg_list_n(c, k);
 	fprintf(out, "  %u authorized key%s written (%u baked, %u from ssh.authorized_keys)\n",
 		keys, keys == 1 ? "" : "s", baked, cfg_list_n(c, k));
-	return 0;
+	return rd ? -1 : 0;
 }
 
 int apply_hostname(const struct cfg *c, const struct hw *hw, FILE *out)

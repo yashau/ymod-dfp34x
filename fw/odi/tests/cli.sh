@@ -436,6 +436,42 @@ has '2 authorized keys written (1 baked, 1 from ssh.authorized_keys)' "$T/out"
 run 0 config confirm
 has 'baked$' "$T/run/authorized_keys"
 has 'cfg$' "$T/run/authorized_keys"
+# every baked key, however many (60 are over 4 KiB), and whole; the last line
+# may lack its newline
+keyset() { # keyset <config key's comment>: the baked keys and that one, applied
+	run 0 set ssh.authorized_keys "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIConfigConfigConfig $1"
+	run 0 config apply --confirm 1m
+	cp "$T/out" "$T/keys.out"
+	run 0 config confirm
+	{ cat "$T/want.baked"; echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIConfigConfigConfig $1"; } >"$T/want.keys"
+	if cmp -s "$T/want.keys" "$T/run/authorized_keys"; then ok; else
+		bad "authorized_keys ($1) are not the baked keys and the config's: $(wc -c <"$T/run/authorized_keys") bytes, want $(wc -c <"$T/want.keys")"
+	fi
+}
+i=0
+while [ $i -lt 60 ]; do
+	i=$((i + 1))
+	echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBakedBakedBakedBakedBakedBakedBakedBaked user$i"
+done >"$T/want.baked"
+cp "$T/want.baked" "$T/baked_keys"
+keyset many
+has '61 authorized keys written (60 baked, 1 from ssh.authorized_keys)' "$T/keys.out"
+printf %s "$(cat "$T/want.baked")" >"$T/baked_keys"
+keyset nonewline
+has '61 authorized keys written (60 baked, 1 from ssh.authorized_keys)' "$T/keys.out"
+# baked keys that cannot be read (a directory: EISDIR) fail the apply, and the
+# keys in use stay
+cp "$T/run/authorized_keys" "$T/keys.before"
+rm "$T/baked_keys"; mkdir "$T/baked_keys"
+run 0 set ssh.authorized_keys 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIConfigConfigConfig unread'
+run 1 config apply --confirm 1m
+has 'baked_keys: Is a directory; the authorized keys stay as they were' "$T/out"
+if cmp -s "$T/keys.before" "$T/run/authorized_keys"; then ok; else bad "authorized_keys changed though the baked keys cannot be read"; fi
+rmdir "$T/baked_keys"
+# no baked file: the config's keys alone
+: >"$T/want.baked"
+keyset nobaked
+has '1 authorized key written (0 baked, 1 from ssh.authorized_keys)' "$T/keys.out"
 
 # -- system.hostname: one DNS label, live
 for h in -edge edge- 'ed ge' edge.lan ''; do
