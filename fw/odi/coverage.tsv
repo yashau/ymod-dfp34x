@@ -530,7 +530,7 @@ both	daemon	Fiber Reset (replug 5-6 times)	d	-	-	-	-	-	-	-	factory reset by fibr
 both	odi	dropbear port	a	ssh.port	-	-	-	-	-	-	new firmware
 both	odi	dropbear authorized_keys	a	ssh.authorized_keys	-	-	-	-	-	-	new firmware
 both	odi	default route for management	a	management.gateway	-	-	-	-	-	-	new firmware
-both	odi	storm-control re-assert loop (examples rc.local)	a	switch.enforce_storm_control	-	-	-	-	-	-	Calix case: port enables, meter indexes and meter rates (Dot1RateLimiter's 0-kbps meters)
+both	odi	storm-control re-assert loop	a	switch.enforce_storm_control	-	-	-	-	-	-	Calix case: port enables, meter indexes and meter rates (Dot1RateLimiter's 0-kbps meters)
 2iy3	odi	MAC learning limit re-assert (pf_rg.ko sends the OLT's MAC learning depth to RG)	a	switch.enforce_mac_table	-	-	-	-	-	-	-
 both	odi	trial guard: health deadline of a new bank	a	system.trial_timeout	-	-	-	-	-	-	new firmware (trial guard)
 both	odi	trial guard: omci_app required for a healthy trial	a	system.trial_omci	-	-	-	-	-	-	new firmware (trial guard)

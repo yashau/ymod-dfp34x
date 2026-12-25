@@ -231,7 +231,7 @@ dns = ["10.0.2.254"]
 The router needs no static ARP entry for the stick, safe mode included (no
 `omci_app`, so no OLT meters). One matters only on a Calix line after a boot
 whose `odi init` reports that the `omci rate limiter` or `libomci_mib` patch
-failed to mount ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+failed to mount ([calix-axos.md](calix-axos.md#management)).
 
 ## [ssh]
 
@@ -242,12 +242,44 @@ PTYs. Sessions without a PTY (`ssh root@stick 'cmd'`) are not limited.
 | Key | Class | Note |
 |---|---|---|
 | `port` | `reboot + confirm` | default 22 |
-| `authorized_keys` | `live + confirm` | up to 16 keys, added to the keys built into the image (`fw/build-image.sh`'s key file), which always work |
+| `authorized_keys` | `live + confirm` | up to 16 keys, added to the keys built into the image (`fw/build-image.sh`'s key file), which always work ([how to](#adding-ssh-keys)) |
 
 ```toml
 [ssh]
 authorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... admin@laptop"]
 ```
+
+### Adding SSH keys
+
+Only ssh-ed25519 keys work; the build and `odi set` refuse any other type.
+Without one, `ssh-keygen -t ed25519` makes it: the public key is the one line in
+`~/.ssh/id_ed25519.pub`.
+
+**In the image.** `fw/build-image.sh`'s second argument is a file of public
+keys, one per line, at most 4 KiB in all. They always work, whatever `odi.toml`
+holds, and only a new image changes them.
+
+**On a running stick.** `odi set` replaces the whole list; there is no add or
+remove form. So see what is there, then set every key to keep plus the new one,
+each quoted as one word:
+
+```sh
+odi config show applied           # [ssh] authorized_keys; not listed: none set
+cat /etc/odi/authorized_keys      # the keys in the image
+odi set ssh.authorized_keys 'ssh-ed25519 AAAA...1 admin@laptop' 'ssh-ed25519 AAAA...2 admin@phone'
+odi config apply --confirm 5m     # "3 authorized keys written (1 baked, 2 from ssh.authorized_keys)"
+```
+
+Keep that session open and log in with the new key from a second one
+(`ssh -i <key> root@<stick>`). Then, within the 5 minutes:
+
+```sh
+odi config confirm                # else the old list comes back
+odi config save                   # else it is gone after a reboot
+```
+
+To remove a key, set the list without it; to remove them all,
+`odi unset ssh.authorized_keys`. Apply, confirm and save as above.
 
 ## [switch]
 

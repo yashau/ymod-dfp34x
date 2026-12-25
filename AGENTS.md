@@ -6,9 +6,11 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
 
 - Docs are a guide, not a log: describe what to configure and why, not the
   history of how it was found.
+- This repo is about yMod. Stock firmware appears only where a yMod design
+  choice rests on it, or on the way from stock to yMod and back.
 - Generic content goes in `README.md` and `docs/*.md`; anything specific to an
   OLT or ISP setup goes in its own doc (`docs/calix-axos.md`,
-  `docs/huawei.md`) and `examples/`.
+  `docs/huawei.md`).
 - Every relative link and `#anchor` in the Markdown must resolve:
   `python3 tools/check-links.py` (CI's lint job runs it).
 - Never commit real identities or credentials: GPON serials, PLOAM passwords,
@@ -17,8 +19,6 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
 - Never commit firmware images or partition dumps.
 - Everything that runs on the stick or in containers must keep LF line endings
   (`.gitattributes` enforces it). Check scripts with `sh -n`.
-- `stick/rc.local` stays generic; network-specific loops go in
-  `examples/<network>-rc.local`.
 - `fw/odi` C code must pass `fw/lint.sh` (strict warnings, clang-tidy,
   scan-build, cppcheck, GCC analyzer, sanitizers, Valgrind, fuzzing) and be
   clang-formatted (`make -C fw/odi format`). CI runs `fw/lint.sh`, and CI is
@@ -40,55 +40,33 @@ algorithms. At most 2 interactive sessions (legacy PTYs); commands without a
 PTY are not limited. Read the log with `odi log` (`odi daemon` owns
 `/proc/kmsg`); change settings with `odi set` / `odi config apply`
 (`docs/odi-cli.md`), not by editing `odi.toml` (unchecked until the next
-boot).
+boot). Wrap calls in `timeout`. `/proc/omci/*` prints to the kernel log:
+`cat /proc/omci/l2; sleep 1; odi log`. yMod has no `diag`.
 
-On the stock base:
+On stock, for a first flash or the way back (`docs/first-flash.md`):
 
-- Use `tools/stick-ssh.sh` (SSH firmware). Its dropbear needs legacy KEX,
-  host key and cipher options; Paramiko can't negotiate them. Supply the
-  password through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force` for
-  unattended runs.
-- **Only one SSH session at a time.** A second connection is reset during key
-  exchange. A command that hangs holds the slot: always wrap calls in
-  `timeout`, and kill only your own stale `ssh` process, never every `ssh`.
+- Telnet only, one session, and a connection closed without a clean login
+  blocks telnet until reboot. Never probe port 23; use
+  `tools/stick-telnet-bridge.py`, or `tools/stick-telnet-oneshot.py` if the
+  bridge's session gets reset.
 - Don't run interactive or looping programs: bare `diag`, `europacli`,
   `ShowStatus`. Always give `diag` a full command line.
 - BusyBox 1.12 lacks `head`, `tail`, `sort`, `od`, `touch`, `dmesg`, `wc`;
-  filter on the PC side. Create files with `echo x > file`.
-- Background processes started over SSH die when the session closes; detach
-  with `(cmd </dev/null >/dev/null 2>&1 &)`.
-- `/proc/omci/*` and boot messages go to the kernel log; read `/proc/kmsg`
-  briefly in the background (see `docs/diagnostics.md`).
-- **DFP-34X-2IY3** (see `docs/dfp-34x-2iy3.md`): stock firmware has telnet only,
-  one session, and a connection closed without a clean login blocks telnet
-  until reboot. Never probe port 23; use `tools/stick-telnet-bridge.py`, or
-  `tools/stick-telnet-oneshot.py` if the bridge's session gets reset. With
-  the SSH firmware, `flash` is in `/etc/scripts`, not on the login `PATH`
-  (`mib` is in `/bin`).
-  It ships with `DEVICE_TYPE=1` (router): set 0 or no traffic passes.
-- Applying the web UI's GPON/OMCI forms restarts OMCI and drops the WAN session.
+  filter on the PC side.
+- Change no settings (`flash set`, `mib set`): yMod imports what it needs.
 
 GPON per-flow counters are clear-on-read; switch port counters are not.
-
-## Changing settings (stock base)
-
-- `flash set` / `mib set`, then `mib commit`. The commit is asynchronous: wait a
-  few seconds and confirm in `/var/config/lastgood*.xml` before rebooting, or
-  the change is lost.
-- Most settings (VLAN mode, OLT mode, `LAN_SDS_MODE`, identity) are read at
-  boot and need a reboot. `omcicli set ...` changes only the running OMCI stack.
 
 ## Lockout traps
 
 Each of these cuts off management access until a power cycle or worse:
 
-- Stock: `diag vlan set state enable` while port 0's PVID is 0.
-- A `LAN_SDS_MODE` the host can't link with. On stock use the `sds_confirm`
-  one-shot in `stick/rc.local` when trying modes; on yMod `host.sds_mode`
-  takes `odi config apply --confirm <time>`.
-- Changing the MAC (`ELAN_MAC_ADDR`, `identity.mac`) without a matching
-  `MAC_KEY` (stops `omci_app`, so the stick never activates on the PON). On
-  yMod the two change together, under `--confirm`.
+- On stock, `diag vlan set state enable` while port 0's PVID is 0.
+- A `host.sds_mode` the host can't link with. It takes
+  `odi config apply --confirm <time>`.
+- Changing `identity.mac` without a matching `identity.mac_key` (stops
+  `omci_app`, so the stick never activates on the PON). The two change
+  together, under `--confirm`.
 
 Ask the user before any of these, before rebooting a router, and before
 anything that drops their internet connection.
@@ -103,13 +81,13 @@ anything that drops their internet connection.
 - Boot the new bank with `sw_tryactive` first; set `sw_commit` only after it's
   confirmed working. From stock, `tools/flash-inactive-bank.sh` does all of
   this but the commit; on yMod, `odi system firmware install` and `--commit`.
-- The stock base has ~2 MB of free RAM: delete uploaded images as soon as
+- Stock has ~2 MB of free RAM: delete uploaded images as soon as
   they're written.
 
 ## Timing
 
 After the stick powers up, allow about 3 minutes before the WAN connection is
-expected to work (boot, ranging, OMCI provisioning, `rc.local` loop). Don't
-conclude it has failed sooner.
+expected to work (boot, ranging, OMCI provisioning). Don't conclude it
+has failed sooner.
 
 PPPoE in the docs is an example; don't assume it's the WAN service in use.

@@ -207,7 +207,7 @@ br0; `odi daemon` puts it back ([br0's port](#br0s-port)).
 after the gateway service ports, so frames to the stick reach the stack
 whatever the VLAN and whatever meters the OLT's `Dot1RateLimiter` puts on
 the LAN port (`pf_rtl96xx_SetDot1RateLimiter`; the stock plugin turns a
-Calix TrafficDescriptor into a 0-kbps meter, see [calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+Calix TrafficDescriptor into a 0-kbps meter, see [calix-axos.md](calix-axos.md#storm-control)).
 It matches only frames to br0's MAC, which nothing on the PON side is
 waiting for:
 
@@ -239,7 +239,7 @@ through. With the rate-limiter and `libomci_mib` patches Calix's meter is
 starts no `omci_app`, so the OLT sets no meter there either. One would only
 matter on a boot where `odi init` reports that one of those two patches
 failed to mount, leaving the stock 0-kbps meter
-([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+([calix-axos.md](calix-axos.md#management)).
 
 A call that fails is reported on the console with the SDK's code, the rest
 of `odi init` still runs, and it exits non-zero; if management is then

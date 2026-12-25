@@ -3,26 +3,26 @@
 ## Verify on a stick
 
 Each assumption, and the read-only command that settles it. Run them over SSH
-on the current firmware (stock bank where noted). The RTDRV layouts have their
+on yMod (on the stock bank, over telnet, where noted). The RTDRV layouts have their
 own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 
 | Assumption | Command |
 |---|---|
 | The watchdog runs from a kernel thread once `watchdog_flag=1`, with nothing to feed from userland (2IY3 kernel 8000a5b0) | `cat /proc/watchdog/watchdog_flag /proc/watchdog/kick_wdg_time /proc/watchdog/wdg_timeout; ps \| grep -i wdg` |
-| How much RAM the dropped daemons really use | `for p in $(pidof configd systemd boa udhcpd dnsmasq spppd sfpapp pondetect inetd omci_app); do grep -E 'Name\|VmRSS\|VmData' /proc/$p/status; done` |
-| Squashfs block cache share of the slab (1 MiB SSH image vs 256 KiB stock) | `grep -E 'MemFree\|Slab\|SUnreclaim' /proc/meminfo; cat /proc/slabinfo` on each bank |
+| How much RAM the dropped daemons really use (stock bank) | `for p in $(pidof configd systemd boa udhcpd dnsmasq spppd sfpapp pondetect inetd omci_app); do grep -E 'Name\|VmRSS\|VmData' /proc/$p/status; done` |
+| Squashfs block cache share of the slab (yMod's 128 KiB blocks against stock's 256 KiB) | `grep -E 'MemFree\|Slab\|SUnreclaim' /proc/meminfo; cat /proc/slabinfo` on each bank |
 | RTDRV sockopt layouts ([rtdrv.md](rtdrv.md)) | `odi probe`, step by step in [Testing on a stick](#testing-on-a-stick) |
 | `odi init`'s RG init and LAN interfaces match stock's ([RG init](ymod-management.md#rg-init-and-the-lan-interface)) | the `rtk_rg_initParam_get` and `rtk_rg_intfInfo_find` blocks of `odi probe` on yMod against the stock values in [Testing on a stick](#testing-on-a-stick) |
 | Which trap action delivers the frames to Linux (4, trap to the protocol stack, or 2) ([RG init](ymod-management.md#rg-init-and-the-lan-interface)). The stick staying reachable in bridge mode on a Calix line is verified (action 4); which action is what delivers them has not been observed directly | a debug image with `odi-debug/trap-action` at `4`, then `2`, then `off`. Each time, start with the fibre out, ping the stick through the PON coming up, and `odi log \| grep 'management trap'` afterwards |
 | eth0.2 back in br0 restores management after OMCI's `delif` ([br0's port](ymod-management.md#br0s-port)) | a fibre trial: `odi log \| grep br0` for the re-add line and its uptime, the ping gap around it, `odi probe`'s `pin br0 port` line |
 | RG keeps br0's MAC as a static SVL entry in the FID every VLAN shares, and hands ARP for the stick to the stack ([What RG does for management](ymod-management.md#rg-init-and-the-lan-interface)) | `odi probe`'s `l2 br0 vid <v> fid <f>: port=3 flags=0x4` lines for 4009 and the LAN PVID after O5 (one FID, the entry on the CPU port, static). LAN management with no static ARP entry on the router, in auto and pvid mode: verified (Calix line). Still open: with `management.vlan`, and in an IPoE setup the router's ARP for its gateway answered over the PON |
 | `odi daemon`'s resident size | `grep -E 'VmRSS\|RssAnon' /proc/$(cat /var/run/odi/daemon.pid)/status` |
-| Optics: `/proc/lan_sds/dump_mirror` carries live DDM (A2h), so no RTDRV call is needed | `cat /proc/lan_sds/dump_mirror` twice, a minute apart, next to `diag pon get transceiver rx-power` |
+| Optics: `/proc/lan_sds/dump_mirror` carries live DDM (A2h), so no RTDRV call is needed | `cat /proc/lan_sds/dump_mirror` twice, a minute apart, next to `odi show optics` |
 | `odi daemon` holding user app 5 stops the kernel's `send to user app (5) fail (-1)` lines | `odi show status`'s `sfp app` line counting up; no such line in `odi log` |
 | BOSA calibration isn't in `/var/config` | `ls /var/config`; the boot log line `rtkbosa: Use general file` (read `/proc/kmsg` after boot) |
 | `sfpapp` isn't needed for the host to read DDM (the kernel's `sfp_main` keeps A2h fresh: [DOM to the host](monitoring.md#dom-to-the-host)) | the host's optical readings with `sfpapp` stopped; on the new image, [Testing on a stick](#snmp-traps-and-the-host-link-drop) |
 | `rtk_port_adminEnable_set(0, 0)` takes the SFP host link down as the host sees it | [Testing on a stick](#snmp-traps-and-the-host-link-drop) |
-| `omci_app` reaches O5 without `rtk_tr142.ko` and with `-m disable` | on a test boot: `diag gpon get onu-state` |
+| `omci_app` reaches O5 without `rtk_tr142.ko` and with `-m disable` | `odi show pon` |
 | TX too long and TX mismatch, raised when `omci_app` restarts in O5, are real bursts out of their grant or only a state the driver keeps until the PON is deactivated ([Events](monitoring.md#events)) | `diag gpon get alarm-status` and `diag gpon get rogue-sd-cnt` (are the counts still climbing?) before and after such an apply; the same after a clean boot with that config |
 | What `omci_app` runs through `flash` | `flash` replaced by a logging wrapper on a test image, then a full OMCI provisioning |
 | Which `/proc/omci/*` entries `read()` returns data from | `for f in /proc/omci/*; do echo "== $f"; cat $f; done` |
@@ -36,35 +36,30 @@ changes the stick: `odi probe` and `odi show` only call `getsockopt` and read
 files. Don't run any other `odi` command, and don't use `show counters
 --clear`.
 
-**Before you start.** Read [AGENTS.md](../AGENTS.md) "Talking to the stick":
-one SSH session at a time, wrap every call in `timeout`, give `diag` a full
-command line. The stick runs the SSH firmware (stock plus dropbear), which
-still has `diag` and `nv`. On yMod no stock boot is needed: copy the stock
-`bin/diag` (1,933,684 bytes, from the stock rootfs dump) to `/var/tmp`; it
-runs from there with the libraries yMod already ships, next to the `odi` in
-the image. `diag gpon get serial-number` prints the serial as the vendor ID,
-a space, then `0x` and 8 hex digits: mask that form too before sharing
-output. Build `odi` for the stick:
+**Before you start.** Read [AGENTS.md](../AGENTS.md#talking-to-the-stick)
+"Talking to the stick": wrap every call in `timeout`, give `diag` a full
+command line. yMod ships no `diag`: copy the stock `bin/diag` (1,933,684
+bytes, from the stock rootfs dump) to `/var/tmp`, in RAM. It runs from there
+with the libraries yMod already ships.
 
 ```sh
-make -C fw/odi CC=mips-linux-muslsf-gcc \
-  CFLAGS='-Os -march=mips1 -msoft-float -fno-expensive-optimizations' LDFLAGS=-static
+scp diag root@<stick>:/var/tmp/
+timeout 10 ssh root@<stick> 'chmod 755 /var/tmp/diag; /var/tmp/diag gpon get onu-state'
 ```
 
-Copy it to RAM (nothing is written to flash) and check it runs:
+In the table below, `diag` is `/var/tmp/diag`. `diag gpon get serial-number`
+prints the serial as the vendor ID, a space, then `0x` and 8 hex digits: mask
+that form too before sharing output.
 
-```sh
-timeout 30 tools/stick-ssh.sh 'cat > /var/tmp/odi; chmod 755 /var/tmp/odi' < fw/odi/odi
-timeout 10 tools/stick-ssh.sh '/var/tmp/odi --version'
-```
-
-Expected: `odi dev` (or the version the build stamped). A `Segmentation fault` or `Illegal instruction` means
-the binary isn't MIPS-I soft-float static; check the build flags.
+On stock, before a first flash, `diag` is there and `odi` is what goes to
+`/var/tmp` ([first-flash.md, stage 3](first-flash.md#3-probe-odi-from-ram)). A
+`Segmentation fault` or `Illegal instruction` from it means the binary isn't
+MIPS-I soft-float static: build it with `fw/build.sh`.
 
 **Run the probe** and keep its output:
 
 ```sh
-timeout 30 tools/stick-ssh.sh '/var/tmp/odi probe' > probe.txt
+timeout 30 ssh root@<stick> 'odi probe' > probe.txt
 ```
 
 Each block looks like this:
@@ -82,7 +77,7 @@ result: `ok`, an errno message (the kernel refused the call) or
 offset. `diag` is the vendor command that reads the same thing. `value` is
 what `odi` decodes.
 
-**Check each block**: run its `diag` command, one SSH call each, and compare.
+**Check each block**: run its `diag` command, one call each, and compare.
 
 | Probe block | Run | Matches when |
 |---|---|---|
@@ -127,7 +122,7 @@ output, and report them; don't try to fix it on the stick.
 Then run `odi probe -v`, which prints every word, and `odi show`, `odi show
 pon`, `odi show optics` and `odi show counters lan`, and check that they agree
 with the probe.
-Delete `/var/tmp/odi` when done (or reboot: `/var/tmp` is RAM).
+Delete `/var/tmp/diag` (on stock, `/var/tmp/odi`) when done (or reboot: `/var/tmp` is RAM).
 
 ### MAC table
 
@@ -258,13 +253,6 @@ What to report per stick and value: link yes/no and speed at each host
 setting, any kernel message naming the mode, and whether traffic flows
 (`odi show counters lan` moving).
 
-On a stick still on stock or SSH firmware (the 2C3 today), the same trial is
-`flash set LAN_SDS_MODE <value>`, `mib commit` and the `sds_confirm` one-shot
-from `stick/rc.local`. Stock `boa` also steps through modes 1, 3, 4 and 7 on
-its own every 21 s without a host link, so a value the host can't use
-doesn't stay (it never returns to 2, 5 or 6 itself): judge each value within
-those 21 s.
-
 ### Trial guard and watchdog
 
 This part needs the new firmware on one bank and a working firmware on the
@@ -280,7 +268,7 @@ nothing about a hang early in a trial. That part rests on U-Boot's `en_wdt`,
 whose body is not in the dumps. Read it, on either bank:
 
 ```sh
-timeout 10 tools/stick-ssh.sh 'nv.real getenv en_wdt; cat /proc/watchdog/registers'
+timeout 10 ssh root@<stick> 'nv.real getenv en_wdt; cat /proc/watchdog/registers'
 ```
 
 It must set bit 31 of `0xb8003268` (`WDT_E` in the second file, which after
@@ -291,7 +279,7 @@ boot shows what `odi init` wrote, not what U-Boot did).
 timeout:
 
 ```sh
-timeout 10 tools/stick-ssh.sh 'odi system firmware status; cat /var/run/odi/trial-guard'
+timeout 10 ssh root@<stick> 'odi system firmware status; cat /var/run/odi/trial-guard'
 ```
 
 Expected: `trial       yes`, then `guard       armed` with every health
@@ -310,7 +298,7 @@ Install it with `odi system firmware install`, reboot into the trial, and
 as soon as SSH answers:
 
 ```sh
-timeout 10 tools/stick-ssh.sh 'odi system firmware status'
+timeout 10 ssh root@<stick> 'odi system firmware status'
 ```
 
 Expected: `guard       armed: reboots in N s`, with `daemon missing` in the
@@ -461,7 +449,7 @@ it), and for step 4 a moment where losing the internet connection is fine
 **1. Enable the agent** (community and receiver are examples):
 
 ```sh
-timeout 10 tools/stick-ssh.sh 'odi set snmp.enable true; odi set snmp.community s3cret;
+timeout 10 ssh root@<stick> 'odi set snmp.enable true; odi set snmp.community s3cret;
   odi set snmp.trap_receivers 10.0.2.2; odi set snmp.rx_power_low -28; odi config apply'
 ```
 
@@ -514,7 +502,7 @@ OK: this cuts the internet connection and management for as long as the
 fibre is out.
 
 ```sh
-timeout 10 tools/stick-ssh.sh 'odi set pon.link_drop.enable true; odi config apply'
+timeout 10 ssh root@<stick> 'odi set pon.link_drop.enable true; odi config apply'
 ```
 
 Pull the fibre. Expected: `ymodHostLinkDown` on the trap receiver, and about
@@ -532,7 +520,7 @@ the link back (the drop needs O5 first).
 machine running `snmptrapd` (`nms.lan` here), plus one that does not exist:
 
 ```sh
-timeout 20 tools/stick-ssh.sh 'odi set snmp.trap_receivers nms.lan nx.invalid;
+timeout 20 ssh root@<stick> 'odi set snmp.trap_receivers nms.lan nx.invalid;
   odi config apply; sleep 5; odi log -n 20'
 ```
 
@@ -546,7 +534,7 @@ whether the trap arrived. Set the receiver back to its address afterwards.
 **/metrics.** On the stick:
 
 ```sh
-timeout 10 tools/stick-ssh.sh 'odi set metrics.enable true; odi config apply'
+timeout 10 ssh root@<stick> 'odi set metrics.enable true; odi config apply'
 ```
 
 From the management machine: `curl -s http://10.0.2.1:9100/metrics`.

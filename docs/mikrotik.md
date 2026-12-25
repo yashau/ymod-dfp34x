@@ -1,26 +1,29 @@
 # MikroTik (RouterOS 7)
 
-Tested on a hEX S (RB760iGS), RouterOS 7.25. Examples use `sfp1` for the stick,
-`10.0.2.1` as the stick's management IP, and PPPoE as the example WAN service;
-adjust to your setup.
+A router for a yMod stick. Tested on a hEX S (RB760iGS), RouterOS 7.25.
+Examples use `sfp1` for the stick, `10.0.2.1` as its management address, and
+PPPoE as the example WAN service; adjust to your setup.
 
 ## SFP port
 
-The hEX S `sfp1` is a 1.25 Gbps cage, so the stick must be in a 1G mode
-(`LAN_SDS_MODE=1`, see [stock-firmware.md](stock-firmware.md#5-sfp-host-interface);
-on yMod, `host.sds_mode`: [odi-toml.md](odi-toml.md#host)).
+The hEX S `sfp1` is a 1.25 Gbps cage:
 
 ```
 /interface ethernet set sfp1 auto-negotiation=no speed=1G-baseT-full
 ```
 
+On a CCR's SFP cages a 2IY3 links at 1G with the port left on
+auto-negotiation, no port settings needed.
+
+The stick's `host.sds_mode = "auto"` searches for the mode the port links with
+and keeps it for the next boot; the first search can take over a minute. On a
+1G port, `host.sds_try_2g5 = 0` skips the 2.5G try at boot
+([odi-toml.md](odi-toml.md#host)).
+
 **Cold boot with the stick inserted.** If the hEX S boots with `sfp1` empty,
 the port can stay at `no-link` afterwards whatever the settings. Power the
 router off, insert the stick, power on. After that, warm reboots are fine, and a
 warm `/system reboot` doesn't power-cycle the SFP, so the stick stays registered.
-
-On a CCR's SFP cages a 2IY3 links at 1G with the port left on
-auto-negotiation, no port settings needed.
 
 `/interface ethernet monitor sfp1 once` shows `sfp-module-present`,
 `sfp-rx-loss` (fibre light) and `status`. Module present with no rx-loss but
@@ -29,32 +32,38 @@ auto-negotiation, no port settings needed.
 ## Stick management
 
 Give the router an address in the stick's subnet on the same port, and
-masquerade so other LAN hosts can reach the stick's web UI and SSH:
+masquerade so other LAN hosts can reach the stick (SSH, SNMP, `/metrics`):
 
 ```
 /ip address add address=10.0.2.2/24 interface=sfp1
 /ip firewall nat add chain=srcnat action=masquerade dst-address=10.0.2.0/24 out-interface=sfp1 comment=stick-mgmt place-before=0
 ```
 
-Stock firmware has no default route on the management side, and yMod has
-none unless `management.gateway` is set ([odi-toml.md](odi-toml.md#management)),
-so without the NAT rule only the router itself can reach the stick.
+The stick has no default route unless `management.gateway` is set
+([odi-toml.md](odi-toml.md#management)), so without the NAT rule only the
+router itself can reach it.
 
 If the router balances or policy-routes LAN traffic with mangle rules, exclude
 the stick's subnet from them (an address list your rules skip), or replies from
 the stick can be routed out a WAN.
 
-With two sticks, give each its own subnet on its own port. A new 2IY3 answers on
-`192.168.1.1`; add a temporary `192.168.1.2/24` on its port, change the stick's
-address (`LAN_IP_ADDR` on stock, `management.address` on yMod), then remove it.
+With two sticks, give each its own subnet on its own port. A stick on the
+default `192.168.1.1` needs a temporary `192.168.1.2/24` on its port while you
+change `management.address`:
+
+```sh
+odi set management.address 10.0.2.1/24
+odi config apply --confirm 5m     # then log in on the new address:
+odi config confirm
+odi config save
+```
 
 ## WAN
 
 Run the WAN service your ISP uses on the port facing the stick: directly on
-`sfp1` when the stick tags (stock Manual/PVID mode, yMod's `vlan.mode =
-"pvid"`), or on a VLAN interface when the router tags (a stock 2C3 in
-transparent mode, yMod's `vlan.mode = "auto"`, a stock 2IY3 on a Calix
-line).
+`sfp1` with `vlan.mode = "pvid"`, or on a VLAN interface with `vlan.mode =
+"auto"`, where the router tags. `odi show status`'s `vlan` line names the VLAN
+the OLT expects.
 
 Example with PPPoE, untagged:
 
@@ -79,9 +88,9 @@ untagged.
 
 ## Using a media converter instead
 
-With the stick in a media converter connected to an Ethernet port, the stick
-needs `LAN_SDS_MODE=3` and the router port stays on auto-negotiation. Move the
-management address, NAT rule and WAN client to that port.
+With the stick in a media converter connected to an Ethernet port, the router
+port stays on auto-negotiation and the stick on `host.sds_mode = "auto"`. Move
+the management address, NAT rule and WAN client to that port.
 
 ## Upgrading RouterOS without internet
 

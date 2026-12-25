@@ -20,7 +20,7 @@ MIPS disassembly) and from read-only output of a running stick.
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |
 
 The CLI is C, one static binary built with the repo's MIPS-I musl toolchain
-([ssh-firmware.md](ssh-firmware.md#why-a-custom-toolchain)). With about 1 MB of
+([why](../fw/README.md#the-cpu)). With about 1 MB of
 free RAM and a kernel that has no `rdhwr` emulation, a Go or Python runtime is
 out of the question; nothing found argues against C.
 
@@ -28,7 +28,7 @@ out of the question; nothing found argues against C.
 
 | Topic | Doc |
 |---|---|
-| How the stock firmware boots, and what each stock process is for | [dfp-34x-2iy3.md](dfp-34x-2iy3.md#how-the-stock-firmware-boots) |
+| How the stock firmware boots, and what each stock process is for | [ymod-boot.md](ymod-boot.md#how-the-stock-firmware-boots) |
 | RTDRV: the sockopt calls, `/proc` interfaces, why `diag` is so expensive | [rtdrv.md](rtdrv.md) |
 | The image: what is kept and dropped, size, RAM, building | [ymod-image.md](ymod-image.md) |
 | The `flash` shim in place of configd, `omci.olt_mode`, `odi import`, OMCI hazards | [ymod-omci.md](ymod-omci.md) |

@@ -25,11 +25,12 @@ The order goes from no risk to some:
 
 Read [AGENTS.md](../AGENTS.md) first. What matters most here:
 
-- **One session at a time.** The stick's telnet allows one session, and a
-  connection dropped without a clean login blocks telnet until a reboot: never
-  probe port 23, use the bridge below. Treat SSH the same way: one call at a
-  time, every call wrapped in `timeout`, and if one hangs, kill only that `ssh`
-  process.
+- **One telnet session.** Stock has telnet only, and allows one session. A
+  connection dropped without a clean login (a port scan, a TCP probe) holds
+  the slot, and telnet is blocked until a reboot: never probe port 23, use the
+  bridge below. Don't log in while the stick is still booting: wait for ping,
+  then about a minute more. On yMod, one SSH call at a time, every call
+  wrapped in `timeout`.
 - **Ask the owner before every reboot.** A reboot drops their internet for
   about 3 minutes (boot, PON ranging, OMCI provisioning). Don't conclude a
   boot has failed before 3 minutes are up, except where this runbook says so.
@@ -43,6 +44,8 @@ Read [AGENTS.md](../AGENTS.md) first. What matters most here:
 - **Keep identities private.** Backups, `odi show identity`, the GPON serial,
   MACs and passwords stay with the owner. Never commit, paste or upload them;
   in what you send back, replace them with placeholders (`ABCDxxxxxxxx`).
+- **Stock's shell is BusyBox 1.12**: no `head`, `tail`, `sort`, `od`, `touch`,
+  `dmesg` or `wc`. Filter on your machine.
 - **Images and dumps are never published or committed** (the image contains
   the vendor's binaries).
 
@@ -63,16 +66,30 @@ there is no test OLT. So:
   firmware imports them from the stock settings on its first boot; check the
   import (stage 7), never edit it.
 
+**A stick as shipped** (serial `XPON...`) needs no setup on stock: yMod is
+always a bridge, and the identity goes into `odi.toml`. Run the trial with the
+fibre out, so the factory serial never reaches the OLT, and skip the checks
+that need the PON. After the commit, set
+[`[identity]`](odi-toml.md#identity) (the ONT's serial and password; `mac` and
+`mac_key` stay on `auto`), [`[omci]`](odi-toml.md#omci) and
+[`[vlan]`](odi-toml.md#vlan), for example as for [Calix](calix-axos.md) or
+[Huawei](huawei.md), reboot, put the fibre in and check that the PON reaches
+O5 (stage 7, check 3).
+
 ## Prerequisites
 
 - The stick in its host (router SFP cage), reachable at its management
-  address. Below it is `$STICK`; the examples use `10.0.2.1`.
+  address. Below it is `$STICK`; the examples use `10.0.2.1`. As shipped it is
+  `192.168.1.1/24`, login `admin` / `admin`; give the router an address in that
+  subnet ([mikrotik.md](mikrotik.md#stick-management)).
 - A Linux or macOS machine (or WSL) on the same network with Docker, git,
   Python 3, an OpenSSH client and about 5 GB free. The first build compiles a
   cross toolchain: 15 to 25 minutes.
 - This repository at the commit you were asked to test (`git status` clean).
-- An SSH key pair; its public key goes into the image. It is the only way
-  into the new firmware besides the serial console (no passwords).
+- An ssh-ed25519 key pair ([making one, several
+  keys](odi-toml.md#adding-ssh-keys)); its public key goes into the image. It
+  is the only way into the new firmware besides the serial console (no
+  passwords).
 - Optional but useful: a serial console on the stick's `ttyS0` pins. The
   new firmware gives a root shell there without a password and prints its boot
   log there.
@@ -85,21 +102,9 @@ there is no test OLT. So:
 
 ## 1. Look
 
-Find out which firmware the stick runs; it decides how you talk to it until
-the new firmware is up.
-
-**SSH firmware** (stock plus key-only dropbear, [ssh-firmware.md](ssh-firmware.md)):
-`ssh admin@$STICK` logs in with your key. Use this helper for every call
-(`T=` overrides the 30 s limit):
-
-```sh
-old() { timeout "${T:-30}" ssh -o ConnectTimeout=8 -o BatchMode=yes -o StrictHostKeyChecking=accept-new "admin@$STICK" "$@"; }
-old 'cat /proc/cmdline; cat /proc/mtd; cat /etc/version'
-```
-
-**Stock firmware** (telnet only): run the bridge once, in its own terminal,
-and send every command through it. `STICK_ASKPASS` names a script that prints
-the telnet password (default `admin`).
+Stock has telnet only: run the bridge once, in its own terminal, and send every
+command through it. It prompts for the telnet password, or takes it from the
+script `STICK_ASKPASS` names.
 
 ```sh
 python3 $REPO/tools/stick-telnet-bridge.py serve      # leave running
@@ -107,8 +112,14 @@ old() { python3 $REPO/tools/stick-telnet-bridge.py run "$*"; }
 old 'cat /proc/cmdline; cat /proc/mtd; cat /etc/version'
 ```
 
-(`tools/stick-ssh.sh` is for the older 2C3's password-only dropbear and
-doesn't apply to the 2IY3.)
+A command may take 60 s; run longer ones in the background, as stage 5 does.
+The bridge doesn't survive a reboot of the stick: stop it with Ctrl-C, and
+start it again once stock has been back for a minute.
+
+If the bridge's session is reset on its first command (seen after a factory
+reset), power-cycle the stick and use `tools/stick-telnet-oneshot.py`, which
+logs in and out for each command. It has `run` and `push`; `stick-nc.py` needs
+the bridge.
 
 Expected: `/proc/cmdline` contains `root=31:5` (bank 0 is running) or
 `root=31:7` (bank 1), and `/proc/mtd` lists these partitions with these
@@ -123,17 +134,21 @@ number or size differs):
 | `mtd6:` | `0014c000` | `"k1"` |
 | `mtd7:` | `00274000` | `"r1"` |
 
+The two banks can hold different firmware versions, and a rootfs's kernel
+modules must match its kernel: kernel and rootfs are always written together.
+
 Then the boot settings:
 
 ```sh
 old 'nv getenv sw_active; nv getenv sw_commit; nv getenv sw_tryactive'
 ```
 
-`sw_commit` should name the running bank (if it doesn't, the script in stage 5
-sets it) and `sw_tryactive` should be `2` (no trial armed). If `sw_tryactive`
-is 0 or 1, a trial is already armed: stop and report.
+`sw_commit` is the bank of every normal boot; `sw_tryactive` 0 or 1 boots that
+bank once, then goes back to `2`. `sw_commit` should name the running bank (if
+it doesn't, the script in stage 5 sets it) and `sw_tryactive` should be `2`. If
+it is 0 or 1, a trial is already armed: stop and report.
 
-Write down: the firmware type, the running bank, the three variables.
+Write down: the version, the running bank, the three variables.
 
 ## 2. Back up
 
@@ -142,17 +157,7 @@ the stick's own MD5. This is the way back from anything below, so don't skip
 it, and keep the files private (the config partition holds the stick's
 identity).
 
-**SSH firmware:**
-
-```sh
-for p in config:3 k0:4 r0:5 k1:6 r1:7; do
-  n=${p%:*} m=${p#*:}
-  T=120 old "cat /dev/mtdblock$m" > backup/$n.bin
-  echo "$n stick $(old "md5sum /dev/mtdblock$m" | cut -d' ' -f1) local $(md5sum < backup/$n.bin | cut -d' ' -f1)"
-done
-```
-
-**Stock firmware** (with the bridge running):
+With the bridge running:
 
 ```sh
 python3 $REPO/tools/stick-nc.py dump backup config:3:3c000 k0:4:14c000 r0:5:274000 \
@@ -173,8 +178,7 @@ Copy `backup/` somewhere off this machine too.
 *running* kernel to the new bank, and the image takes the vendor's kernel
 modules from the dump, so the dump must be the rootfs of a bank whose kernel
 is identical to the running one. Compare `k0.bin` and `k1.bin` in `MD5SUMS`:
-the running bank's own `r<N>.bin` always qualifies (stock or SSH firmware: the
-build takes only the vendor files it lists from it). If both kernels are
+the running bank's own `r<N>.bin` always qualifies. If both kernels are
 identical, either rootfs works. Call the chosen file `backup/rN.bin` below.
 
 ## 3. Probe odi from RAM
@@ -197,12 +201,11 @@ listing of `fw/out/` with `busybox`, `dropbearmulti` and `odi`.
 Copy it to the stick and run it:
 
 ```sh
-# SSH firmware
-T=60 old 'cat > /var/tmp/odi && chmod 755 /var/tmp/odi' < $REPO/fw/out/odi
-# stock firmware: python3 $REPO/tools/stick-nc.py push $REPO/fw/out/odi; old 'chmod 755 /var/tmp/odi'
+python3 $REPO/tools/stick-nc.py push $REPO/fw/out/odi
+old 'chmod 755 /var/tmp/odi'
 old '/var/tmp/odi --version'
-T=60 old '/var/tmp/odi probe' > probe.txt
-T=60 old '/var/tmp/odi probe -v' > probe-v.txt
+old '/var/tmp/odi probe' > probe.txt
+old '/var/tmp/odi probe -v' > probe-v.txt
 ```
 
 Expected: `odi <fw/VERSION>+g<commit>` (for example
@@ -210,7 +213,8 @@ Expected: `odi <fw/VERSION>+g<commit>` (for example
 `.dirty` after it if the tree had changes), then `probe.txt` with one
 block per call. Compare each block with its `diag` command exactly as the
 table in [Testing on a stick](ymod-stick-tests.md#testing-on-a-stick)
-says (one `diag` call per SSH call, full command lines only), and fill in a
+says (one `diag` call at a time through `old`, full command lines only: bare
+`diag` is interactive and holds the session), and fill in a
 match/mismatch line per block. Then:
 
 ```sh
@@ -286,21 +290,14 @@ boot setting changes.
 The stick has about 2 MB of free RAM; the image (about 1.5 MB) is in `/var/tmp`
 only until the script has written it.
 
-**SSH firmware:**
-
-```sh
-T=120 old 'cat > /var/tmp/rootfs-mod.bin' < rootfs.bin
-T=300 old "sh -s <padded-md5>" < $REPO/tools/flash-inactive-bank.sh | tee flash.log
-```
-
-**Stock firmware** (the bridge times out on long commands, so run it in the
-background and poll):
+The bridge times out on long commands, so run the script in the background and
+poll:
 
 ```sh
 cp rootfs.bin rootfs-mod.bin
 python3 $REPO/tools/stick-nc.py push rootfs-mod.bin $REPO/tools/flash-inactive-bank.sh
 old '(sh /var/tmp/flash-inactive-bank.sh <padded-md5> > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
-old 'cat /var/tmp/flash.log'          # repeat every 20 s until EXIT= appears
+old 'cat /var/tmp/flash.log' | tee flash.log     # repeat every 20 s until EXIT= appears
 ```
 
 Expected (here bank 1 running, bank 0 written; the numbers swap otherwise):
@@ -327,13 +324,13 @@ the trial bank (the one written) and the committed bank (the running one).
 **On a Calix line** the router needs no static ARP entry for the stick: the
 rate-limiter patch turns Calix's 0-kbps broadcast meter into a 16-kbps one,
 which lets the router's ARP through
-([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+([calix-axos.md](calix-axos.md#management)).
 
 ```sh
 old reboot
 ```
 
-(Stock: the bridge loses its session; stop it with Ctrl-C.)
+The bridge loses its session; stop it with Ctrl-C.
 
 What happens:
 
@@ -378,8 +375,8 @@ interactive `ssh root@$STICK` gets yash with Tab completion, and the serial
 console (and SSH in safe mode) BusyBox ash
 ([Login shell](ymod-ssh.md)). Files go both ways with
 `scp` and `sftp` (and SFTP clients such as WinSCP, FileZilla, Termius), for
-example `scp probe.txt root@$STICK:/var/tmp/`. The old firmware has
-neither: there, files go through `cat` and stdin, as below.
+example `scp probe.txt root@$STICK:/var/tmp/`. Stock has
+neither: there, files go through `tools/stick-nc.py`.
 
 Start polling about 40 s after the reboot (`ping $STICK` shows when it's
 back), then:
@@ -407,9 +404,9 @@ what it already accepted.
 
 **If SSH doesn't answer**, or the stick is reachable but `ssh root@` is
 refused, wait: within 180 s of boot (plus about a minute of boot) the guard
-reboots it, and about a minute after that the old firmware answers again with
-`old`. Then check `old 'cat /proc/cmdline'` shows the committed bank, and
-report: how long until the reboot, what you saw on the console if wired
+reboots it, and about a minute after that the old firmware answers ping again.
+A minute later, start the bridge again. Then check `old 'cat /proc/cmdline'`
+shows the committed bank, and report: how long until the reboot, what you saw on the console if wired
 (`no unicast to br0 (link up, ...)` in the guard's reason means the link
 came up but nothing you sent reached the stick), and whether ping answered
 during the trial. Don't retry the trial without being
@@ -544,7 +541,8 @@ Any reboot or power cycle returns to the committed bank:
 new reboot
 ```
 
-then, about 2 minutes later, `old 'cat /proc/cmdline'` shows the committed
+then, about 2 minutes later, start the bridge again ([stage 1](#1-look)):
+`old 'cat /proc/cmdline'` shows the committed
 bank and the old firmware behaves as before (the config partition now also
 holds `odi.toml`, which the old firmware ignores; its `lastgood*.xml` was
 never written).
@@ -560,13 +558,17 @@ new 'nv.real setenv sw_tryactive <old bank>; nv.real getenv sw_tryactive'
 new reboot
 ```
 
-When it's up and works, commit it with its own `nv` (the real one there):
+When it's up and works, start the bridge again and commit it with its own `nv`
+(the real one there):
 
 ```sh
 old 'nv setenv sw_commit <old bank>; nv getenv sw_commit'
 ```
 
 If it doesn't come up, the next power cycle returns to the new firmware.
+
+On a Calix line, stock with `DEVICE_TYPE=0` (bridge) stops answering a few
+seconds after the fibre goes in: boot it with the fibre out to reach it.
 
 ### Restore a bank from the backup
 
@@ -578,12 +580,13 @@ which is right when both kernels in `MD5SUMS` are identical):
 
 ```sh
 cp backup/r<inactive>.bin rootfs-mod.bin
-T=120 old 'cat > /var/tmp/rootfs-mod.bin' < rootfs-mod.bin
-T=300 old "sh -s $(python3 $REPO/tools/padded-md5.py rootfs-mod.bin)" < $REPO/tools/flash-inactive-bank.sh
+python3 $REPO/tools/padded-md5.py rootfs-mod.bin      # the <padded-md5> below
+python3 $REPO/tools/stick-nc.py push rootfs-mod.bin $REPO/tools/flash-inactive-bank.sh
+old '(sh /var/tmp/flash-inactive-bank.sh <padded-md5> > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
+old 'cat /var/tmp/flash.log'          # repeat every 20 s until EXIT= appears
 ```
 
-(stock firmware: push and run it as in stage 5), then reboot into the trial
-and commit with `nv setenv sw_commit <bank>` as above. The new firmware
+Then reboot into the trial and commit with `nv setenv sw_commit <bank>` as above. The new firmware
 can't do this: `odi system firmware install` only takes images built here,
 with their manifest, and a backup has none. From the new firmware, first go
 back to the old one ([after committing](#go-back-after-committing)) and
@@ -883,7 +886,7 @@ trial and send them with its logs.
 
   - Interaction with skip-rg: with `skip-rg` there is no trap at all.
 - **`switch.enforce_storm_control`**: re-asserts storm control every 10 s
-  after OMCI changes it ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+  after OMCI changes it ([calix-axos.md](calix-axos.md#storm-control)).
   - Default: off.
   - When to set it: the trial boot imports `odi.toml` afresh, so set it on
     the trial boot, before the fibre goes in (step 3 below):
@@ -1058,8 +1061,8 @@ cycle.
 
 ### Read the logs after a fallback
 
-Back on the old firmware, list them, and read the current boot's plain files
-directly:
+Back on the old firmware with the bridge started again, list them, and read the
+current boot's plain files directly:
 
 ```sh
 old 'cat /var/config/odi-debug/seq; ls -l /var/config/odi-debug'
@@ -1074,8 +1077,7 @@ old 'cat /var/config/odi-debug/pon-<n>.log' > pon-<n>.log
 newer one.)
 
 The stock BusyBox has no `gunzip`, so copy the `.gz` files off and unpack
-them on your machine. SSH firmware: `old 'cat <file>' > <file>` is binary
-safe. Stock firmware (the telnet bridge isn't):
+them on your machine (the telnet bridge isn't binary safe, `pull` is):
 
 ```sh
 python3 $REPO/tools/stick-nc.py pull debug-logs /var/config/odi-debug/boot-<n>.log.gz \
@@ -1095,7 +1097,7 @@ One message (or archive) with, identities masked:
 - the commit you built (`git rev-parse HEAD`), `rootfs.bin.manifest` (it
   holds the image's sha256 and padded MD5; no identities), and the result of
   the two-build comparison;
-- stage 1: firmware type, running bank, `sw_*` variables;
+- stage 1: stock version, running bank, `sw_*` variables;
 - stage 2: `MD5SUMS` (checksums only, never the dumps) and which `rN.bin` you
   built from;
 - stage 3: `probe.txt`, `probe-v.txt`, `show-old.txt` and the match/mismatch

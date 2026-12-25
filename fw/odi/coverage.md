@@ -101,7 +101,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | `ssh.port` | odi dropbear port |
 | `ssh.authorized_keys` | odi dropbear authorized_keys |
 | `management.gateway` | odi default route for management |
-| `switch.enforce_storm_control` | odi storm-control re-assert loop (examples rc.local) |
+| `switch.enforce_storm_control` | odi storm-control re-assert loop |
 | `switch.enforce_mac_table` | 2iy3 odi MAC learning limit re-assert (pf_rg.ko sends the OLT's MAC learning depth to RG) |
 | `system.trial_timeout` | odi trial guard: health deadline of a new bank |
 | `system.trial_omci` | odi trial guard: omci_app required for a healthy trial |
