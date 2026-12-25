@@ -16,7 +16,7 @@ jobs:
   # Which areas a change touches, so a docs-only change skips the C, image
   # and firmware jobs. Those jobs skip through `if:` (a skipped job counts as
   # passed), never through `on: paths` (a job that never runs never passes).
-  # Docs are *.md, LICENSE, .gitignore and .git-blame-ignore-revs; anything
+  # Docs are *.md, docs/img, LICENSE, .gitignore and .git-blame-ignore-revs; anything
   # else is code, so a new path runs everything until it is listed here.
   # Docs that a check reads stay with that check: fw/odi/coverage.md
   # (tests/coverage.sh compares it with coverage.tsv, in every odi job) and
@@ -57,7 +57,7 @@ jobs:
             case $f in
             docs/odi-reference.md) reference=true ;;
             fw/odi/coverage.md) code=true ;;
-            *.md|LICENSE|.gitignore|.git-blame-ignore-revs) ;;
+            *.md|docs/img/*|LICENSE|.gitignore|.git-blame-ignore-revs) ;;
             *) code=true ;;
             esac
           done < "$RUNNER_TEMP/changed"
