@@ -1228,7 +1228,7 @@ rg_done:
 	if (!skip_rg) /* the learning limit is RG's */
 #endif
 		init_fails += apply_l2(NULL, c, &h->rt, o) != 0;
-	/* the host MAC as the stock bring-up left it, for host.* auto
+	/* the host MAC as the SerDes mode above set it, for host.* auto
 	 * (apply.h); only touched when configured */
 	init_fails += port_snapshot(&h->rt.ro, o) != 0;
 	if (port_forced(c))

@@ -553,11 +553,11 @@ const struct key reg_keys[] = {
 	  "host.sds_mode = auto: seconds of 2500base-x at each boot before the mode that last held "
 	  "a link; 0 none"),
 	E("host.speed", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_speed, "\"auto\"",
-	  "host port MAC speed; auto = as the boot left the MAC, else forced"),
+	  "host port MAC speed; auto = as the host SerDes mode sets it, else forced"),
 	E("host.duplex", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_duplex,
 	  "\"auto\"", "host port duplex; auto = as the host SerDes mode sets it, full when another host key forces"),
-	E("host.flow_control", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_fc, "\"auto\"",
-	  "host port pause frames; auto = as the boot left them, as the MAC has them when forced"),
+	E("host.flow_control", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_fc,
+	  "\"auto\"", "host port pause frames; auto = as the host SerDes mode sets them, as the MAC has them when forced"),
 
 	S("management.address", AC_LIVE, BK_MGMT, KF_CONFIRM, 18, chk_cidr, "\"192.168.1.1/24\"",
 	  "management address on br0, a.b.c.d/n"),

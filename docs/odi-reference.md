@@ -115,9 +115,9 @@ Defaults are TOML values, as in `odi.toml`.
 |---|---|---|---|---|---|
 | `host.sds_mode` | enum | `1000base-x`, `sgmii-phy`, `sgmii-mac`, `hisgmii-phy`, `hisgmii-mac`, `2500base-x`, `sgmii-force`, `auto` | `"auto"` | reboot + confirm | LAN_SDS_MODE: the SFP edge interface; auto: a short try of 2500base-x, the mode that last held a link, then each of 2500base-x, 1000base-x, sgmii-mac, hisgmii-phy and sgmii-force for 21 s until the host links |
 | `host.sds_try_2g5` | integer | 0 to 60 | `5` | reboot | host.sds_mode = auto: seconds of 2500base-x at each boot before the mode that last held a link; 0 none |
-| `host.speed` | enum | `auto`, `1000`, `100`, `10` | `"auto"` | live + confirm | host port MAC speed; auto = as the boot left the MAC, else forced |
+| `host.speed` | enum | `auto`, `1000`, `100`, `10` | `"auto"` | live + confirm | host port MAC speed; auto = as the host SerDes mode sets it, else forced |
 | `host.duplex` | enum | `auto`, `full`, `half` | `"auto"` | live + confirm | host port duplex; auto = as the host SerDes mode sets it, full when another host key forces |
-| `host.flow_control` | enum | `auto`, `on`, `off` | `"auto"` | live + confirm | host port pause frames; auto = as the boot left them, as the MAC has them when forced |
+| `host.flow_control` | enum | `auto`, `on`, `off` | `"auto"` | live + confirm | host port pause frames; auto = as the host SerDes mode sets them, as the MAC has them when forced |
 
 ### [management]
 
