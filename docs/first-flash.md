@@ -86,7 +86,8 @@ O5 (stage 7, check 3).
   Python 3, an OpenSSH client and about 5 GB free. The first build compiles a
   cross toolchain: 15 to 25 minutes.
 - This repository at the commit you were asked to test (`git status` clean).
-- An SSH key pair; its public key goes into the image. It
+- An ssh-ed25519 key pair ([making one, several
+  keys](odi-toml.md#adding-ssh-keys)); its public key goes into the image. It
   is the only way into the new firmware besides the serial console (no
   passwords).
 - Optional but useful: a serial console on the stick's `ttyS0` pins. The

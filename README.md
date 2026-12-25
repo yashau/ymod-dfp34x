@@ -134,7 +134,7 @@ facts about one don't carry over to the other.
 - Management address, VLAN, up to 4 extra addresses, gateway, DNS
   ([`[management]`](docs/odi-toml.md#management)).
 - SSH (dropbear) as root, key-only, ssh-ed25519; keys baked into the image
-  plus up to 16 in config ([`[ssh]`](docs/odi-toml.md#ssh)). Root shell on
+  plus up to 16 in config ([adding keys](docs/odi-toml.md#adding-ssh-keys)). Root shell on
   the `ttyS0` serial console.
 - Root's SSH login shell is [yash](https://magicant.github.io/yash/): line
   editing, history, and Tab completion of `odi`'s commands, options, config
@@ -206,7 +206,7 @@ Full runbook, with expected output and the way back:
 2. **Build** (Docker; the first build compiles a toolchain, 15 to 25
    minutes; [fw/README.md](fw/README.md)). Writes `rootfs.bin` and
    `rootfs.bin.manifest`; the key file's ssh-ed25519 keys are the only way
-   in.
+   in ([SSH keys](docs/odi-toml.md#adding-ssh-keys)).
 
    ```sh
    fw/build-image.sh rN.bin ~/.ssh/id_ed25519.pub rootfs.bin
