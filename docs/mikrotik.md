@@ -53,6 +53,20 @@ The stick has no default route unless `management.gateway` is set
 ([odi-toml.md](odi-toml.md#management)), so without the NAT rule only the
 router itself can reach it.
 
+The stick then sees every LAN host as the router's address, so
+`snmp.allowed_sources` and `metrics.allowed_sources` can't tell them apart:
+limit who reaches the stick in the router's firewall.
+
+If the stick's port is in the `WAN` interface list, the default firewall drops
+what the stick itself starts: DNS and NTP to the router, traps and syslog to a
+LAN host. Accept it above the drop rules (the examples' addresses; `10.0.3.10`
+is the monitoring host):
+
+```
+/ip firewall filter add chain=input action=accept protocol=udp dst-port=53,123 src-address=10.0.2.1 in-interface=sfp1 place-before=0
+/ip firewall filter add chain=forward action=accept protocol=udp dst-port=162,514 src-address=10.0.2.1 dst-address=10.0.3.10 in-interface=sfp1 place-before=0
+```
+
 If the router balances or policy-routes LAN traffic with mangle rules, exclude
 the stick's subnet from them (an address list your rules skip), or replies from
 the stick can be routed out a WAN.

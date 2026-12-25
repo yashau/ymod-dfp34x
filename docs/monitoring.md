@@ -158,7 +158,7 @@ read every 5 s:
 | `YMOD.1.5.4.0` | `ymodMemCached` | Gauge32, kB | `Cached`, the files in `/var` (a ramfs, never freed) included |
 | `YMOD.1.5.5.0` | `ymodMemSlabReclaimable` | Gauge32, kB | `SReclaimable` |
 | `YMOD.1.5.6.0` | `ymodMemSlabUnreclaimable` | Gauge32, kB | `SUnreclaim` |
-| `YMOD.1.5.7.0` .. `YMOD.1.5.9.0` | `ymodLoad1`, `ymodLoad5`, `ymodLoad15` | Gauge32, 0.01 | load average, 1, 5 and 15 min |
+| `YMOD.1.5.7.0` .. `YMOD.1.5.9.0` | `ymodLoad1`, `ymodLoad5`, `ymodLoad15` | Gauge32, 0.01 | load average, 1, 5 and 15 min; idle is about 2, as the kernel threads `watchdog` and `led_swBlink` sleep uninterruptibly |
 | `YMOD.1.5.10.0` .. `YMOD.1.5.16.0` | `ymodCpuUser`, `Nice`, `System`, `Idle`, `IoWait`, `Irq`, `SoftIrq` | Counter64, 0.01 s | CPU time by mode since the kernel started |
 | `YMOD.1.5.17.0` | `ymodKernelUptime` | TimeTicks | since the kernel started |
 | `YMOD.1.5.18.0`, `YMOD.1.5.19.0` | `ymodConfigFsSize`, `ymodConfigFsFree` | Gauge32, kB | the config partition; no instance while it is not mounted |
@@ -213,8 +213,11 @@ under LibreNMS' own directory (`/opt/librenms`):
 | [`fw/odi/mib/librenms/os_detection/ymod.yaml`](../fw/odi/mib/librenms/os_detection/ymod.yaml) | `resources/definitions/os_detection/ymod.yaml` |
 | [`fw/odi/mib/librenms/os_discovery/ymod.yaml`](../fw/odi/mib/librenms/os_discovery/ymod.yaml) | `resources/definitions/os_discovery/ymod.yaml` |
 
-Then `lnms device:add -2 -c <community> <stick>`. The stick is found by
-`sysObjectID`. Shown: hardware, version, stock base; optics; the ONU state,
+Then `lnms device:add -2 -c <community> <stick>`, one stick at a time: two
+first discoveries at once can leave state sensors without labels
+(`lnms device:discover <id> -m sensors` again mends it). The stick is found by
+`sysObjectID`; if it shows as `generic`, LibreNMS had its OS list cached:
+`lnms device:discover <id> -m os`. Shown: hardware, version, stock base; optics; the ONU state,
 alarms, recovery, VLAN fault, `omci_app`, trial, safe mode and reboot as
 states; counts, load and run times; memory, and that of the yMod daemon,
 `omci_app` and the SSH server, as memory pools; the config partition as
@@ -235,6 +238,10 @@ storage. The GPON serial is left out: it is an identity.
   pool then keeps its last value. The VLAN fault exists in `vlan.mode =
   "pvid"` only; run `lnms device:discover` after changing the mode.
 - LibreNMS' device uptime is `sysUpTime`, the daemon's.
+- A TruthValue is 1 for true and 2 for false: "alarm raised" is `= 1`, not
+  `> 0`, in an alert rule or a dashboard.
+- A poll takes 2 to 3 s. If it takes much longer, look at LibreNMS' datastore
+  first (InfluxDB without `influxdb.batch_size` writes each point by itself).
 
 Traps need the MIB in `snmptrapd`, and the stick's `snmp.trap_receivers` to
 name LibreNMS:

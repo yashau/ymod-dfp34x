@@ -353,7 +353,7 @@ OIDs, traps and events: [monitoring.md, SNMP](monitoring.md#snmp).
 | `sys_name`, `sys_location`, `sys_contact` | system group |
 | `trap_receivers` | up to 4 `host[:port]` (162) |
 | `trap_repeat` | s between repeats of a still-active trap; 0 = never |
-| `rx_power_low` | dBm string (`"-28.5"`, -50 to 10) below which `rxPowerLow` is raised; empty = off |
+| `rx_power_low` | dBm string (`"-28.5"`, -50 to 10) below which `rxPowerLow` is raised; it clears 1 dB above. Near -27 dBm the reading moves in steps of about 0.2 dB; empty = off |
 
 ```toml
 [snmp]
