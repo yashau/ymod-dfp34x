@@ -1,17 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 276" width="720" height="276" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title>RAM used on the 2IY3, stock against yMod, in MB</title><desc>RAM in use: stock 22.2 MB, yMod 15.4 MB; Kernel memory: stock 7.9 MB, yMod 3.5 MB; Program data: stock 3.8 MB, yMod 2.2 MB</desc>
-<rect width="720" height="276" rx="8" fill="#191919"/>
-<text x="20" y="30" font-size="16" font-weight="600" fill="#efefef">RAM used on the 2IY3, of 23 MB: less is better</text>
-<text x="20" y="50" font-size="12" fill="#9c9c9c">Average of three sticks in service; stock had an SSH server added (1)</text>
-<rect x="560" y="20" width="12" height="12" rx="3" fill="#e76624"/><text x="578" y="30" font-size="13" fill="#efefef">Stock</text>
-<rect x="635" y="20" width="12" height="12" rx="3" fill="#338ced"/><text x="653" y="30" font-size="13" fill="#efefef">yMod</text>
-<text x="20" y="97" font-size="14" fill="#efefef">RAM in use</text><text x="20" y="114" font-size="12" fill="#9c9c9c">file cache included</text>
-<path d="M270 78h373.4a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-373.4z" fill="#e76624"/><text x="655.4" y="94" font-size="13" font-weight="600" fill="#efefef">22.2 MB</text>
-<path d="M270 102h257.8a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-257.8z" fill="#338ced"/><text x="539.8" y="118" font-size="13" font-weight="600" fill="#efefef">15.4 MB</text>
-<text x="20" y="163" font-size="14" fill="#efefef">Kernel memory</text><text x="20" y="180" font-size="12" fill="#9c9c9c">of that, what can't be freed</text>
-<path d="M270 144h130.3a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-130.3z" fill="#e76624"/><text x="412.3" y="160" font-size="13" font-weight="600" fill="#efefef">7.9 MB</text>
-<path d="M270 168h55.5a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-55.5z" fill="#338ced"/><text x="337.5" y="184" font-size="13" font-weight="600" fill="#efefef">3.5 MB</text>
-<text x="20" y="229" font-size="14" fill="#efefef">Program data</text><text x="20" y="246" font-size="12" fill="#9c9c9c">of that, the programs' own</text>
-<path d="M270 210h60.6a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-60.6z" fill="#e76624"/><text x="342.6" y="226" font-size="13" font-weight="600" fill="#efefef">3.8 MB</text>
-<path d="M270 234h33.4a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-33.4z" fill="#338ced"/><text x="315.4" y="250" font-size="13" font-weight="600" fill="#efefef">2.2 MB</text>
-<path d="M269.5 72V262" stroke="#474747"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 214" width="720" height="214" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title>RAM headroom on the 2IY3, stock against yMod</title><desc>Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB; yMod: kernel and programs 8.9 MB, file cache 6.4 MB, free 7.9 MB</desc>
+<rect width="720" height="214" rx="8" fill="#191919"/>
+<text x="20" y="30" font-size="16" font-weight="600" fill="#efefef">Where the 2IY3's 23 MB of RAM go</text>
+<text x="20" y="50" font-size="12" fill="#9c9c9c">The same stick in service, on stock and on yMod</text>
+<text x="20" y="78" font-size="14" font-weight="600" fill="#efefef">Stock</text><text x="700" y="78" font-size="14" font-weight="600" text-anchor="end" fill="#efefef">1.8 MB free</text>
+<clipPath id="r0"><rect x="20" y="86" width="680" height="28" rx="4"/></clipPath><g clip-path="url(#r0)"><rect x="20" y="86" width="680" height="28" fill="#2a2a2a"/><rect x="20" y="86" width="627.5" height="28" fill="#7a3a18"/><rect x="20" y="86" width="359.0" height="28" fill="#e76624"/></g>
+<path d="M647.5 86.5H696a3.5 3.5 0 0 1 3.5 3.5v20a3.5 3.5 0 0 1-3.5 3.5H647.5" fill="none" stroke="#5a5a5a"/>
+<text x="30" y="105" font-size="13" font-weight="600" fill="#ffffff">Kernel and programs 12.3 MB</text>
+<text x="389.0" y="105" font-size="13" fill="#efefef">File cache 9.2 MB</text>
+<text x="20" y="144" font-size="14" font-weight="600" fill="#efefef">yMod</text><text x="700" y="144" font-size="14" font-weight="600" text-anchor="end" fill="#efefef">7.9 MB free</text>
+<clipPath id="r1"><rect x="20" y="152" width="680" height="28" rx="4"/></clipPath><g clip-path="url(#r1)"><rect x="20" y="152" width="680" height="28" fill="#2a2a2a"/><rect x="20" y="152" width="448.4" height="28" fill="#1b4f8c"/><rect x="20" y="152" width="260.9" height="28" fill="#338ced"/></g>
+<path d="M468.4 152.5H696a3.5 3.5 0 0 1 3.5 3.5v20a3.5 3.5 0 0 1-3.5 3.5H468.4" fill="none" stroke="#5a5a5a"/>
+<text x="30" y="171" font-size="13" font-weight="600" fill="#ffffff">Kernel and programs 8.9 MB</text>
+<text x="290.9" y="171" font-size="13" fill="#efefef">File cache 6.4 MB</text>
 </svg>
