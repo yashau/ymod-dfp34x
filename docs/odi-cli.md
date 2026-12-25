@@ -25,7 +25,7 @@ its pass while one holds it. Read-only commands (`show`, `probe`, `log`,
 
 `show` and `probe` never exec anything and never write (`show counters
 --clear` is the one exception). Values `[unverified]` in `show` output come
-from an RTDRV call whose layout is not yet proven on a stick
+from an RTDRV call whose layout is not yet proven
 ([ymod-stick-tests.md, Testing on a
 stick](ymod-stick-tests.md#testing-on-a-stick)); `rtdrv.c`'s call table lists
 the proven ones.
@@ -170,7 +170,7 @@ pon         O5 operation
 alarms      none
 rx power    -21.90 dBm  (raw ....)
 host serdes sgmii-force (7), configured auto, linked; kept for the next boot: sgmii-force
-host port   not forced  [unverified]
+host port   forced 1000 Mb/s full duplex, pause tx off rx off, link up
 management  10.0.2.1/24 on br0
 mac table   RG learning limit on lan none
 br0 port    eth0.2 ok

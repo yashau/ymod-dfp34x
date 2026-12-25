@@ -170,7 +170,7 @@ logic or stick verification first). Each batch is independent.
    default, `boa`'s register write `0x021808 = 0x70e0` with 1). Left: the
    per-device value table of the 2C3 build.
 3. **Port settings**: done (`host.speed`, `host.duplex`,
-   `host.flow_control`; the force calls are unverified on a stick).
+   `host.flow_control`).
 4. **QoS / rate limits**: dropped (see Decisions).
 5. **MAC table / learning**: done (`switch.learning_limit`). On the 2IY3
    RG learns MACs in software: it sets the chip's per-port limit to 0 with
@@ -236,7 +236,7 @@ part ways:
 | `/proc/rg` rate limits (2IY3) | not offered (class d) | they overlap storm control |
 | SerDes `auto` | the **default** (owner; replaces "default fixed"); any change to `host.sds_mode` needs `--confirm <time>` | it keeps searching instead of locking out, and starts with the mode that last held a link |
 | MAC learning limit re-assert | `switch.enforce_mac_table`, **off** by default, re-asserted by `odi daemon` | `pf_rg.ko` sends the OLT's MAC learning depth to RG; the binaries show it, so no stick test first |
-| Evidence | static evidence from each stick's own binaries settles a fact; `[unverified]` stays only where no binary of that stick shows it (real timings, what the live OLT sends, a call no stock binary of that stick issues) | the firmware is all here; stick tests are for what it can't show |
+| Evidence | static evidence from each stick's own binaries settles a fact; the kernel image counts; `[unverified]` stays only where none shows it (real timings, what the live OLT sends) | the firmware is all here; stick tests are for what it can't show |
 | SerDes names | the 2IY3 kernel's own names for 1 to 7; 0 (SerDes off) is not offered; no aliases for the old neutral names | the kernel says what each mode is; a fixed mode the host doesn't take is what `--confirm` is for |
 
 ## Knob catalogue

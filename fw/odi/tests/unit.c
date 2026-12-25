@@ -1050,10 +1050,10 @@ static void test_rtdrv_pin(void)
 }
 
 /* The calls marked verified, exactly: from both sticks' binaries (the
- * MAC table gets, the host link, the lookup-miss and PON LED writes), and
- * from `odi probe` matching stock diag on a 2IY3 running yMod (trial 7,
- * and trial 8 for the meter bucket; docs/ymod-stick-tests.md "Testing on
- * a stick"). */
+ * MAC table gets, the host link, the lookup-miss and PON LED writes), from
+ * the 2IY3 kernel (the PON link, the MAC force), and from `odi probe`
+ * matching stock diag on a 2IY3 running yMod (trial 7, and trial 8 for the
+ * meter bucket; docs/ymod-stick-tests.md "Testing on a stick"). */
 static int rt_is_verified(int k)
 {
 	static const enum rt_call v[] = {
@@ -1062,7 +1062,8 @@ static int rt_is_verified(int k)
 		RT_ALARM,         RT_SERIAL,           RT_TRCV,           RT_STAT_GET,
 		RT_PVID_GET,      RT_MAXPKT_GET,       RT_RG_SALIMIT_GET, RT_STORM_PORT_GET,
 		RT_STORM_IDX_GET, RT_METER_GET,        RT_METER_MODE_GET, RT_RG_INIT_GET,
-		RT_RG_INTF_FIND,  RT_METER_BUCKET_GET,
+		RT_RG_INTF_FIND,  RT_METER_BUCKET_GET, RT_PON_MODE,       RT_LINK,
+		RT_MACFORCE_GET,  RT_MACFORCE_ST_GET,  RT_MACFORCE_SET,   RT_MACFORCE_ST_SET,
 	};
 	unsigned i;
 
@@ -1098,7 +1099,7 @@ static void test_rtdrv(void)
 		CHECK(rt_calls[k].verified == rt_is_verified(k));
 		nv += rt_calls[k].verified;
 	}
-	CHECK(nv == 22);
+	CHECK(nv == 28);
 
 	memset(b, 0xee, sizeof(b));
 	rt_enc_alarm(b, 3);
@@ -2960,8 +2961,8 @@ int main(void)
 	test_sds_search();
 	test_sds_hosts();
 	test_sds_pause();
-	test_sds_files();
 	test_sds_undo();
+	test_sds_files();
 	test_raw_acl();
 	test_cli();
 	printf("unit: %d checks, %d failed\n", checks, fails);

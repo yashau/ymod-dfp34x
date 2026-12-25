@@ -190,7 +190,7 @@ done
 # -- host port force: live, needs --confirm; back to auto puts back the
 # force odi init found (P_HOSTFORCE), not "not forced"
 run 0 show status
-has 'host port   not forced  \[unverified\]' "$T/out"
+has 'host port   not forced$' "$T/out"
 run 0 set host.speed 100
 run 1 config apply
 has 'apply them with --confirm' "$T/out"
@@ -201,13 +201,13 @@ has 'set 11445 len 260' "$T/log"
 has 'set 11446 len 260' "$T/log"
 run 0 config confirm
 FAKE_FORCED=1 run 0 show status
-has 'host port   forced 1000 Mb/s full duplex, pause tx on rx on, link down  \[unverified\]' "$T/out"
+has 'host port   forced 1000 Mb/s full duplex, pause tx on rx on, link down$' "$T/out"
 run 0 unset host.speed
 # what a 2IY3 running yMod read with host.* auto: forced, 1000 full, link up
 echo '1 2 1 0 1 0 0 0 0 0 0 0' >"$T/run/host-force"
 : >"$T/log"
 run 0 config apply --confirm 5m
-has 'host port auto: as the boot left it (forced)' "$T/out"
+has 'host port auto: as the host SerDes mode sets it (forced)' "$T/out"
 has 'set 11445 len 260' "$T/log"
 has 'set 11446 len 260' "$T/log"
 run 0 config confirm
@@ -455,11 +455,10 @@ has '^  host name ymod$' "$T/out"
 : >"$T/log"
 run 0 show
 run 0 show pon
-# the calls odi probe matched stock diag on (trial 7) carry no tag; the
-# PON MAC link state, not yet cross-checked, keeps it
+# verified calls (rtdrv.c) carry no tag
 has '^pon         O5 operation$' "$T/out"
 has '^alarms      SD$' "$T/out" # the fake raises SD
-has '^pon link    signal .*  \[unverified\]$' "$T/out"
+has '^pon link    signal yes, sync yes (pon mode 1)$' "$T/out"
 run 0 show optics
 has 'rx power      -20.00 dBm  (raw [0-9a-f]*)$' "$T/out"
 has '^optics-part   DFP-34X-2C2$' "$T/out"

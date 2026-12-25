@@ -8,9 +8,9 @@
  * it). A call is `verified` when the stock binaries settle it on both
  * sticks: the same option, length and layout in each stick's librtk.so,
  * and each stick's own stock diag issuing the call through it (so that
- * stick's kernel handles it; the dumps hold no kernel image), or when
- * `odi probe` on a 2IY3, the stick yMod runs on, matched its stock diag
- * (docs/ymod-stick-tests.md, "Testing on a stick"). Any other call stays
+ * stick's kernel handles it), when the 2IY3's kernel image shows the
+ * handler's layout and what the value means, or when `odi probe` on a
+ * 2IY3, the stick yMod runs on, matched its stock diag (docs/ymod-stick-tests.md, "Testing on a stick"). Any other call stays
  * 0, its table entry says why, and `odi show` marks its values
  * "unverified".
  *
@@ -250,10 +250,8 @@ void rt_enc_port_link_get(uint8_t *buf, int port);
 #define RT_SDS_LINK_UP 0x111u
 #define RT_SDS_FIBER_REG 0xbb021808u
 #define RT_SDS_FIBER_VAL 0x70e0u
-/* What LAN_SDS_MODE 4..7 leave behind (2IY3 kernel 8018de9c..8018e064)
- * and 1..3 do not undo: port 0's MAC force (ABLTY_FORCE_MODE, a word a
- * port, 0xfff forces it all) and, from 4..6, LINE_RATE_2500M. */
-#define RT_MACFORCE_REG 0xbb0001b4u
+/* What LAN_SDS_MODE 4..6 leave behind (2IY3 kernel 8018de9c..8018e064)
+ * and 1..3 do not undo, besides port 0's MAC force. */
 #define RT_LINERATE_REG 0xbb02d8b8u
 #define RT_LINERATE_2500M (1u << 19)
 void rt_enc_reg_get(uint8_t *buf, uint32_t addr);

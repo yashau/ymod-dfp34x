@@ -26,7 +26,7 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_gpon_activate(state)`, `rtk_gpon_deActivate()` | set | 12519, 12520 | 4 | the initial state @0 (activate); the [PON stall recovery](ymod-daemon.md#pon-stall-recovery)'s reset |
 | `rtk_gpon_flowCounter_get(flow, type, &c)` | get | 12549 | 24 | flow @0 |
 | `rtk_ponmac_mode_get(&mode)` | get | 11322 | 100 | mode @0x40 |
-| `rtk_ponmac_linkState_get(mode, &sd, &sync)` | get | 11323 | 100 | mode @0x40 (from `rtk_ponmac_mode_get`, as `pondetect` does), sd @0x44, sync @0x48 |
+| `rtk_ponmac_linkState_get(mode, &sd, &sync)` | get | 11323 | 100 | mode @0x40 (from `rtk_ponmac_mode_get`, as `pondetect` does), sd @0x44, sync @0x48. In GPON mode from `GPON_GTC_DS_INTR_STS` (`0x701008`): sd = no LOS, sync = neither LOS nor LOM |
 | `rtk_ponmac_serdesCdr_reset()` | set | 11325 | 100 | none |
 | `rtk_ponmac_transceiver_get(type, &data)` | get | 11321 | 100 | type @0x24, 24 raw bytes @0x28 |
 | `rtk_stat_port_get(port, idx, &u64)` | get | 11822 | 376 | port @0, counter index @0x20, value @0x10 (big-endian u64) |
@@ -70,8 +70,8 @@ wrappers were extracted (601 get, 581 set); the ones the design needs:
 | `rtk_port_adminEnable_get(port, &en)` | get | 11442 | 260 | port @0, enable @0x18 |
 | `rtk_port_adminEnable_set(port, en)` | set | 11439 | 260 | port @0, enable @0x18; the [host link drop](ymod-daemon.md#host-link-drop), the host search's port flap |
 | `rtk_port_link_get(port, &up)` | get | 11419 | 260 | port @0, link @4 |
-| `rtk_port_macForceAbility_get/set(port, &ab)` | get 11450, set 11445 | — | 260 | port @0, the ability words @0xcc; `host.speed`, `duplex`, `flow_control`; unverified (no 2IY3 binary calls them). Reads switch register 0x180 + 4 × port ([below](#the-host-port-force-registers)) |
-| `rtk_port_macForceAbilityState_get/set(port, en)` | get 11451, set 11446 | — | 260 | port @0, enable @0x18; unverified. Reads register 0x1b4 + 4 × port: enabled when the word isn't 0 |
+| `rtk_port_macForceAbility_get/set(port, &ab)` | get 11450, set 11445 | — | 260 | port @0, the ability words @0xcc; `host.speed`, `duplex`, `flow_control`. Reads switch register 0x180 + 4 × port ([below](#the-host-port-force-registers)) |
+| `rtk_port_macForceAbilityState_get/set(port, en)` | get 11451, set 11446 | — | 260 | port @0, enable @0x18. Reads register 0x1b4 + 4 × port: enabled when the word isn't 0 |
 | `rtk_gpio_databit_set(pin, value)` | set | 12920 | 20 | pin @0, value @12; the two laser pins ([decision 17](ymod-decisions.md)) |
 | `rtk_rg_aclFilterAndQos_add(&rule, &idx)` | get | 13250 | 424 | the 416-byte rule, the index @0x1a0 (`fw/odi/src/rtdrv.h`) |
 | `rtk_rg_aclFilterAndQos_find(&rule, &idx)` | get | 13251 | 424 | the index in and out @0x1a0; the rule at it or the next one |
@@ -110,7 +110,8 @@ The offsets come from tracing which stack slots each wrapper fills before the
 call and reads after it. They're the same for every caller, but a call is
 only proven when it returns the value `diag` shows for the same thing
 ([Testing on a stick](ymod-stick-tests.md#testing-on-a-stick)), or when both sticks'
-`librtk.so` agree and both sticks' stock binaries make it. `rtdrv.c`'s call
+`librtk.so` agree and both sticks' stock binaries make it, or when the 2IY3's
+kernel shows the handler's layout and what the value means. `rtdrv.c`'s call
 table marks the proven ones; `odi show` prints `[unverified]` after each value
 it read through any other call. From the binaries: the four `rtk_l2_*` gets,
 `rtk_port_link_get`, `rtk_l2_portLookupMissAction_set`,
@@ -123,12 +124,11 @@ it read through any other call. From the binaries: the four `rtk_l2_*` gets,
 `rtk_rg_initParam_get` and `rtk_rg_intfInfo_find` (the gets only; the l2
 gets matched too). The RG limit
 was read on port 0 only, whose port word is 0: its port offset rests on the
-wrapper disassembly. Not proven: `rtk_ponmac_mode_get` and `linkState_get`
-(only the working-fibre side was read), `rtk_switch_deviceInfo_get` (`diag
-debug get version` shows only the chip ID @0x0, not the meter count and
-learning maximum `odi` reads), the `macForceAbility` gets (`diag port get
-status port 0` agrees, but through another call; `diag register get` on
-their registers is the direct check).
+wrapper disassembly. From the 2IY3's kernel: the `macForceAbility` and
+`macForceAbilityState` gets and sets, `rtk_ponmac_mode_get` and
+`linkState_get`. Not proven: `rtk_switch_deviceInfo_get` (`diag debug get
+version` shows only the chip ID @0x0, not the meter count and learning
+maximum `odi` reads).
 
 ### The host port force registers
 
@@ -167,7 +167,9 @@ port odi daemon has taken down reads as forced.
 Port 0's force comes from the host SerDes driver: the 2IY3 kernel's
 `LAN_SDS_MODE` setter (`0x8018d7b8`) ends modes 4 to 6 with a forced 2500
 full, 7 with a forced 1000 full, link up, and `0x1b4` = `0xfff`; 0 to 3 leave
-both registers and `LINE_RATE_2500M` as they were. The DAL's own port init
+both registers and `LINE_RATE_2500M` as they were. Nothing else in the kernel
+forces port 0, so after 1 to 3 the state is 0, which `macForceAbilityState_set`
+writes back. The DAL's own port init
 (`dal_rtl9602c_port_init`, 49750) forces only the CPU port (0xfff) and clears
 the link force on the others. So `host.*` `auto` means the state the running
 mode set (`/var/run/odi/host-force`), not "not forced".
