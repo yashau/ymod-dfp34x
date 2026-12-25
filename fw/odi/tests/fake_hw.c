@@ -992,6 +992,10 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 	/* $FAKE_SET_FAIL=<option>: that set fails with an RT_ERR code */
 	if (getenv("FAKE_SET_FAIL") && str_num(getenv("FAKE_SET_FAIL"), 0, 65535) == opt)
 		return 3;
+	/* As the 2IY3's kernel: PVID 0 is refused with the VLAN function on
+	 * or off, as RG's init leaves no VLAN 0. $FAKE_VLAN0: there is one. */
+	if (k == RT_PVID_SET && !rt_be32((const uint8_t *)buf + 0x44) && !getenv("FAKE_VLAN0"))
+		return 0x10005;
 	/* $FAKE_METER_FAIL=<rate>: a shared meter set to that rate fails */
 	if (k == RT_METER_SET && getenv("FAKE_METER_FAIL") &&
 	    str_num(getenv("FAKE_METER_FAIL"), 0, 1048575) ==

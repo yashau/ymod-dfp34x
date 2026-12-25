@@ -397,12 +397,19 @@ static int ap_vlanoff(const struct ctx *c, char *before, char *after, size_t cap
 		return -1;
 	if (!v->vlan_en && !v->pvid_lan && !v->pvid_cpu)
 		return 0;
-	/* off first: PVID 0 with the VLAN function on is a lockout */
-	rc = vlan_en_set(c->h, 0);
-	if (!rc)
-		rc = rt_pvid_set(&c->h->rt, RT_PORT_LAN, 0);
+	/* The PVIDs first: the switch refuses PVID 0 (RT_ERR 0x10005) while
+	 * there is no VLAN 0, and RG's init makes none, so on the 2IY3 this
+	 * normally ends here with nothing changed. Off comes last, once both
+	 * took it; a failure before that puts the PVIDs back. */
+	rc = rt_pvid_set(&c->h->rt, RT_PORT_LAN, 0);
 	if (!rc)
 		rc = rt_pvid_set(&c->h->rt, RT_PORT_CPU, 0);
+	if (!rc)
+		rc = vlan_en_set(c->h, 0);
+	if (rc) {
+		(void)rt_pvid_set(&c->h->rt, RT_PORT_LAN, v->pvid_lan);
+		(void)rt_pvid_set(&c->h->rt, RT_PORT_CPU, v->pvid_cpu);
+	}
 	(void)st_vlanoff(c, after, cap, &en, &lan, &cpu);
 	return rc ? -1 : 1;
 }
