@@ -8,7 +8,7 @@ own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 
 | Assumption | Command |
 |---|---|
-| The watchdog runs from a kernel thread once `watchdog_flag=1`, with nothing to feed from userland; whether it is kicked while the flag is 0 ([Trial guard and watchdog](#trial-guard-and-watchdog)) | `cat /proc/watchdog/watchdog_flag /proc/watchdog/kick_wdg_time /proc/watchdog/wdg_timeout; ps \| grep -i wdg` |
+| The watchdog runs from a kernel thread once `watchdog_flag=1`, with nothing to feed from userland (2IY3 kernel 8000a5b0) | `cat /proc/watchdog/watchdog_flag /proc/watchdog/kick_wdg_time /proc/watchdog/wdg_timeout; ps \| grep -i wdg` |
 | How much RAM the dropped daemons really use | `for p in $(pidof configd systemd boa udhcpd dnsmasq spppd sfpapp pondetect inetd omci_app); do grep -E 'Name\|VmRSS\|VmData' /proc/$p/status; done` |
 | Squashfs block cache share of the slab (1 MiB SSH image vs 256 KiB stock) | `grep -E 'MemFree\|Slab\|SUnreclaim' /proc/meminfo; cat /proc/slabinfo` on each bank |
 | RTDRV sockopt layouts ([rtdrv.md](rtdrv.md)) | `odi probe`, step by step in [Testing on a stick](#testing-on-a-stick) |
@@ -271,33 +271,19 @@ other, and it **reboots the stick** (each reboot returns to the committed
 bank, which is the point). Do it with the stick somewhere a lost link doesn't
 matter. Wrap every call in `timeout` as above.
 
-**1. What the watchdog does while `watchdog_flag` is 0.** Not known: no
-kernel image of this firmware has been read, and the only evidence is the
-running `watchdog` kernel thread and stock `rc34` setting the flag to 1
-late in boot. The trial guard sets the flag last, after it is armed, so that
-a hang before then is the hardware watchdog's, which only holds if a flag of
-0 means the thread does not kick. On the **committed** bank (where U-Boot
-has not run `en_wdt`), record:
+**1. What arms the watchdog.** The kernel's side is read from its image
+([boot step 13](ymod-boot.md#new-boot-sequence)): nothing kicks or stops the
+hardware watchdog until `watchdog_flag` is written, and a `0` turns it off.
+So `echo 0` never resets the stick, whoever armed the watchdog, and shows
+nothing about a hang early in a trial. That part rests on U-Boot's `en_wdt`,
+whose body is not in the dumps. Read it, on either bank:
 
 ```sh
-timeout 10 tools/stick-ssh.sh 'for f in /proc/watchdog/*; do echo "== $f"; cat $f; done'
+timeout 10 tools/stick-ssh.sh 'nv.real getenv en_wdt; cat /proc/watchdog/registers'
 ```
 
-Then arm a trial of the same firmware (`odi system firmware install` with
-the current image, or `nv.real setenv sw_tryactive <other bank>`), reboot,
-and on the trial boot record the same files, then:
-
-```sh
-timeout 10 tools/stick-ssh.sh 'echo 0 > /proc/watchdog/watchdog_flag'
-```
-
-and time how long the stick stays reachable (ping it). Report the files
-from both boots and the result:
-
-| Result | Means |
-|---|---|
-| it resets after about `wdg_timeout` and comes back on the committed bank | a flag of 0 stops the kick: hangs before `odi init`'s last step are covered by the hardware watchdog on a trial boot |
-| it keeps running | the thread kicks regardless of the flag: only kernel hangs are the watchdog's, and the trial guard is the only cover for userland. The guard still works; [ymod-boot.md](ymod-boot.md#new-boot-sequence) step 13 gets corrected |
+It must set bit 31 of `0xb8003268` (`WDT_E` in the second file, which after
+boot shows what `odi init` wrote, not what U-Boot did).
 
 **2. The guard on a healthy trial.** Install a new image with
 `odi system firmware install`, reboot into the trial, and within the

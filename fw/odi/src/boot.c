@@ -1208,12 +1208,16 @@ rg_done:
 		}
 	}
 
-	/* Last, after the guard: until this flag is set, a hang is the
-	 * hardware watchdog's (U-Boot arms it for a trial boot). */
-	if (cfg_int(c, K("system.watchdog"))) {
-		STEP(o, "watchdog");
-		init_fails += wproc(h, o, "/proc/watchdog/watchdog_flag", "1");
-	}
+	/* Last, after the guard: until this write a hang is the hardware
+	 * watchdog's, which U-Boot arms for a trial boot. The 2IY3's kernel
+	 * never touches it before the write (its module init, 806c9dcc, only
+	 * makes the /proc files), so nothing kicks it either and leaving the
+	 * flag alone would reset a healthy trial. 1 starts the thread that
+	 * kicks it (8000a264); 0 clears its enable bit (8000a2a8..8000a2c4),
+	 * which is safe with no thread running (80009d44). */
+	STEP(o, "watchdog");
+	init_fails += wproc(h, o, "/proc/watchdog/watchdog_flag",
+			    cfg_int(c, K("system.watchdog")) ? "1" : "0");
 	step_end();
 	fprintf(o, "odi init: done, %d failure%s\n", init_fails, init_fails == 1 ? "" : "s");
 	return init_fails;

@@ -1110,7 +1110,7 @@ One message (or archive) with, identities masked:
 - stage 8: what was decided and its output;
 - anything that differed from this runbook, with the exact output.
 
-The trial guard's own tests (what the watchdog does with the flag at 0, a
+The trial guard's own tests (a healthy and a
 deliberately broken trial) need a second, broken test image and several
 reboots; they are in [Trial guard and watchdog](ymod-stick-tests.md#trial-guard-and-watchdog)
 and are a separate run.

@@ -388,7 +388,7 @@ The host name, live; the rest is boot-time safety, all `reboot`.
 | Key | Note |
 |---|---|
 | `hostname` | the stick's host name, `ymod` by default: one DNS label (RFC 1123: 1..63 letters, digits and hyphens, not first or last). `odi init` sets it before the shells, syslog and SNMP start, `config apply` at once. Shell prompts show it; it is syslog's HOSTNAME and SNMP's `sysName` unless `log.hostname` or `snmp.sys_name` says otherwise. Safe mode, which ignores `odi.toml`, runs as `ymod` |
-| `watchdog` | hardware watchdog |
+| `watchdog` | hardware watchdog, fed by a kernel thread; `false` turns it off as `odi init`'s last step |
 | `trial_timeout` | a trial boot of a new bank must be healthy within this many seconds (60..3600), else it reboots to the committed bank ([trial guard](ymod-upgrade.md#the-trial-guard)) |
 | `trial_omci` | `omci_app` running is part of "healthy" |
 | `safe_mode.boots` | unhealthy boots in a row before [safe mode](odi-cli.md#system-safe-mode); 0 = never |

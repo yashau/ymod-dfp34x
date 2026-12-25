@@ -229,12 +229,17 @@ run 0 init
 lacks 'imported' "$T/out"
 has 'learning limit 64 on lan, then drop' "$T/out"
 lacks 'dropbearkey' "$T/log"
-# (a debug build sets the flag early on every boot, before the config is
-# read: tests/debug.sh; the watchdog step itself is still skipped)
-if [ "${ODI_DEBUG_BUILD:-}" = 1 ]; then
-	lacks 'odi init: watchdog' "$T/out"
-else
-	lacks 'watchdog_flag' "$T/log"
+# system.watchdog off: 0 is written, as the last step, which turns off the
+# watchdog U-Boot armed for a trial boot (nothing else feeds it); up to then
+# it covers a hang. (A debug build writes 1 early on every boot, before the
+# config is read: tests/debug.sh.)
+has 'odi init: watchdog$' "$T/out"
+wd=$(grep 'write /proc/watchdog/watchdog_flag ' "$T/log" | tr '\n' ,)
+want="write /proc/watchdog/watchdog_flag 0,"
+[ "${ODI_DEBUG_BUILD:-}" = 1 ] && want="write /proc/watchdog/watchdog_flag 1,$want"
+if [ "$wd" = "$want" ]; then ok; else bad "system.watchdog off: $wd"; fi
+if [ "$(grep '^write ' "$T/log" | tail -n 1)" = "write /proc/watchdog/watchdog_flag 0" ]; then ok; else
+	bad "the watchdog goes off before the last step: $(grep '^write ' "$T/log" | tail -n 1)"
 fi
 
 # -- omci files: a DEBUG_MODE copy is kept, others follow the image

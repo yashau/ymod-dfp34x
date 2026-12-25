@@ -128,12 +128,14 @@ In order:
     followed by `ssh.authorized_keys` go to `/var/run/odi/authorized_keys`,
     which the image links as root's `authorized_keys`. The ed25519 host key
     in `/var/config` is generated on first boot (`dropbearkey`).
-13. **Watchdog.** `echo 1 > /proc/watchdog/watchdog_flag` when
-    `system.watchdog` is on (the default), as stock. It is the last step,
-    after the trial guard is armed: whatever hangs before it is left to the
-    hardware watchdog U-Boot arms for a trial boot (whether the kernel kicks
-    it while the flag is 0 is not known yet: [Testing on a
-    stick](ymod-stick-tests.md#trial-guard-and-watchdog)).
+13. **Watchdog.** `1` into `/proc/watchdog/watchdog_flag`, as stock, or `0`
+    when `system.watchdog` is off. It is the last step, after the trial
+    guard is armed: the 2IY3's kernel neither kicks nor stops the hardware
+    watchdog before the first write, so whatever hangs earlier is ended by
+    the one U-Boot arms for a trial boot. `1` starts the kernel thread that
+    kicks it (every 5 s; 8000a5b0). `0` stops the thread and clears the
+    watchdog's enable bit (8000a2a8); without that write, a healthy trial
+    with `system.watchdog` off would be reset.
 14. **Daemons** (`inittab`). `odi daemon` and `odi sshd` are respawned by
     init: the log ring and remote syslog, NTP, the PON link watch with the
     CDR reset, br0's port and the management trap put back after OMCI
