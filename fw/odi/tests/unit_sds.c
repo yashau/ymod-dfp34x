@@ -292,6 +292,45 @@ static void test_sds_pause(void)
 	CHECK(sim.s.at == 0 && sim.s.len == SDS_STEP_S && sim.s.state == SS_SEARCH);
 }
 
+/* 1 and 3 after each forced mode: port 0 not forced, no 2.5G line rate,
+ * boa's 0x021808. A forced mode keeps its own force. */
+static void test_sds_undo(void)
+{
+	static const int from[] = { 4, 6, 7 }, to[] = { 1, 3, 6, 7 };
+	struct hw *h = fake_hw();
+	const struct rtio *ro = &h->rt.ro;
+	uint8_t b[RT_BUF_MAX];
+	struct rt_macab m;
+	char e[320];
+	int i, k;
+
+	for (i = 0; i < 12; i++) {
+		int f = from[i / 4], t = to[i % 4];
+
+		fake_reset();
+		CHECK(sds_mode_set(h, f, 1, e, sizeof(e)) == 0);
+		rt_enc_macforce_st_get(b, RT_PORT_LAN);
+		CHECK(rt_do_get(ro, RT_MACFORCE_ST_GET, b) == 0 && rt_dec_macforce_st(b) == 1);
+		CHECK(fake.nsets == 0);
+		CHECK(sds_mode_set(h, t, 1, e, sizeof(e)) == 0 && !*e);
+		rt_enc_macforce_st_get(b, RT_PORT_LAN);
+		CHECK(rt_do_get(ro, RT_MACFORCE_ST_GET, b) == 0);
+		CHECK(rt_dec_macforce_st(b) == (sds_forced(t) ? 1 : 0));
+		rt_enc_macforce_get(b, RT_PORT_LAN);
+		CHECK(rt_do_get(ro, RT_MACFORCE_GET, b) == 0);
+		rt_dec_macforce(b, &m);
+		CHECK(m.w[RT_MA_SPEED] == (t == 6 ? RT_SPEED_2500 : RT_SPEED_1000));
+		k = fake.nsets;
+		if (sds_forced(t))
+			CHECK(k == 0);
+		else
+			CHECK(k >= 2 && fake.sets[k - 1].call == RT_REG_SET &&
+			      rt_be32(fake.sets[k - 1].buf) == RT_SDS_FIBER_REG &&
+			      rt_be32(fake.sets[k - 1].buf + 4) == RT_SDS_FIBER_VAL);
+	}
+	fake_reset();
+}
+
 static void sds_put(int which, const char *text)
 {
 	FILE *f = fopen(odi_path(which), "w");

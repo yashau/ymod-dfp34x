@@ -257,7 +257,13 @@ int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap
 		fails++;
 	}
 	if (undo) {
-		fails += sds_reg_set(h, RT_MACFORCE_REG, 0, err, cap);
+		rt_enc_macforce_st_set(b, RT_PORT_LAN, 0);
+		if ((rc = rt_do_set(&h->rt, RT_MACFORCE_ST_SET, b))) {
+			o = strlen(err);
+			snprintf(err + o, cap - o, "%srtk_port_macForceAbilityState_set failed: %s",
+				 o ? "; " : "", rt_strerr(rc, e, sizeof(e)));
+			fails++;
+		}
 		rt_enc_reg_get(b, RT_LINERATE_REG);
 		if ((rc = rt_do_get(&h->rt.ro, RT_REG_GET, b))) {
 			o = strlen(err);

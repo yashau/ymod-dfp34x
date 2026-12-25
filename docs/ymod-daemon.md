@@ -62,8 +62,9 @@ Linked:
   Anything but the name of a mode of the search in that file is ignored.
 
 The kernel's 1 and 3 do not undo what 4, 6 and 7 set, so the search does
-after writing them: port 0's MAC force (register `0x1b4` = 0), the 2.5G line
-rate (`0x2d8b8` bit 19) and `0x021808` (`0x70e0`, what `boa` writes with 1).
+after writing them: port 0's MAC force (`rtk_port_macForceAbilityState_set` 0),
+the 2.5G line rate (`0x2d8b8` bit 19) and `0x021808` (`0x70e0`, what `boa`
+writes with 1; stock's 3 follows its 1, so it runs with that too).
 A `host.*` key that forces the MAC is applied again after each mode; a 2.5G
 mode keeps its speed.
 

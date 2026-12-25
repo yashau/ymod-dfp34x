@@ -433,7 +433,7 @@ static void sds_why(const struct sds_in *in, uint32_t v, unsigned long long fram
 }
 
 /* boa's port flap: off, 1 s, on. */
-static void sds_flap(const struct hw *h, struct dstate *d, uint32_t v, FILE *o)
+static void sds_flap(const struct hw *h, const struct dstate *d, uint32_t v, FILE *o)
 {
 	sds_say(o, "host port up but SerDes status 0x%08x: port 0 off and on (%s)", (unsigned)v,
 		sds_mode_name(d->sds.mode));

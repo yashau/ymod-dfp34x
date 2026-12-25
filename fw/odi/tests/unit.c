@@ -2961,6 +2961,7 @@ int main(void)
 	test_sds_hosts();
 	test_sds_pause();
 	test_sds_files();
+	test_sds_undo();
 	test_raw_acl();
 	test_cli();
 	printf("unit: %d checks, %d failed\n", checks, fails);

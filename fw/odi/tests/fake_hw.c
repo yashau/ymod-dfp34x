@@ -963,13 +963,17 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 	if (k == RT_PORT_ADMIN_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN)
 		fake.port_down = !rt_be32((const uint8_t *)buf + 0x18);
 	logf_("set %d len %u", opt, len);
+	if (k == RT_MACFORCE_ST_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN) {
+		logf_("force state %u", rt_be32((const uint8_t *)buf + 0x18));
+		if (getenv("FAKE_REGSET_FAIL"))
+			return 3; /* an RT_ERR code */
+		sds_force = rt_be32((const uint8_t *)buf + 0x18) != 0;
+	}
 	if (k == RT_REG_SET) {
 		logf_("reg set 0x%08x 0x%08x", rt_be32((const uint8_t *)buf),
 		      rt_be32((const uint8_t *)buf + 4));
 		if (getenv("FAKE_REGSET_FAIL"))
 			return 3; /* an RT_ERR code */
-		if (rt_be32((const uint8_t *)buf) == RT_MACFORCE_REG)
-			sds_force = rt_be32((const uint8_t *)buf + 4) != 0;
 		if (rt_be32((const uint8_t *)buf) == RT_LINERATE_REG)
 			sds_rate = (rt_be32((const uint8_t *)buf + 4) & RT_LINERATE_2500M) != 0;
 		fiber_reg |= rt_be32((const uint8_t *)buf) == RT_SDS_FIBER_REG &&
@@ -1897,6 +1901,7 @@ struct hw *fake_hw(void)
 void fake_reset(void)
 {
 	memset(&fake, 0, sizeof(fake));
+	sds_mode = sds_force = sds_rate = 0;
 }
 
 #ifdef ODI_FAKE_HW

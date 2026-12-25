@@ -1393,8 +1393,8 @@ has 'host SerDes: link up in sgmii-force (7), from the search (port up, SerDes s
 absent "$T/auto/odi.sds"
 # 1 and 3 undo what a forced mode before them left: the MAC force, 2.5G's
 # line rate (bit 19 alone; not there after a 7), and boa's 0x021808
-order=$(grep -o 'lan_sds_cfg [0-9]\|reg set 0x[0-9a-f]* 0x[0-9a-f]*' "$T/log" | sed 's/.*lan_sds_cfg //; s/reg set 0xbb//' | tr '\n' ,)
-if [ "$order" = "6,1,0001b4 0x00000000,02d8b8 0x00000005,021808 0x000070e0,3,0001b4 0x00000000,021808 0x000070e0,4,7," ]; then ok; else bad "register writes: $order"; fi
+order=$(grep -o 'lan_sds_cfg [0-9]\|force state [01]\|reg set 0x[0-9a-f]* 0x[0-9a-f]*' "$T/log" | sed 's/.*lan_sds_cfg //; s/reg set 0xbb//' | tr '\n' ,)
+if [ "$order" = "6,1,force state 0,02d8b8 0x00000005,021808 0x000070e0,3,force state 0,021808 0x000070e0,4,7," ]; then ok; else bad "register writes: $order"; fi
 FAKE_HOST_MODE=7 sds 262
 has 'host SerDes: sgmii-force (7) linked for 180 s: kept for the next boot' "$T/out"
 has '^sgmii-force$' "$T/auto/odi.sds"
@@ -1486,7 +1486,7 @@ has 'no link in 2500base-x (6) (port unreadable, 0 frames)' "$T/out"
 is_steps 6134 "steps on a failed read"
 # a register write that fails: said, and the search goes on
 FAKE_REGSET_FAIL=1 FAKE_HOST_DOWN=1 sds 40
-has 'odi daemon: register 0xbb0001b4 = 0x0 failed: .*; register 0xbb021808 = 0x70e0 failed: ' "$T/out"
+has 'odi daemon: rtk_port_macForceAbilityState_set failed: .*; register 0xbb021808 = 0x70e0 failed: ' "$T/out"
 is_steps 613 "steps on a failed write"
 # linked in 1 with the port up over a SerDes without link: port 0 off and
 # on, once in 61 s (two register reads a check)
@@ -1502,6 +1502,13 @@ FAKE_HOST_MODE=7 sds 20
 is_steps 61 "host.speed"
 has 'host port forced: 2500 Mb/s' "$T/out"
 has 'host port forced: 100 Mb/s' "$T/out"
+# the key's force is the last word in 1; what auto goes back to is mode
+# 1's own state, neither that force nor the 2.5G one of the mode before
+FAKE_HOST_MODE=1 sds 40
+is_steps 61 "host.speed, linked in 1"
+order=$(grep -o 'lan_sds_cfg [0-9]\|force state [01]' "$T/log" | sed 's/.*lan_sds_cfg //' | tr '\n' ,)
+if [ "$order" = "6,force state 1,1,force state 0,force state 1," ]; then ok; else bad "host.speed over the search: $order"; fi
+has '^0 2 1 ' "$T/auto/run/host-force"
 # pon.link_drop holds the port down: no step, no lost link
 printf '[pon.link_drop]\nenable = true\ngrace = 1\nhold_down = 0\n[host]\nsds_try_2g5 = 0\n' >"$T/auto/odi.toml"
 FAKE_HOST_MODE=1 FAKE_PON_OUT='10 200' ODI_DAEMON_TICK_MS=100 sds 50
@@ -1509,6 +1516,13 @@ has 'link up in 1000base-x (1)' "$T/out"
 has 'set 11439 len 260' "$T/log"
 lacks 'link lost' "$T/out"
 is_steps 1 "the search while the port is held down"
+# after it, a forced mode is written again and has to show frames again
+echo sgmii-force >"$T/auto/odi.sds"
+FAKE_HOST_MODE=7 FAKE_PON_OUT='10 20' ODI_DAEMON_TICK_MS=100 sds 130
+is_steps 77 "a forced mode after the port was held down"
+has 'the port was held down: sgmii-force (7) again for 21 s' "$T/out"
+if [ "$(grep -c 'link up in sgmii-force (7)' "$T/out")" = 2 ]; then ok; else bad "no link after the hold"; cat "$T/out" >&2; fi
+rm -f "$T/auto/odi.sds"
 # a fixed 1000base-x whose register write fails: odi init says so and
 # counts it as a failed step
 printf '[identity]\ngpon_sn = "WXYZ00000001"\n[host]\nsds_mode = "1000base-x"\n' >"$T/auto/odi.toml"

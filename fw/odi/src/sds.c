@@ -50,14 +50,12 @@ void sds_start(struct sds *s, int try_s, int kept)
 {
 	memset(s, 0, sizeof(*s));
 	s->kept = kept;
-	if (kept == 4 || kept == 6) {
+	if (kept == 4 || kept == 6 || (kept && !try_s)) {
 		step_to(s, kept, SF_KEPT, 0, SDS_STEP_S);
 	} else if (try_s) {
 		step_to(s, 6, SF_TRY, 0, try_s);
 		s->next = kept;
 		s->pos = kept ? 0 : 1; /* 6 has just been tried */
-	} else if (kept) {
-		step_to(s, kept, SF_KEPT, 0, SDS_STEP_S);
 	} else {
 		step_to(s, 1, SF_LIST, 0, SDS_STEP_S);
 		s->pos = 2;

@@ -554,8 +554,8 @@ const struct key reg_keys[] = {
 	  "a link; 0 none"),
 	E("host.speed", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_speed, "\"auto\"",
 	  "host port MAC speed; auto = as the boot left the MAC, else forced"),
-	E("host.duplex", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_duplex, "\"auto\"",
-	  "host port duplex; auto = as the boot left it, full when another host key forces"),
+	E("host.duplex", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_duplex,
+	  "\"auto\"", "host port duplex; auto = as the host SerDes mode sets it, full when another host key forces"),
 	E("host.flow_control", AC_LIVE, BK_PORT, KF_CONFIRM, en_host_fc, "\"auto\"",
 	  "host port pause frames; auto = as the boot left them, as the MAC has them when forced"),
 
