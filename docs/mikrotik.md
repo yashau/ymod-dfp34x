@@ -1,21 +1,30 @@
 # MikroTik (RouterOS 7)
 
-A router for a yMod stick. Tested on a hEX S (RB760iGS), RouterOS 7.25.
+A router for a yMod stick. Tested on a hEX S (RB760iGS) and a
+CCR1036, RouterOS 7.
 Examples use `sfp1` for the stick, `10.0.2.1` as its management address, and
 PPPoE as the example WAN service; adjust to your setup.
 
 ## SFP port
 
-Leave the port on auto-negotiation, RouterOS's default: the stick links at 1G
-within some 10 s of its boot, on the hEX S's `sfp1` (a 1.25 Gbps cage) and in
-a CCR's SFP cages. If the port was set otherwise:
+Leave the port on auto-negotiation, RouterOS's default. The stick links at 1G,
+within some 10 s of its boot once it has kept the port's mode. If the port was
+set otherwise:
 
 ```
 /interface ethernet set sfp1 auto-negotiation=yes
 ```
 
-With `auto-negotiation=no speed=1G-baseT-full` it links too, but the first
-search takes over a minute.
+| Port | Mode the stick finds | First search |
+|---|---|---|
+| hEX S, auto-negotiation | `1000base-x` (1) | some 10 s |
+| CCR1036, auto-negotiation | `sgmii-force` (7) | over a minute |
+| hEX S, `auto-negotiation=no speed=1G-baseT-full` | `sgmii-force` (7) | over a minute |
+
+On the CCR1036 the port says `auto-negotiation: failed` with the link up at 1G:
+mode 7 doesn't negotiate. Its status can stay `link-ok` while the stick
+reboots, so watch the stick with ping. If the port doesn't reach the stick
+after a reboot, disable and enable it; that doesn't cut the stick's power.
 
 The stick's `host.sds_mode = "auto"` searches for the mode the port links with
 and keeps it for the next boot. On a 1G port, `host.sds_try_2g5 = 0` skips the 2.5G try at boot
@@ -81,6 +90,15 @@ Example with PPPoE, tagged:
 
 For DHCP, use `/ip dhcp-client add interface=<sfp1 or wan-vlan>` instead.
 Masquerade out of the WAN interface as usual.
+
+**Planned reboots.** Log PPPoE off first. Otherwise the ISP can hold the old
+session until it times out, and hang up every new login for some 3 minutes:
+
+```
+/interface pppoe-client disable pppoe-out1
+# reboot the stick, wait until it answers ping
+/interface pppoe-client enable pppoe-out1
+```
 
 `/interface pppoe-client scan <interface>` lists the access concentrators that
 answer on an interface, a quick check of which VLAN the service is on.
