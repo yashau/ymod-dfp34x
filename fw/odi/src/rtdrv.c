@@ -93,8 +93,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * (4cd500) calls ioal_mem32_read, which adds swcore_base
 	 * (0xbb000000, ioal_init from rtk_core_init, which diag's main
 	 * calls) and ends in rtusr_reg_address_get (2IY3 librtk 91bf0):
-	 * getsockopt 12822, 8 bytes, the address @0, the value back @4.
-	 * Not run on a stick yet. */
+	 * getsockopt 12822, 8 bytes, the address @0, the value back @4. */
 	[RT_REG_GET] = { "rtusr_reg_address_get", 'g', 12822, 8, 0 },
 	/* Read only, for what bridge mode does to management when the PON
 	 * comes up (odi probe; the debug image's fast window). Options,
@@ -161,7 +160,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * 4cd464): ioal_mem32_write, the same base, then
 	 * rtusr_reg_address_set: setsockopt 12819, 8 bytes, the address @0,
 	 * the value @4. Stock boa's host SerDes search makes one write with
-	 * LAN_SDS_MODE 1. Not run on a stick yet. */
+	 * LAN_SDS_MODE 1. */
 	[RT_REG_SET] = { "rtusr_reg_address_set", 's', 12819, 8, 0 },
 	/* The switch's own ACL (rtk_acl_igrRuleEntry_add, 2IY3 librtk
 	 * 9cd2c: setsockopt 10222 per field, then 10223, 500 bytes; _del,
@@ -942,6 +941,21 @@ int rt_host_sds(const struct rtio *io, uint32_t *v)
 	if (!rc)
 		*v = rt_dec_reg(b);
 	return rc;
+}
+
+int rt_host_frames(const struct rtio *io, uint64_t *n)
+{
+	/* ifInUcastPkts, ifInMulticastPkts, ifInBroadcastPkts */
+	uint64_t v;
+	int k, rc;
+
+	*n = 0;
+	for (k = 1; k <= 3; k++) {
+		if ((rc = rt_stat(io, RT_PORT_LAN, k, &v)))
+			return rc;
+		*n += v;
+	}
+	return 0;
 }
 
 int rt_host_link(const struct rtio *io, char *why, size_t cap)

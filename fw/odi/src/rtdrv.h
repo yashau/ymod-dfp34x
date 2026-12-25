@@ -250,6 +250,12 @@ void rt_enc_port_link_get(uint8_t *buf, int port);
 #define RT_SDS_LINK_UP 0x111u
 #define RT_SDS_FIBER_REG 0xbb021808u
 #define RT_SDS_FIBER_VAL 0x70e0u
+/* What LAN_SDS_MODE 4..7 leave behind (2IY3 kernel 8018de9c..8018e064)
+ * and 1..3 do not undo: port 0's MAC force (ABLTY_FORCE_MODE, a word a
+ * port, 0xfff forces it all) and, from 4..6, LINE_RATE_2500M. */
+#define RT_MACFORCE_REG 0xbb0001b4u
+#define RT_LINERATE_REG 0xbb02d8b8u
+#define RT_LINERATE_2500M (1u << 19)
 void rt_enc_reg_get(uint8_t *buf, uint32_t addr);
 void rt_enc_reg_set(uint8_t *buf, uint32_t addr, uint32_t value);
 /* rtk_gpon_activate(initState): 0 = O1, what stock boa passes. */
@@ -516,6 +522,10 @@ int rt_meters(const struct rtio *io, uint32_t *n);
 int rt_host_port(const struct rtio *io, int *up);
 int rt_host_sds(const struct rtio *io, uint32_t *v);
 int rt_host_link(const struct rtio *io, char *why, size_t cap);
+/* The frames received from the host: port 0's unicast, multicast and
+ * broadcast counters, whole frames all (the octet counter is not used:
+ * nothing shows that it leaves out broken ones). */
+int rt_host_frames(const struct rtio *io, uint64_t *n);
 
 /* The index after got in a find walk (each find answers the first entry
  * at or after the index asked): 1 and *idx = got + 1, or 0 when got is
