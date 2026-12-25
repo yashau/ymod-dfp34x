@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612250906Z"
+    LAST-UPDATED "202612251109Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -27,10 +27,9 @@ ymodMIB MODULE-IDENTITY
         parser misreads larger sub-identifiers. Change it here and in YMOD_PEN
         (fw/odi/src/snmp_mib.h) together.
 
-        Values read through the Realtek RTDRV interface are unverified
-        until checked on a stick (docs/ymod-stick-tests.md, Testing on a
-        stick)."
-    REVISION "202612250906Z"
+        What proves each value read through the Realtek RTDRV interface
+        is in docs/rtdrv.md."
+    REVISION "202612251109Z"
     DESCRIPTION
         "First version."
     ::= { enterprises 1187710599 }

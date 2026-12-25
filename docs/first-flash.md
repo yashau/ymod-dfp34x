@@ -448,8 +448,7 @@ output to a file (names in brackets). Mask identities before sending.
    ```
 
    Expected: `guard       stood down: the boot was healthy`; `management`
-   is the address you reach it on; `omci_app    running (pid N)`. Values
-   tagged `[unverified]` come from the RTDRV calls stage 3 compared.
+   is the address you reach it on; `omci_app    running (pid N)`.
 
 3. PON and optics, after 3 minutes from boot [`pon.txt`]:
 
@@ -951,8 +950,8 @@ that index still holds the ladder's rule.
 | Step | Name | What it does |
 |---|---|---|
 | 1 | `rg-trap` | adds the RG [management trap](ymod-management.md#rg-init-and-the-lan-interface) again if it is gone |
-| 2 | `acl-trap` | adds an RG ACL at weight 1000, above every other rule `odi` adds: from port 0 to br0's MAC, trap to the CPU (action 2, where the management trap has 4). Not a raw switch ACL: the 2IY3 refuses those while RG runs |
-| 3 | `vlan-off` | turns the VLAN function off, with PVID 0 on ports 0 and 3, as the 2C3's stock firmware runs |
+| 2 | `acl-trap` | adds an RG ACL at weight 1000, above every other rule `odi` adds: from port 0 to br0's MAC, trap to the CPU (action 2, where the management trap has 4). Not a raw switch ACL: RG owns that table |
+| 3 | `vlan-off` | turns the VLAN function off, with PVID 0 on ports 0 and 3, as the 2C3's stock firmware runs. The switch refuses PVID 0 while there is no VLAN 0, and RG makes none: expect `step 3 vlan-off failed`, with nothing changed |
 | 4 | `vlan-4009` | makes port 0 an untagged member of VLAN 4009, with the CPU port a member (diagnostic) |
 | 5 | `pvid-4009` | sets port 0's PVID back to 4009 (diagnostic) |
 | 6 | `meters` | turns port 0's storm control off and lifts every RG share meter at rate 0 to the maximum (diagnostic) |
@@ -1110,7 +1109,7 @@ One message (or archive) with, identities masked:
 - stage 8: what was decided and its output;
 - anything that differed from this runbook, with the exact output.
 
-The trial guard's own tests (what the watchdog does with the flag at 0, a
+The trial guard's own tests (a healthy and a
 deliberately broken trial) need a second, broken test image and several
 reboots; they are in [Trial guard and watchdog](ymod-stick-tests.md#trial-guard-and-watchdog)
 and are a separate run.

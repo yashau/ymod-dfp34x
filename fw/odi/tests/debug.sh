@@ -587,12 +587,13 @@ lacks 'ladder: armed' "$T/out"
 lacks 'management lost' "$T/out"
 has '\] ladder: not armed at O5+15 s: ' "$LB"
 # nothing brings it back: every step put in place, given 15 s and undone
-ladder 150 FAKE_MGMT=none FAKE_PON_AFTER=0 FAKE_RG_METER_ZERO=30
+# (with a VLAN 0, so that step 3 can be put in place)
+ladder 150 FAKE_MGMT=none FAKE_PON_AFTER=0 FAKE_RG_METER_ZERO=30 FAKE_VLAN0=1
 has 'ladder: step 1 rg-trap: rg trap present, nothing to change$' "$T/out"
 # (step 2: an RG ACL, LAN port and DMAC br0's MAC, weight 1000, trap
 # (2); RG answers index 2, after the trap (index 0; the fake's 1 is
 # empty). Its undo deletes that one alone: the trap stays. No raw switch
-# ACL: the 2IY3 refuses them with pf_rg loaded, as the fake does)
+# ACL: RG owns that table)
 has 'ladder: step 2 acl-trap: before rg acl none; after rg acl 2 present$' "$T/out"
 has '^rg rtk_rg_aclFilterAndQos_add @4=00000081 @c=000003e8 @10=00000001 @68=000000e0 @6c=4c867001 @118=0000ffff @11c=ffffffff @154=00000002$' "$T/log"
 has '^rg rtk_rg_aclFilterAndQos_del 2$' "$T/log"
@@ -611,11 +612,10 @@ has 'ladder: step 6 meters undone: before storm lan uc=0 umc=0 mc=0 bc=0; rg met
 has 'ladder: step 6 meters: 0 unicast to br0 in 15 s (none); icmp InEchos ?->? OutEchoReps ?->?; eth0.2 rx ?->? tx ?->?$' "$T/out"
 has 'ladder: no step restored management; each was undone$' "$T/out"
 lacks 'restored management$' "$T/out"
-# step 3 turns the VLAN function off before the PVIDs go to 0, and its
-# undo restores the PVIDs before turning it on (PVID 0 with VLANs on is
-# a lockout)
+# step 3 turns the VLAN function off last, once both PVIDs took 0, and its
+# undo restores the PVIDs before turning it on
 grep '^switch vlan-function\|^switch pvid port [03] ' "$T/log" >"$T/order"
-if [ "$(tr '\n' '|' <"$T/order")" = "switch vlan-function 0|switch pvid port 0 0|switch pvid port 3 0|switch pvid port 0 1|switch pvid port 3 1|switch vlan-function 1|switch pvid port 0 4009|switch pvid port 0 1|" ]; then ok; else
+if [ "$(tr '\n' '|' <"$T/order")" = "switch pvid port 0 0|switch pvid port 3 0|switch vlan-function 0|switch pvid port 0 1|switch pvid port 3 1|switch vlan-function 1|switch pvid port 0 4009|switch pvid port 0 1|" ]; then ok; else
 	bad "step 3's and 5's order: $(tr '\n' '|' <"$T/order")"
 fi
 # the boot log has the lines too
@@ -640,7 +640,7 @@ for fix in acl:2 vlan-off:3 vlan-4009:4 pvid-4009:5 meters:6; do
 	boot
 	run 0 init
 	LB=$D/boot-$(cat "$T/run/debug-boot").log
-	ladder 160 FAKE_MGMT="$fix" FAKE_PON_AFTER=0
+	ladder 160 FAKE_MGMT="$fix" FAKE_PON_AFTER=0 FAKE_VLAN0=1
 	lacks 'cap reached' "$LB"
 	has "ladder: step $s [a-z0-9-]*: [1-9][0-9]* unicast to br0 in 15 s (resumed); " "$T/out"
 	has "ladder: step $s restored management$" "$T/out"
@@ -658,7 +658,14 @@ has 'ladder: step 1 restored management$' "$T/out"
 has 'ladder: step 1 rg-trap: [1-9][0-9]* unicast to br0 in 15 s (resumed); ' "$T/out"
 lacks 'ladder: step 2 ' "$T/out"
 # a step that cannot be put in place says so, and the next one follows
-ladder 160 FAKE_MGMT=vlan-4009 FAKE_PON_AFTER=0 FAKE_SET_FAIL=12433
+# (no VLAN 0, as RG's init leaves the switch: PVID 0 is refused, and the
+# VLAN function was never touched)
+ladder 160 FAKE_MGMT=vlan-4009 FAKE_PON_AFTER=0
+has 'ladder: step 3 vlan-off failed: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
+lacks '^switch vlan-function' "$T/log"
+has 'ladder: step 4 restored management$' "$T/out"
+# (the VLAN function's own set fails: the PVIDs go back)
+ladder 160 FAKE_MGMT=vlan-4009 FAKE_PON_AFTER=0 FAKE_SET_FAIL=12433 FAKE_VLAN0=1
 has 'ladder: step 3 vlan-off failed: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
 has 'ladder: step 4 restored management$' "$T/out"
 # pon-<n>.log: no ladder line makes one; once the O5 capture started it,
@@ -667,7 +674,7 @@ has 'ladder: step 4 restored management$' "$T/out"
 LP=$D/pon-$(cat "$T/run/debug-boot").log
 absent "$LP"
 printf '== [250.00] pon dump +0 s\n' | "$ODI" debug-log pon >/dev/null 2>&1
-ladder 160 FAKE_MGMT=none FAKE_PON_AFTER=0
+ladder 160 FAKE_MGMT=none FAKE_PON_AFTER=0 FAKE_VLAN0=1
 has '^== \[250.00\] pon dump +0 s$' "$LP"
 has '^\[ *[0-9.]*\] ladder: management lost at O5+15 s: ' "$LP"
 has '^\[ *[0-9.]*\] ladder: step 3 vlan-off undone: ' "$LP"

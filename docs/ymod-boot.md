@@ -85,20 +85,24 @@ In order:
    the control-packet ACLs; then `insmod omcidrv.ko`, the patched `pf_rg.ko`
    bind-mounted over the stock one (not in safe mode), `insmod pf_rg.ko`
    ([RG init](ymod-management.md#rg-init-and-the-lan-interface), [Patched stock
-   binaries](ymod-patches.md)).
+   binaries](ymod-patches.md)). Loading it logs `_rtl9602c_ponMacGponModeV2_set
+   Error Code: 0x8848`, on stock too: not an error, the kernel prints a
+   register it read back, whatever it holds (80138404).
 9. **Management.** `br0` with `eth0.2`, MAC from `identity.mac` (`auto`: the
    stock XML's `ELAN_MAC_ADDR`, else the kernel's), set on `eth0.2` too
    before it joins `br0` (down and up around the change), forward delay 0.
    The port's MAC is what matters: the 2.6.30 kernel's bridge passes a
    unicast frame up to `br0` only when its forwarding table has a local
-   entry for the destination, and it makes local entries from its ports'
-   MACs alone, not from a MAC set on `br0`. The driver gives `eth0`,
+   entry for the destination (80340e60..80340e80), and it makes local
+   entries from its ports' MACs alone (803401ac, 8033ea40), not from a MAC
+   set on `br0` (8033d548). The driver gives `eth0`,
    `eth0.2` and the other ports a placeholder MAC (`00:00:00:01:00:0x`), so
    with the MAC on `br0` alone unicast to it (ping, SSH) is flooded back
    out of the bridge, never received, while broadcasts are. A refused
    port MAC counts as an `odi init` failure; the bridge is still made.
-   The stock dumps don't show how stock avoids this (its `startup` sets
-   the MAC on `br0` only, before `addif`; the kernel is not in them).
+   How stock avoids this is not known (its `startup` sets the MAC on `br0`
+   only, before `addif`, and nothing in the kernel copies it to the port):
+   `ifconfig eth0.2` on the stock bank would show which MAC the port has.
    Then `0 eth0.2` into `/proc/rtl8686gmac/dev_port_mapping`; an RG LAN
    interface for each management address, the gateway service ports and
    the management trap ([RG init](ymod-management.md#rg-init-and-the-lan-interface)); `management.address`
@@ -122,19 +126,20 @@ In order:
    `-m disable` always). Safe mode skips the mounts and `omci_app`. Then stock
    `startup`'s fixed writes, in its order: the PON LED spec ([decision 29](ymod-decisions.md)),
    the two laser pins ([decision 17](ymod-decisions.md)), and unknown IPv4 multicast flooding
-   on ports 2 and 0 ([decision 28](ymod-decisions.md)). IPv6 multicast lookup-miss is left as
-   the chip has it, as stock leaves it (read it on a stick:
-   [odi-coverage.md](odi-coverage.md)).
+   on ports 2 and 0 ([decision 28](ymod-decisions.md)). Unknown IPv6 multicast stays dropped, as
+   RG's init sets it and stock leaves it.
 12. **SSH.** The keys baked into the image (`/etc/odi/authorized_keys`)
     followed by `ssh.authorized_keys` go to `/var/run/odi/authorized_keys`,
     which the image links as root's `authorized_keys`. The ed25519 host key
     in `/var/config` is generated on first boot (`dropbearkey`).
-13. **Watchdog.** `echo 1 > /proc/watchdog/watchdog_flag` when
-    `system.watchdog` is on (the default), as stock. It is the last step,
-    after the trial guard is armed: whatever hangs before it is left to the
-    hardware watchdog U-Boot arms for a trial boot (whether the kernel kicks
-    it while the flag is 0 is not known yet: [Testing on a
-    stick](ymod-stick-tests.md#trial-guard-and-watchdog)).
+13. **Watchdog.** `1` into `/proc/watchdog/watchdog_flag`, as stock, or `0`
+    when `system.watchdog` is off. It is the last step, after the trial
+    guard is armed: the 2IY3's kernel neither kicks nor stops the hardware
+    watchdog before the first write, so whatever hangs earlier is ended by
+    the one U-Boot arms for a trial boot. `1` starts the kernel thread that
+    kicks it (every 5 s; 8000a5b0). `0` stops the thread and clears the
+    watchdog's enable bit (8000a2a8); without that write, a healthy trial
+    with `system.watchdog` off would be reset.
 14. **Daemons** (`inittab`). `odi daemon` and `odi sshd` are respawned by
     init: the log ring and remote syslog, NTP, the PON link watch with the
     CDR reset, br0's port and the management trap put back after OMCI

@@ -997,15 +997,9 @@ static void test_rtdrv_rg(void)
 
 /* The switch ACL and VLAN calls (the O5 capture, the debug build's
  * ladder), against the librtk wrappers and diag's acl commands (2IY3):
- * rtdrv.c gives the addresses. Not yet seen on a stick: each table
- * entry says unverified. */
+ * rtdrv.c gives the addresses. */
 static void test_rtdrv_pin(void)
 {
-	static const enum rt_call calls[] = { RT_ACL_FIELD_ADD,   RT_ACL_ENTRY_ADD,
-					      RT_ACL_ENTRY_DEL,   RT_VLAN_PORT_SET,
-					      RT_PVID_SET,        RT_VLAN_EN_SET,
-					      RT_ACL_ENTRY_GET,   RT_ACL_STATE_GET,
-					      RT_VLAN_ACCEPT_GET, RT_VLAN_IGRFLT_GET };
 	struct rt_acl_entry ad;
 	uint8_t b[RT_BUF_MAX];
 	unsigned k;
@@ -1013,8 +1007,6 @@ static void test_rtdrv_pin(void)
 	CHECK(rt_calls[RT_ACL_FIELD_ADD].opt == 10222 && rt_calls[RT_ACL_ENTRY_ADD].opt == 10223 &&
 	      rt_calls[RT_ACL_ENTRY_DEL].opt == 10224 && rt_calls[RT_ACL_ENTRY_GET].opt == 10221 &&
 	      rt_calls[RT_ACL_ENTRY_ADD].len == 500 && rt_calls[RT_ACL_ENTRY_GET].dir == 'g');
-	for (k = 0; k < sizeof(calls) / sizeof(calls[0]); k++)
-		CHECK(!rt_calls[calls[k]].verified);
 	/* odi adds nothing to the L2 table: RG keeps br0's MAC (pin.h) */
 	for (k = 0; k < RT_NCALLS; k++)
 		CHECK(strcmp(rt_calls[k].name, "rtk_l2_addr_add") != 0);
@@ -1049,37 +1041,13 @@ static void test_rtdrv_pin(void)
 	CHECK(rt_dec_vlan_accept(b) == 2 && rt_dec_vlan_igrflt(b) == 1);
 }
 
-/* The calls marked verified, exactly: from both sticks' binaries (the
- * MAC table gets, the host link, the lookup-miss and PON LED writes), from
- * the 2IY3 kernel (the PON link, the MAC force), and from `odi probe`
- * matching stock diag on a 2IY3 running yMod (trial 7, and trial 8 for the
- * meter bucket; docs/ymod-stick-tests.md "Testing on a stick"). */
-static int rt_is_verified(int k)
-{
-	static const enum rt_call v[] = {
-		RT_L2_AGING_GET,  RT_L2_LIMIT_GET,     RT_L2_LIMACT_GET,  RT_L2_FLUSH_GET,
-		RT_PORT_LINK_GET, RT_L2_LMISS_SET,     RT_PON_LED_SET,    RT_PON_STATUS,
-		RT_ALARM,         RT_SERIAL,           RT_TRCV,           RT_STAT_GET,
-		RT_PVID_GET,      RT_MAXPKT_GET,       RT_RG_SALIMIT_GET, RT_STORM_PORT_GET,
-		RT_STORM_IDX_GET, RT_METER_GET,        RT_METER_MODE_GET, RT_RG_INIT_GET,
-		RT_RG_INTF_FIND,  RT_METER_BUCKET_GET, RT_PON_MODE,       RT_LINK,
-		RT_MACFORCE_GET,  RT_MACFORCE_ST_GET,  RT_MACFORCE_SET,   RT_MACFORCE_ST_SET,
-	};
-	unsigned i;
-
-	for (i = 0; i < sizeof(v) / sizeof(v[0]); i++)
-		if ((int)v[i] == k)
-			return 1;
-	return 0;
-}
-
 static void test_rtdrv(void)
 {
 	uint8_t b[RT_BUF_MAX];
 	uint32_t x, y;
 	char sn[13];
 	double v;
-	int k, nv;
+	int k;
 
 	/* option numbers and lengths: librtk.so wrappers */
 	CHECK(rt_calls[RT_PON_STATUS].opt == 12519 && rt_calls[RT_PON_STATUS].len == 4);
@@ -1094,12 +1062,11 @@ static void test_rtdrv(void)
 	      rt_calls[RT_RG_INTF_FIND].dir == 'g');
 	CHECK(rt_calls[RT_RG_ACL_FIND].opt == 13251 && rt_calls[RT_RG_ACL_FIND].len == 424 &&
 	      rt_calls[RT_RG_ACL_FIND].dir == 'g');
-	for (k = 0, nv = 0; k < RT_NCALLS; k++) {
+	/* every call is proven: rtdrv.c, docs/rtdrv.md */
+	for (k = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
-		CHECK(rt_calls[k].verified == rt_is_verified(k));
-		nv += rt_calls[k].verified;
+		CHECK(rt_calls[k].verified == 1);
 	}
-	CHECK(nv == 28);
 
 	memset(b, 0xee, sizeof(b));
 	rt_enc_alarm(b, 3);
@@ -2702,21 +2669,26 @@ static void test_storm_drift(void)
 	fake.meter_bits = 0;
 }
 
-/* The fake: with pf_rg.ko loaded, as on every 2IY3, a raw switch ACL
- * entry add answers EPERM, as the stick did. */
+/* The fake: after RG's init, as on every 2IY3, a raw switch ACL add whose
+ * template lacks its field answers EPERM, as the stick did for an
+ * ethertype rule in template 0. */
 static void test_raw_acl(void)
 {
 	struct hw *h = fake_hw();
 	uint8_t b[RT_BUF_MAX];
 
-	/* a raw switch ACL add: taken without pf_rg, EPERM with it */
 	fake_reset();
 	memset(b, 0, sizeof(b));
 	rt_enc(b, RT_ACL_ENTRY_ADD);
 	rt_put32(b + RT_ACL_ENTRY, 10u << 16);
 	rt_put32(b + RT_ACL_ENTRY + 0xfc, 1);
+	rt_put32(b + RT_ACL_FIELD, 9);
 	CHECK(rt_do_set(&h->rt, RT_ACL_ENTRY_ADD, b) == 0);
 	fake.pf_rg = 1;
+	CHECK(rt_do_set(&h->rt, RT_ACL_ENTRY_ADD, b) == -EPERM);
+	rt_put32(b + RT_ACL_ENTRY + 0x48, 1u << 16); /* template 1 */
+	CHECK(rt_do_set(&h->rt, RT_ACL_ENTRY_ADD, b) == 0);
+	rt_put32(b + RT_ACL_FIELD, 1); /* the DMAC is in template 0 */
 	CHECK(rt_do_set(&h->rt, RT_ACL_ENTRY_ADD, b) == -EPERM);
 	fake_reset();
 }
@@ -2768,7 +2740,7 @@ static void test_mgmt_trap(void)
 		uint8_t b[RT_BUF_MAX];
 
 		CHECK(rt_calls[RT_RG_ACL_DEL].opt == 13227 && rt_calls[RT_RG_ACL_DEL].len == 4 &&
-		      rt_calls[RT_RG_ACL_DEL].dir == 's' && !rt_calls[RT_RG_ACL_DEL].verified);
+		      rt_calls[RT_RG_ACL_DEL].dir == 's');
 		memset(b, 0xee, sizeof(b));
 		rt_enc(b, RT_RG_ACL_DEL);
 		CHECK(b[0] == 0 && b[3] == 0);

@@ -32,8 +32,7 @@ On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
 (`vlan.mode = "auto"`) and with an untagged router (`vlan.mode = "pvid"`).
 
 The sticks differ in hardware and firmware; each gets its own build, and
-facts about one don't carry over to the other. Values marked `[unverified]`
-in `odi show` have not been proven on a stick yet.
+facts about one don't carry over to the other.
 
 ## Features
 

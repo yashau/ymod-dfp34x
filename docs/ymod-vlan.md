@@ -83,7 +83,9 @@ and the entry untags. The downstream rule still filters TCI
 `{vlan.priority, vlan.vid}` (TagPri = `vlan.priority`): pri 8 changes the
 upstream filter only. A downstream frame with another p-bit misses that
 rule, is permitted as unmatched, and leaves by the VLAN table, where the
-`pf-rg-untag` untag set strips it (inferred; no stick has sent one). With
+`pf-rg-untag` untag set strips it (the kernel puts the set into the
+switch's VLAN entry, 8017a310; such a frame leaving untagged has not been
+seen on a stick). With
 the patch the stick's downstream rule deletes both tags (`Ctag action:
 Delete`), and PPPoE runs over an untagged router (Calix line, `vlan.vid`
 66). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and
@@ -161,8 +163,7 @@ agrees; it does not show the OLT's VID when it disagrees.
 **Reading the OLT's VID.** With the manual PVID off (Type 0) the rules are
 built as the OLT gives them. With ME 171 detached, the LAN port's rule is
 the ANI side's VLAN filter (ME 84), whose filter C-VID is exactly what the
-check above compares: the OLT's PON VID (inferred from the code path; not
-yet seen in `/proc/omci/l2` on a stick). The OLT's VID is taken only from a
+check above compares: the OLT's PON VID (seen on a stick, Calix line). The OLT's VID is taken only from a
 single VID. Several VIDs, no rule, a rule that passes untagged frames as
 is, or a VID that is `management.vlan` or one of RG's (4000..4002, 4005,
 4009, 4012..4017) leave the last known VID in place.
@@ -177,10 +178,11 @@ fields to `OMCI_IotVlanCfgSet_Cmd` (`omci_app` 0x40b0a8..0x40b0b8;
 `PrivateVlanCfgDrvCfg` (0x24b0) compares the old and new 8-byte rows
 (`memcmp`, 0x2524). On a change it calls `MIB_TreeConnUpdate` for every
 MAC bridge (0x25d8); an unchanged row does nothing. That is the rebuild
-every OLT provisioning step runs (from the SDK source, inferred: a 2.25 s
-debounce, then the existing connections are deleted and set again). odi
+every OLT provisioning step runs (in the SDK source a 2.25 s debounce,
+then the existing connections are deleted and set again). odi
 sends the same message itself (`omci_iotvlan_msg`), as it does for the MIB
-reset. Not yet seen on a 2IY3: the rebuild after a live set.
+reset. On a 2IY3 the manual rule appears after a live set, without a
+reboot (Calix line).
 
 **When.** At boot `omci_app` starts with `vlan.vid`, else the VID last seen
 (`odi.pvid` on the config partition, written only when it changes), else

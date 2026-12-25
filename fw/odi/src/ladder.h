@@ -23,8 +23,7 @@
  *   1 rg-trap    the RG management trap (boot.c), added again if gone
  *   2 acl-trap   an RG ACL at weight LADDER_ACL_WEIGHT, above every
  *                other: ingress port 0 and DMAC br0's MAC, trap to the
- *                CPU (action 2; the 2IY3 refuses raw switch ACL adds
- *                while RG runs). An undo deletes it only while the
+ *                CPU (action 2). An undo deletes it only while the
  *                index still holds the ladder's rule
  *   3 vlan-off   VLAN function off, PVID 0 on ports 0 and 3 (the 2C3's
  *                pf_rtk.ko way)

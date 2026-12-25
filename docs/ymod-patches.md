@@ -37,8 +37,7 @@ alone, so with only `rate-limiter-pir` a Calix line's meters are 0 kbps
 again once the UNI joins. Both patches pass max(CIR,PIR) and max(CBS,PBS). When neither CBS nor PBS is set (Calix),
 the burst is 0x3fff instead of 0: `pf_rg` gives the burst to
 `rtk_rate_shareMeterBucket_set`, and 0x3fff is the bucket RG gives every
-share meter at init (SDK `_rtk_rg_initParam_set`, "make sharemeter burst
-size larger"; the 2IY3's RG core is not in the dumps). The rates stay in
+share meter at init (the 2IY3's kernel, 8020b554). The rates stay in
 the TrafficDescriptor's bytes/s: `pf_rg`'s `pf_rtl96xx_SetDot1RateLimiter`
 sets the meter to bit mode and passes `rtk_rg_shareMeter_set` the rate × 8
 >> 10 in kbps (`sll 3`, `srl 10` at +0xe8/+0xf4). The switch holds a

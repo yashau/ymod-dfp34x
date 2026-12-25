@@ -77,7 +77,8 @@ read, so an install can write the bank meanwhile, and nothing is cached.
 
 U-Boot boots a `sw_tryactive` bank once, with the hardware watchdog armed
 (`run en_wdt`), and the boot after that goes back to `sw_commit`. A kernel
-that hangs is caught by the watchdog. A kernel that runs while its userland
+that hangs is caught by the watchdog (with `system.watchdog` off, only until
+`odi init`'s last step turns it off). A kernel that runs while its userland
 is broken (no PON, no SSH, `odi init` failing) is not: the watchdog is kicked
 by a kernel thread, so the stick would stay on the broken bank until someone
 power-cycles it. The trial guard closes that gap.

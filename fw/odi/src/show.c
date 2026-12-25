@@ -1,5 +1,5 @@
 /* `odi show` and `odi probe`; see show.h. Values that come from an
- * RTDRV call not yet verified on a stick are tagged [unverified]. */
+ * RTDRV call not yet proven (rtdrv.h) are tagged [unverified]. */
 #include "show.h"
 
 #include <errno.h>
