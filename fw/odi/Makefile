@@ -198,11 +198,18 @@ test-msan: $(B)/msan/unit $(B)/msan/odi-host
 # a wrapper, so their output stays clean: reports go to a log each).
 VG = $(VALGRIND) -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \
 	--track-origins=yes --track-fds=yes --suppressions=$(CURDIR)/tests/valgrind.supp
-test-valgrind: $(B)/valgrind/unit $(B)/valgrind/odi-host
-	$(VG) $(B)/valgrind/unit
+# Valgrind is slow, so the unit tests and each suite are a target of their
+# own: with -jN, N run at once.
+VG_SUITES = $(SUITES:tests/%.sh=test-valgrind-%)
+.PHONY: valgrind-log test-valgrind-unit $(VG_SUITES)
+valgrind-log:
 	@rm -rf $(B)/valgrind/log; mkdir -p $(B)/valgrind/log
-	@$(call run_suites,VG='$(VG)' VG_ODI=$$(pwd)/$(B)/valgrind/odi-host \
-		VG_LOG=$$(pwd)/$(B)/valgrind/log,tests/valgrind.sh)
+test-valgrind-unit: $(B)/valgrind/unit
+	$(VG) $(B)/valgrind/unit
+$(VG_SUITES): test-valgrind-%: $(B)/valgrind/odi-host valgrind-log
+	@ODI_DEBUG_BUILD=$(DEBUG) VG='$(VG)' VG_ODI=$$(pwd)/$(B)/valgrind/odi-host \
+		VG_LOG=$$(pwd)/$(B)/valgrind/log sh tests/$*.sh tests/valgrind.sh
+test-valgrind: test-valgrind-unit $(VG_SUITES)
 	@# A report is any line but blank ones and the "FILE DESCRIPTORS: n open"
 	@# header, which Valgrind prints even when every fd it lists is
 	@# suppressed (tests/valgrind.supp).
