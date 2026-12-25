@@ -56,7 +56,8 @@ there is no test OLT. So:
 
 - **Each trial boot drops the WAN for minutes**, and the ISP's BNG may
   refuse a new PPPoE or DHCP session until the stale one times out, which can
-  stretch the outage past the boot itself.
+  stretch the outage past the boot itself. Log PPPoE off before the reboot
+  ([Planned reboots](mikrotik.md#wan)).
 - **Never reboot in a loop.** Repeated reboots, `omci_app` restarts or fibre
   pulls make the ONU flap on the OLT, and some ISPs flag or disable a
   flapping ONU: one trial, its checks, then a decision.
@@ -156,6 +157,9 @@ Both banks (kernel and rootfs) and the config partition, each checked against
 the stick's own MD5. This is the way back from anything below, so don't skip
 it, and keep the files private (the config partition holds the stick's
 identity).
+
+Reading every partition fills stock's little RAM and can stall a busy stick for
+a while, dropping the line. Do it some time before the flash, not right before.
 
 With the bridge running:
 
@@ -287,8 +291,18 @@ N`), or stops with nothing written: a power cut or a failed trial then always
 ends on the running bank. If anything fails before the last step, no other
 boot setting changes.
 
-The stick has about 2 MB of free RAM; the image (about 1.5 MB) is in `/var/tmp`
-only until the script has written it.
+The image (about 2 MB) is in `/var/tmp`, in RAM, only until the script has
+written it. Stock may have less free than that, above all after days of uptime
+or right after the backup; the stick then stalls and the line drops. Look
+first, and free some:
+
+```sh
+old 'grep MemFree /proc/meminfo'
+old 'killall boa; killall dnsmasq; echo 1 > /proc/sys/vm/drop_caches; grep MemFree /proc/meminfo'
+```
+
+That stops the web UI and the DNS proxy until the next boot. Push with at least
+4 MB free.
 
 The bridge times out on long commands, so run the script in the background and
 poll:

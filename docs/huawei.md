@@ -1,9 +1,9 @@
 # Huawei OLT
 
-yMod on a 2IY3 in place of a Huawei ONT. **Untested**: no yMod stick has run on
-a Huawei OLT yet. This is what the code supports and what such OLTs were seen
-to check: the serial, vendor ID and device serial, not the software and
-hardware version strings.
+yMod on a 2IY3 in place of a Huawei ONT, in use with `vlan.mode = "pvid"` on an
+OLT that carries several VLANs. Such OLTs were seen to check the serial, vendor
+ID and device serial, not the software and hardware version strings. On a stick
+that already worked with stock, the first boot imports all of this.
 
 ## Identity and OLT mode
 
@@ -27,8 +27,8 @@ vid = 100                         # the service VLAN (example)
 ```
 
 `identity.vendor_id` follows from the serial; leave `identity.mac` and
-`mac_key` on `auto`. An EG8245W5-6T reports OMCC version 0x80: if the OLT wants
-that, set `omci.omcc_version = 128`.
+`mac_key` on `auto`. Some ONTs, an EG8245W5-6T for one, report OMCC version
+0x80 instead: `omci.omcc_version = 128`, which works too.
 
 ## VLAN
 

@@ -25,7 +25,7 @@ web server, router, DHCP or PPP.
 
 | Stick | Status | Stock base | Notes |
 |---|---|---|---|
-| **DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | daily use on a live Calix AXOS OLT |
+| **DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
 | **DFP&#8209;34X&#8209;2C3** | 🛠️&nbsp;planned | | |
 
 On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
@@ -284,7 +284,7 @@ odi config apply                       # reboot-class: used from the next boot
 | [fw/README.md](fw/README.md) | building, versioning, checks, image assembly |
 | **Networks** | |
 | [calix-axos.md](docs/calix-axos.md) | Calix AXOS OLT: identity, storm control, VLAN translation, management |
-| [huawei.md](docs/huawei.md) | Huawei OLT (untested): identity, OMCI mode, VLAN |
+| [huawei.md](docs/huawei.md) | Huawei OLT: identity, OMCI mode, VLAN |
 | [mikrotik.md](docs/mikrotik.md) | RouterOS configuration |
 | **Agents** | |
 | [AGENTS.md](AGENTS.md) | notes for AI agents working on the stick or this repo |
