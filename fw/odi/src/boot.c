@@ -340,7 +340,8 @@ static int step_pon_led(const struct hw *h, FILE *o)
  * handler 539d9c) checks pin < 72 and value < 2 and makes one call,
  * rtk_gpio_databit_set(pin, value). Pins 13 and 0 are the laser's TX
  * disable and TX power (insert_europa.sh: TXDIS_PIN=13 TXPWR_PIN=0).
- * The pins' power-on state is not in the dumps, so a failed write may
+ * The 2IY3's kernel drives pin 13 to 0 itself when pf_rg.ko loads
+ * (8018a9a8..8018a9d0) but never touches pin 0, so a failed write may
  * leave the laser off and the PON short of O5: loud on the console,
  * the kernel log at KERN_CRIT, and a failure for the trial guard. */
 static int step_laser_pins(const struct hw *h, FILE *o)
@@ -374,8 +375,8 @@ static int step_laser_pins(const struct hw *h, FILE *o)
  * strings at 0x3b08, 0x3b50). Its diag handler (4ed9b8) maps ip-mcast
  * to lookup-miss type 0 and flood-in-vlan to action 0 (forward, which
  * floods in the VLAN), and calls rtk_l2_portLookupMissAction_set(port,
- * 0, 0). It keeps unknown IPv4 multicast flowing through the bridge,
- * whatever RG or OMCI set before. The 2C3's startup does something
+ * 0, 0). It keeps unknown IPv4 multicast flowing through the bridge: RG's
+ * init sets it to drop (kernel 8020a0cc). The 2C3's startup does something
  * else (port 2 only, tied to its igmpd snooping setting), so this is
  * the 2IY3's. */
 static int step_lookup_miss(const struct hw *h, FILE *o)
@@ -1043,8 +1044,8 @@ static int init_steps(const struct hw *h, FILE *o)
 		init_fails += r;
 	}
 	/* stock runlansds.sh's next line (2IY3; the 2C3 has no such entry).
-	 * No userland binary reads it, so what the kernel does with it is
-	 * not in the dumps: written as stock leaves it. sfpapp, which stock
+	 * 1 starts the kernel's SFP emulation thread, 0 stops it (8018d68c):
+	 * the host's EEPROM and DDM. sfpapp, which stock
 	 * starts next, only handles the host's in-band LOID set, factory
 	 * reset and LOID auth status query, and stays out; odi daemon takes
 	 * its user app 5 (pass_sfp_app). */

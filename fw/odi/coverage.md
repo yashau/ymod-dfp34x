@@ -279,7 +279,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | both | proc | kernel default, stock never writes it; a wrong value reboot-loops the stick | /proc/watchdog/kick_wdg_time |
 | both | proc | as kick_wdg_time | /proc/watchdog/wdg_timeout |
 | both | proc | fixed: odi init writes "0 eth0.2" | /proc/rtl8686gmac/dev_port_mapping |
-| both | proc | fixed: odi init writes 0 as startup does (meaning unverified) | /proc/power_flag |
+| both | proc | fixed: odi init writes 0 as startup does; LEDs only (2IY3 kernel 80007efc: 2 and 3 are the firmware upgrade's) | /proc/power_flag |
 | both | proc | PON_MODE 3 (fibre ethernet) only | /proc/fiber_mode |
 | both | proc | factory reset trigger: gone deliberately | /proc/load_default |
 | both | proc | factory LED test | /proc/led_test |
@@ -288,7 +288,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | both | proc | loop detection dropped (owner): the stick has one point-to-point host link, so a loop can only form on the host side, where the host's own STP or loop protection handles it | /proc/loopback_detect |
 | 2iy3 | proc | loop detection dropped (owner): the stick has one point-to-point host link, so a loop can only form on the host side, where the host's own STP or loop protection handles it | /proc/sys/loopback_detect/lan_port_remapping |
 | both | proc | rldp_drv.ko is not in either image | /proc/rldp_drv/rldp_enable |
-| both | proc | libmib writes 1: CPU-path bridge acceleration for br0; management traffic only (verify) | /proc/fastbridge |
+| both | proc | libmib writes 1: CPU-path bridge acceleration for br0 (2IY3 kernel 802665dc: 0 off, 1 on, 2 clears its table); management traffic only | /proc/fastbridge |
 | both | proc | router NAT fast path | /proc/FastPath |
 | both | proc | EPON only | /proc/epon_mpcp/mac_allow_register_flag |
 | both | proc | driver action | /proc/realtek/netdev_reset |
@@ -307,17 +307,17 @@ do not edit. Method, SerDes tables, batches and decisions:
 | 2iy3 | proc | TR-069 module | /proc/rtk_tr142/* |
 | 2iy3 | proc | debug | /proc/dumper |
 | 2iy3 | proc | fixed: odi init writes 1 (Init_rg_api) | /proc/rg/layer2LookupMissFlood2CPU |
-| 2iy3 | proc | fixed: odi init writes "10000 12000" | /proc/rg/port_range_used_by_ps |
+| 2iy3 | proc | fixed: odi init writes "10000 12000", the ports the stick's own IP stack uses (kernel 801d7c74 sets ip_local_port_range too) | /proc/rg/port_range_used_by_ps |
 | 2iy3 | proc | fixed: odi init writes 1 | /proc/rg/proc_to_pipe |
 | 2iy3 | proc | IPTV not supported (owner); single host port | /proc/rg/igmpSnooping, /proc/rg/mcast_protocol |
-| 2iy3 | proc | stock Init_rg_api writes 7 (IGMP priority); IPTV not supported (owner); single host port | /proc/rg/assign_igmp_priority |
+| 2iy3 | proc | stock Init_rg_api writes 7 (IGMP priority), but the kernel has no such entry; IPTV not supported (owner); single host port | /proc/rg/assign_igmp_priority |
 | 2iy3 | proc | written by eponoamd only: EPON | /proc/rg/ivlMulticastSupport |
 | 2iy3 | proc | loopback daemon internals (port keep); part of loop_detect if implemented | /proc/rg/keep_ps_eth |
 | 2iy3 | proc | PPPoE: router | /proc/rg/gpon_pppoe_status, /proc/rg/pppoe_bc_passthrought_to_bindingWan |
 | 2iy3 | proc | hybrid router mode | /proc/rg/hybrid_pptp_portmask |
 | 2iy3 | proc | router WAN | /proc/rg/wan_dmac2cvid_force_disabled |
 | 2iy3 | proc | /proc/rg rate limits overlap storm control; owner decision | /proc/rg/<rate limits> |
-| 2iy3 | proc | not enumerable offline (no kernel image in the dump); RG tuning/debug; re-audit from `ls /proc/rg` on a stick | /proc/rg/<other ~130 entries> |
+| 2iy3 | proc | the kernel creates 132 in all (tables 806b6080, 806b9590): router, NAT, IGMP, Wi-Fi and debug knobs; nothing a bridge needs | /proc/rg/<other entries> |
 | both | proc | debug: mirror OMCI to a port; candidate for an odi debug command, not config | /proc/omci/omciMirror |
 | both | proc | device mode, written by omci_app: fixed bridge | /proc/omci/devMode |
 | both | proc | dual management (TR-069) | /proc/omci/dmMode |

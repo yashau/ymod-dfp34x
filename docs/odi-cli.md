@@ -25,10 +25,8 @@ its pass while one holds it. Read-only commands (`show`, `probe`, `log`,
 
 `show` and `probe` never exec anything and never write (`show counters
 --clear` is the one exception). Values `[unverified]` in `show` output come
-from an RTDRV call whose layout is not yet proven on a stick
-([ymod-stick-tests.md, Testing on a
-stick](ymod-stick-tests.md#testing-on-a-stick)); `rtdrv.c`'s call table lists
-the proven ones.
+from an RTDRV call whose layout is not yet proven
+([rtdrv.md](rtdrv.md)); `rtdrv.c`'s call table lists the proven ones.
 
 ## Summary
 
@@ -774,7 +772,7 @@ odi probe [-v]
 
 Read-only RTDRV layout check: each `get` call with its sockopt number, raw
 reply and decoded value, plus the `diag` command that shows the same value for
-comparison. `-v` adds more raw output. Used to verify the `[unverified]`
+comparison. `-v` adds more raw output. Used to check the
 layouts ([ymod-stick-tests.md, Testing on a
 stick](ymod-stick-tests.md#testing-on-a-stick)).
 

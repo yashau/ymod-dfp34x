@@ -88,7 +88,7 @@ Defaults are TOML values, as in `odi.toml`.
 | `omci.debug` | enum | `off`, `err`, `warn`, `info`, `dbg` | `"err"` | reboot | omci_app -d (stock OMCI_DBGLVL 0 = err) |
 | `omci.wan_qos_queues` | integer | 1 to 8 | `1` | reboot | OMCI_WAN_QOS_QUEUE_NUM: queues per T-CONT (stock default 1) |
 | `omci.port_remapping` | string | up to 11 bytes | `"00,01,00,00"` | reboot | PORT_REMAPPING: UNI port remapping, four hex bytes (stock default) |
-| `omci.fake_ok` | integer | 0 to 65535 | `1` | reboot | OMCI_FAKE_OK (stock default 1; effect unverified) |
+| `omci.fake_ok` | integer | 0 to 65535 | `1` | reboot | OMCI_FAKE_OK: not 0 answers failed requests with success (stock default 1) |
 | `omci.feature_options` | list | 0 to 16 items of up to 21 bytes | `["bdp:00000080=3", "me:00100000=c"]` | reboot | omci_custom_opt.conf: <bdp\|rdp\|mc\|me>:<feature>=<option> (stock: these two) |
 | `omci.mib_cfg` | list | 0 to 32 items of up to 160 bytes | `[]` | reboot | lines appended to the image's omci_mib.cfg |
 

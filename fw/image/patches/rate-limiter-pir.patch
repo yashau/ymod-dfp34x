@@ -18,8 +18,7 @@
 # pf_rg gives the burst to rtk_rate_shareMeterBucket_set as the meter's
 # bucket. An OLT that sets neither CBS nor PBS (Calix's do not) would get
 # a bucket of 0; such a burst becomes 0x3fff instead, the bucket RG gives
-# every share meter at init (the SDK's _rtk_rg_initParam_set, "make
-# sharemeter burst size larger"; the 2IY3's RG core is not in the dumps),
+# every share meter at init (the 2IY3's kernel, 8020b554),
 # so the OLT's meters have the depth every other meter has.
 #
 # Each call site (0x268c, 0x2760, 0x2834) is, in stock:

@@ -524,7 +524,7 @@ const struct key reg_keys[] = {
 	S("omci.port_remapping", AC_REBOOT, BK_OMCI, 0, 11, chk_port_remap, "\"00,01,00,00\"",
 	  "PORT_REMAPPING: UNI port remapping, four hex bytes (stock default)"),
 	I("omci.fake_ok", AC_REBOOT, BK_OMCI, 0, 0, 65535, "1",
-	  "OMCI_FAKE_OK (stock default 1; effect unverified)"),
+	  "OMCI_FAKE_OK: not 0 answers failed requests with success (stock default 1)"),
 	L("omci.feature_options", AC_REBOOT, BK_OMCI, 0, 0, 16, 21, chk_feature_opt,
 	  "[\"bdp:00000080=3\", \"me:00100000=c\"]",
 	  "omci_custom_opt.conf: <bdp|rdp|mc|me>:<feature>=<option> (stock: these two)"),

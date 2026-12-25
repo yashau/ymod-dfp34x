@@ -33,7 +33,7 @@ On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
 
 The sticks differ in hardware and firmware; each gets its own build, and
 facts about one don't carry over to the other. Values marked `[unverified]`
-in `odi show` have not been proven on a stick yet.
+in `odi show` come from a call that is [not proven yet](docs/rtdrv.md).
 
 ## Features
 

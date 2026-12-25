@@ -123,7 +123,8 @@ base's.
 |---|---|
 | `olt_mode` | `generic`, `huawei`, `zte`, `custom`: picks the software versions and OMCC version reported ([table](ymod-omci.md#the-vendor-mib-store-bypassed)) |
 | `sw_version`, `omcc_version` | override what `olt_mode` gives; `["", ""]` and `0` = from `olt_mode` |
-| `tm_option`, `veip_slot`, `mac_filter_mc`, `wan_qos_queues`, `port_remapping`, `fake_ok` | stock `omci_app` settings |
+| `tm_option`, `veip_slot`, `mac_filter_mc`, `wan_qos_queues`, `port_remapping` | stock `omci_app` settings |
+| `fake_ok` | stock `OMCI_FAKE_OK`. Not 0: `omci_app` answers success to a request it failed (not in the alarm and MIB uploads, notifications and software download); `2` also skips `libomci_mib`'s `rtk_gponapp_extMsg_get` |
 | `feature_options` | `omci_custom_opt.conf` lines, `<bdp\|rdp\|mc\|me>:<8 hex digits>=<hex option>` |
 | `mib_cfg` | lines appended to the image's `omci_mib.cfg`: `[!^] <class id> <entity id> <values...>` |
 | `custom.bdp`, `.rdp`, `.mcast`, `.me` | `omci_app -cb -cr -cmc -cme` |
@@ -174,7 +175,7 @@ kept in `odi.pvid` so a switch to `pvid` starts with it.
 `priority` is the 802.1p priority in `pvid` mode. Downstream, the rule
 `pf_rg` builds matches `vid` with the p-bit `priority` (its `TagPri`) and
 removes the tag; frames with another p-bit miss it and leave untagged
-through the VLAN's untag set (inferred: no stick has been sent one). `vid`
+through the VLAN's untag set. `vid`
 must be 0 in `auto` mode.
 
 ```toml

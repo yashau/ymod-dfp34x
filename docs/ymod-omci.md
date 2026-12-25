@@ -149,8 +149,8 @@ versions are the other way round: stock's boot rewrites `OMCI_SW_VER1/2`
 in every mode (U-Boot's in mode 0, the mode's table in 1–3), so a stored
 value never reaches the wire, and `odi import` takes neither:
 `omci.sw_version` stays `""` and `odi` reports what stock would. What an
-OLT does differently with each version (inferred: vendor-specific
-checks) is not in the dumps.
+OLT does differently with each version is on the OLT's side: only a trial
+of each version against it shows that.
 
 ## OMCI hazards
 

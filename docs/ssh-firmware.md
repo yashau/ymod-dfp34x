@@ -21,8 +21,10 @@ The CPU is a Realtek RLX core: MIPS-I, big-endian, soft-float. Two things stop a
 off-the-shelf static MIPS binary from running:
 
 - **No `lwl`/`lwr`/`swl`/`swr`.** GCC uses these for unaligned accesses
-  (packed structs, merged byte loads), and the core faults on them. The
-  toolchain's GCC is patched never to emit them.
+  (packed structs, merged byte loads), and cores without them fault. The 2IY3's has them (its
+  kernel uses them in its own checksum code, 80002680) and its kernel
+  emulates neither them nor any other instruction. The toolchain's GCC is
+  patched never to emit them.
 - **No `rdhwr` emulation.** musl reads its thread pointer with `rdhwr $29`,
   which the stick's kernel doesn't emulate, so a binary dies on its first
   thread-pointer access. The build patches musl to keep the thread pointer in a

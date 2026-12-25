@@ -19,18 +19,14 @@ own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 | `odi daemon`'s resident size | `grep -E 'VmRSS\|RssAnon' /proc/$(cat /var/run/odi/daemon.pid)/status` |
 | Optics: `/proc/lan_sds/dump_mirror` carries live DDM (A2h), so no RTDRV call is needed | `cat /proc/lan_sds/dump_mirror` twice, a minute apart, next to `diag pon get transceiver rx-power` |
 | `odi daemon` holding user app 5 stops the kernel's `send to user app (5) fail (-1)` lines | `odi show status`'s `sfp app` line counting up; no such line in `odi log` |
-| The boot log's `[RT_ERR] dal_rtl9602c_ponmac.c:1039 _rtl9602c_ponMacGponModeV2_set Error Code: 0x8848` is stock behaviour, not odi's (inferred): `pf_rg`'s platform init calls `rtk_rg_gpon_initial(1)` right after `omci platform attached!`, which sets the PON MAC mode (`dal_rtl9602c_ponmac_mode_set` → `_rtl9602c_ponMacGponModeV2_set` on a chip past rev A, in the SDK); odi sets no PON MAC mode, only reads it. What 0x8848 means is in no source tree in the dumps | a stock boot's kernel log from its start (`cat /proc/kmsg` from the boot hook, before `omci_app` starts): the same line, after `omci platform attached!` |
 | BOSA calibration isn't in `/var/config` | `ls /var/config`; the boot log line `rtkbosa: Use general file` (read `/proc/kmsg` after boot) |
 | `sfpapp` isn't needed for the host to read DDM (the kernel's `sfp_main` keeps A2h fresh: [DOM to the host](monitoring.md#dom-to-the-host)) | the host's optical readings with `sfpapp` stopped; on the new image, [Testing on a stick](#snmp-traps-and-the-host-link-drop) |
 | `rtk_port_adminEnable_set(0, 0)` takes the SFP host link down as the host sees it | [Testing on a stick](#snmp-traps-and-the-host-link-drop) |
 | `omci_app` reaches O5 without `rtk_tr142.ko` and with `-m disable` | on a test boot: `diag gpon get onu-state` |
 | TX too long and TX mismatch, raised when `omci_app` restarts in O5, are real bursts out of their grant or only a state the driver keeps until the PON is deactivated ([Events](monitoring.md#events)) | `diag gpon get alarm-status` and `diag gpon get rogue-sd-cnt` (are the counts still climbing?) before and after such an apply; the same after a clean boot with that config |
 | What `omci_app` runs through `flash` | `flash` replaced by a logging wrapper on a test image, then a full OMCI provisioning |
-| `/proc/power_flag` and `port_range_used_by_ps` semantics | `cat /proc/power_flag /proc/rg/port_range_used_by_ps` |
-| `/proc/rg` rate-limit knobs | `ls /proc/rg; cat /proc/rg/<name>` for the BC/unknown-DA/unlearned-SA entries |
 | Which `/proc/omci/*` entries `read()` returns data from | `for f in /proc/omci/*; do echo "== $f"; cat $f; done` |
 | Management works without `/proc/rtl8686gmac/dev_port_mapping` being re-written after `omci_app` (which also writes it) | `cat /proc/rtl8686gmac/dev_port_mapping` after O5 |
-| The kernel emulates `lwl`/`lwr`/`swl`/`swr` (`librtk.so`, `busybox` and uClibc use them) | `cat /proc/cpuinfo`; an unaligned-load test binary built without `-fno-expensive-optimizations` |
 
 ## Testing on a stick
 
@@ -130,8 +126,7 @@ output, and report them; don't try to fix it on the stick.
 
 Then run `odi probe -v`, which prints every word, and `odi show`, `odi show
 pon`, `odi show optics` and `odi show counters lan`, and check that they agree
-with the probe. When everything matches, the calls can be marked
-`verified = 1` in `fw/odi/src/rtdrv.c` and the `[unverified]` tags go away.
+with the probe.
 Delete `/var/tmp/odi` when done (or reboot: `/var/tmp` is RAM).
 
 ### MAC table
@@ -147,8 +142,6 @@ only sets RG's limit. What only a stick shows:
    the `mac table` line of `odi show status`; with
    `switch.enforce_mac_table = true` and a limit set, check that `odi daemon`
    logs the re-assert within 10 s when the OLT's depth replaces it.
-3. **Ageing**: whether `/proc/rg/l2_timeout` exists and sets RG's MAC idle
-   time (no stock userland call does).
 
 ### OMCI options
 
@@ -168,9 +161,6 @@ which drops the PON session: ask the owner first.
    reaches O5
    and the kernel log has no `fail to parse mib cfg`. `odi unset
    omci.mib_cfg` and apply again.
-4. **`omci.fake_ok` is unverified**: with the OMCI log on (`omci.log =
-   "parsed"`), compare a provisioning with `fake_ok = 1` and `0` and report
-   which requests are answered differently.
 
 ### Host port speed, duplex and flow control
 
@@ -363,10 +353,10 @@ the busybox source the image builds), so not tested here:
 
 Only a stick can show these, and why:
 
-- **The `/proc/kmsg` line format** (check 1). The kernel images (k0/k1) are
-  not in the dumps, so whether `CONFIG_PRINTK_TIME` adds `[   12.345678]`
-  to each line is unknown. `log_parse_kmsg` takes lines with and without
-  it (unit-tested), so check 1 only reports which.
+- **The `/proc/kmsg` line format** (check 1). The 2IY3's kernel adds
+  no `[   12.345678]` to a line unless its command line asks for it
+  (`printk.time`, off at 806ea26c). `log_parse_kmsg` takes lines with and
+  without it (unit-tested), so check 1 only confirms it.
 - **How often `omci_app` flushes stdout** (check 2). That depends on where
   its code calls `fflush`, which takes a disassembly to find; on a stick
   the timing shows it at once.
