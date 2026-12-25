@@ -59,9 +59,9 @@ symbols, MIPS disassembly of `librtk.so`, `configd`, `boa`, `startup`):
 | `rtdrv` | every RTDRV sockopt wrapper in `librtk.so` (2IY3: 1,182; 2C3: 1,005) |
 | `odi` | what the new firmware adds |
 
-Not enumerable offline: the kernel image is not in the dumps, so the full
-`/proc/rg` listing (about 150 entries, about 20 named in user space) and the
-rest of the U-Boot environment are one row each, to re-audit from a stick.
+One row each: the `/proc/rg` entries no user-space binary names (the 2IY3's
+kernel creates 132, tables at 806b6080 and 806b9590), and the rest of the
+U-Boot environment, which is not in the dumps, to audit from a stick.
 
 ## The two sticks
 
@@ -204,10 +204,6 @@ logic or stick verification first). Each batch is independent.
 | `LAN_SDS_MODE` 2, 4, 5, 6 on each stick, and the SerDes status register at 2.5G | the SerDes trial in [ymod-stick-tests.md](ymod-stick-tests.md#host-serdes-modes-serdes-trial), per value: link, speed and AN state on the host, and any kernel message after the write |
 | What register `0x021808 = 0x70e0` does with 1000BASE-X | `diag register get 0x021808` in modes 1 and 3 on the stock bank |
 | What the 2C3 does with `LAN_SDS_MODE` 0 | `cat /proc/lan_sds/lan_sds_cfg` on a 2C3 whose hs XML lacks the key |
-| `OMCI_FAKE_OK` semantics | OMCI log with 0 and 1 |
-| The `/proc/rg` names (the rest) | `ls /proc/rg` |
-| IPv6 multicast lookup-miss action (type 4; neither stock nor odi writes it) | `diag l2-table get lookup-miss port 0,2` |
-| `/proc/lan_sds/sfp_app`, `/proc/power_flag`, `/proc/fastbridge` | the effect of 0 and 1 on DDM, management traffic |
 | The 2C3 `startup` GPIO | disassemble `startup` on the 2C3 (offline), then check the pin |
 | The rest of the U-Boot environment | `nv getenv` with no argument |
 
@@ -236,7 +232,7 @@ part ways:
 | `/proc/rg` rate limits (2IY3) | not offered (class d) | they overlap storm control |
 | SerDes `auto` | the **default** (owner; replaces "default fixed"); any change to `host.sds_mode` needs `--confirm <time>` | it keeps searching instead of locking out, and starts with the mode that last held a link |
 | MAC learning limit re-assert | `switch.enforce_mac_table`, **off** by default, re-asserted by `odi daemon` | `pf_rg.ko` sends the OLT's MAC learning depth to RG; the binaries show it, so no stick test first |
-| Evidence | static evidence from each stick's own binaries settles a fact; the kernel image counts; `[unverified]` stays only where none shows it (real timings, what the live OLT sends) | the firmware is all here; stick tests are for what it can't show |
+| Evidence | static evidence from each stick's own binaries settles a fact; the kernel image counts; a stick test is for what none shows (real timings, what the live OLT sends) | the firmware is all here; stick tests are for what it can't show |
 | SerDes names | the 2IY3 kernel's own names for 1 to 7; 0 (SerDes off) is not offered; no aliases for the old neutral names | the kernel says what each mode is; a fixed mode the host doesn't take is what `--confirm` is for |
 
 ## Knob catalogue

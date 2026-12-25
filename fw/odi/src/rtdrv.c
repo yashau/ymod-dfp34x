@@ -8,7 +8,10 @@
 #include <string.h>
 
 const struct rtcall rt_calls[RT_NCALLS] = {
-	/* Verified (1) below: `odi probe` matched stock diag on a 2IY3
+	/* A comment that starts with "kernel" is the proof from the 2IY3's own
+	 * kernel (docs/rtdrv.md, "What the kernel proves"): where its
+	 * sockopt handler makes the call, then what running that code on odi's bytes showed. */
+	/* Verified below without one: `odi probe` matched stock diag on a 2IY3
 	 * running yMod (trial 7; docs/ymod-stick-tests.md "Testing on a
 	 * stick"). The alarms all read clear there; odi daemon logged LOS,
 	 * LOF and LOM raised before ranging and cleared after, so the status
@@ -41,11 +44,9 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	[RT_STORM_PORT_GET] = { "rtk_rate_stormControlPortEnable_get", 'g', 12726, 64, 1 },
 	[RT_STORM_IDX_GET] = { "rtk_rate_stormControlMeterIdx_get", 'g', 12725, 64, 1 },
 	[RT_MAXPKT_GET] = { "rtk_switch_maxPktLenByPort_get", 'g', 12127, 656, 1 },
-	/* Not verified: diag's `debug get version` matches only the chip ID
-	 * @0x0 (0x96030002). That proves the option and length, not the two
-	 * words odi uses (meter count @0xb4, learning max @0x160), which no
-	 * diag command prints. */
-	[RT_DEVINFO] = { "rtk_switch_deviceInfo_get", 'g', 12119, 656, 0 },
+	/* kernel 80166a00: @0xb4 is 16 and @0x160 is 1088; meter 16 and a limit of
+	 * 1089 are refused */
+	[RT_DEVINFO] = { "rtk_switch_deviceInfo_get", 'g', 12119, 656, 1 },
 	/* RG: librtk issues every rtk_rg_* call as a getsockopt, the mutating
 	 * ones too ('r' below). Verified on yMod: diag's `rg get init`
 	 * matched the four flags @0x0.. and the three callback pointers
@@ -54,10 +55,12 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * gateway MAC), entry 1 the same RG error, 0x10012. */
 	[RT_RG_INIT_GET] = { "rtk_rg_initParam_get", 'g', 13218, 156, 1 },
 	[RT_RG_INTF_FIND] = { "rtk_rg_intfInfo_find", 'g', 13235, 396, 1 },
-	/* odi daemon: is the management trap still there (librtk d140c) */
-	[RT_RG_ACL_FIND] = { "rtk_rg_aclFilterAndQos_find", 'g', 13251, 424, 0 },
-	/* the SFP host side's admin state: odi daemon's host link drop */
-	[RT_PORT_ADMIN_GET] = { "rtk_port_adminEnable_get", 'g', 11442, 260, 0 },
+	/* kernel 8017a800: every rule added comes back byte for byte with its index;
+	 * librtk d140c */
+	[RT_RG_ACL_FIND] = { "rtk_rg_aclFilterAndQos_find", 'g', 13251, 424, 1 },
+	/* kernel 8016857c: reads back what the set wrote; the SFP host side's admin
+	 * state, odi daemon's host link drop */
+	[RT_PORT_ADMIN_GET] = { "rtk_port_adminEnable_get", 'g', 11442, 260, 1 },
 	/* The switch's MAC table settings, for `odi probe` (RG owns them:
 	 * rtdrv.h, rt_enc_rg_salimit_set). Verified: both sticks' librtk.so
 	 * agree, and both sticks' diag issue all four (`l2-table get
@@ -93,11 +96,12 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * (0xbb000000, ioal_init from rtk_core_init, which diag's main
 	 * calls) and ends in rtusr_reg_address_get (2IY3 librtk 91bf0):
 	 * getsockopt 12822, 8 bytes, the address @0, the value back @4. */
-	[RT_REG_GET] = { "rtusr_reg_address_get", 'g', 12822, 8, 0 },
+	/* kernel 80168eac: one load from the address @0, into @4 */
+	[RT_REG_GET] = { "rtusr_reg_address_get", 'g', 12822, 8, 1 },
 	/* Read only, for what bridge mode does to management when the PON
 	 * comes up (odi probe; the debug image's fast window). Options,
-	 * lengths and offsets from the 2IY3's stock librtk.so wrappers; no
-	 * stick has run them yet. rtk_rg_portBasedCVlanId_get: port @0,
+	 * lengths and offsets from the 2IY3's stock librtk.so wrappers.
+	 * rtk_rg_portBasedCVlanId_get: port @0,
 	 * pvid @4. rtk_vlan_port_get: vid @0, member @0x10, untag @0x14.
 	 * rtk_vlan_fid_get: vid @0, fid @0x8. vlanFunctionEnable: @0x2c.
 	 * rtk_rg_cvlan_get: vid @0, isIVL @4, member @8, untag @12
@@ -107,47 +111,77 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * stormControl (valid @0, port @4, type @8, meter @0xc, index
 	 * @0x10), aclFilterAndQos (index @0x1a0). rtk_rg_shareMeter_get: idx
 	 * @0, rate @4, ifg @8. */
-	[RT_RG_PVID_GET] = { "rtk_rg_portBasedCVlanId_get", 'g', 13301, 8, 0 },
-	[RT_VLAN_PORT_GET] = { "rtk_vlan_port_get", 'g', 12421, 132, 0 },
-	[RT_VLAN_FID_GET] = { "rtk_vlan_fid_get", 'g', 12419, 132, 0 },
-	[RT_VLAN_EN_GET] = { "rtk_vlan_vlanFunctionEnable_get", 'g', 12429, 132, 0 },
-	[RT_RG_CVLAN_GET] = { "rtk_rg_cvlan_get", 'g', 13239, 28, 0 },
-	[RT_L2_ADDR_GET] = { "rtk_l2_addr_get", 'g', 10841, 516, 0 },
-	[RT_RG_STORM_FIND] = { "rtk_rg_stormControl_find", 'g', 13288, 20, 0 },
-	[RT_RG_METER_GET] = { "rtk_rg_shareMeter_get", 'g', 13289, 12, 0 },
+	/* kernel 8017b9e8: the VID rtk_rg_portBasedCVlanId_set gave the port */
+	[RT_RG_PVID_GET] = { "rtk_rg_portBasedCVlanId_get", 'g', 13301, 8, 1 },
+	/* kernel 801673a0: the masks written by RG and by vlan_port_set */
+	[RT_VLAN_PORT_GET] = { "rtk_vlan_port_get", 'g', 12421, 132, 1 },
+	/* kernel 801672f4: the one FID bit of the VLAN entry */
+	[RT_VLAN_FID_GET] = { "rtk_vlan_fid_get", 'g', 12419, 132, 1 },
+	/* kernel 80167644: reads back what the set wrote */
+	[RT_VLAN_EN_GET] = { "rtk_vlan_vlanFunctionEnable_get", 'g', 12429, 132, 1 },
+	/* kernel 8017a374: what cvlan_add wrote; no such VLAN is 0x100a6 */
+	[RT_RG_CVLAN_GET] = { "rtk_rg_cvlan_get", 'g', 13239, 28, 1 },
+	/* kernel 8016c3cc: finds an entry added with each field changed in turn */
+	[RT_L2_ADDR_GET] = { "rtk_l2_addr_get", 'g', 10841, 516, 1 },
+	/* kernel 8017b52c: two rules added come back in order; past the last, 0x1006b
+	 * and index -1 */
+	[RT_RG_STORM_FIND] = { "rtk_rg_stormControl_find", 'g', 13288, 20, 1 },
+	/* kernel 8017b58c: reads back what the set wrote */
+	[RT_RG_METER_GET] = { "rtk_rg_shareMeter_get", 'g', 13289, 12, 1 },
 	/* The O5 capture (the debug image's pon-<n>.log): per port, which
 	 * frames VLAN ingress accepts and whether it filters on membership
 	 * (2IY3 librtk 9aee8, 9ad28: getsockopt, buffer sp+36, port
 	 * @0x34, type @0x38, enable @0x2c). The switch ACL entry and a
 	 * port's ACL state (9c22c, 9c06c): getsockopt 10221 and 10223, 500
-	 * bytes, the entry @0x30, the port @0x15c and state @0x164. No
-	 * stick has run them. */
-	[RT_VLAN_ACCEPT_GET] = { "rtk_vlan_portAcceptFrameType_get", 'g', 12428, 132, 0 },
-	[RT_VLAN_IGRFLT_GET] = { "rtk_vlan_portIgrFilterEnable_get", 'g', 12430, 132, 0 },
-	[RT_ACL_ENTRY_GET] = { "rtk_acl_igrRuleEntry_get", 'g', 10221, 500, 0 },
-	[RT_ACL_STATE_GET] = { "rtk_acl_igrState_get", 'g', 10223, 500, 0 },
+	 * bytes, the entry @0x30, the port @0x15c and state @0x164. */
+	/* kernel 801675f4: 2 bits a port at 0x13000; diag (4d7f78) names 0 all, 1 tag
+	 * only, 2 untag only, 3 priority tag and tag */
+	[RT_VLAN_ACCEPT_GET] = { "rtk_vlan_portAcceptFrameType_get", 'g', 12428, 132, 1 },
+	/* kernel 8016769c: reads back what its set wrote */
+	[RT_VLAN_IGRFLT_GET] = { "rtk_vlan_portIgrFilterEnable_get", 'g', 12430, 132, 1 },
+	/* kernel 80168b20: an entry added comes back with its index, template, ports,
+	 * action and valid */
+	[RT_ACL_ENTRY_GET] = { "rtk_acl_igrRuleEntry_get", 'g', 10221, 500, 1 },
+	/* kernel 80168bc8: reads back what its set wrote */
+	[RT_ACL_STATE_GET] = { "rtk_acl_igrState_get", 'g', 10223, 500, 1 },
 	/* switch.learning_limit (rt_enc_rg_salimit_set): the 2IY3's librtk
 	 * wrappers c9f9c (set) and cf494 (get), which its diag imports for
 	 * `rg add/get softwareSourceAddrLearningLimit`. The get matched diag
-	 * on a 2IY3 (port 0: -1, action 2); the set is not verified. */
+	 * on a 2IY3 (port 0: -1, action 2). */
 	[RT_RG_SALIMIT_GET] = { "rtk_rg_softwareSourceAddrLearningLimit_get", 'g', 13275, 12, 1 },
-	[RT_CDR_RESET] = { "rtk_ponmac_serdesCdr_reset", 's', 11325, 100, 0 },
-	[RT_STAT_RESET] = { "rtk_stat_port_reset", 's', 11821, 376, 0 },
-	[RT_METER_SET] = { "rtk_rate_shareMeter_set", 's', 12729, 64, 0 },
-	[RT_METER_MODE_SET] = { "rtk_rate_shareMeterMode_set", 's', 12732, 64, 0 },
-	[RT_STORM_PORT_SET] = { "rtk_rate_stormControlPortEnable_set", 's', 12726, 64, 0 },
-	[RT_STORM_IDX_SET] = { "rtk_rate_stormControlMeterIdx_set", 's', 12725, 64, 0 },
-	[RT_MAXPKT_SET] = { "rtk_switch_maxPktLenByPort_set", 's', 12127, 656, 0 },
-	[RT_PORT_ADMIN_SET] = { "rtk_port_adminEnable_set", 's', 11439, 260, 0 },
+	/* kernel 801729c0: takes no argument; drops and raises two SerDes reset fields
+	 * (8013760c) */
+	[RT_CDR_RESET] = { "rtk_ponmac_serdesCdr_reset", 's', 11325, 100, 1 },
+	/* kernel 80178a0c: resets that port's counters alone */
+	[RT_STAT_RESET] = { "rtk_stat_port_reset", 's', 11821, 376, 1 },
+	/* kernel 80174ca4: rate / 8 (bit mode) and ifg land in the meter at the index */
+	[RT_METER_SET] = { "rtk_rate_shareMeter_set", 's', 12729, 64, 1 },
+	/* kernel 80174d54: the meter's mode bit, 0 bits, 1 packets */
+	[RT_METER_MODE_SET] = { "rtk_rate_shareMeterMode_set", 's', 12732, 64, 1 },
+	/* kernel 80174bf0: the port's enable bit of each type 0..6 */
+	[RT_STORM_PORT_SET] = { "rtk_rate_stormControlPortEnable_set", 's', 12726, 64, 1 },
+	/* kernel 80174bb0: the port's meter index of each type 0..6 */
+	[RT_STORM_IDX_SET] = { "rtk_rate_stormControlMeterIdx_set", 's', 12725, 64, 1 },
+	/* kernel 80172774: the port's length register */
+	[RT_MAXPKT_SET] = { "rtk_switch_maxPktLenByPort_set", 's', 12127, 656, 1 },
+	/* kernel 80173864: 0 forces the port's link down (0x180, 0x1b4 bit 4), 1 lets
+	 * it go */
+	[RT_PORT_ADMIN_SET] = { "rtk_port_adminEnable_set", 's', 11439, 260, 1 },
 	/* odi daemon's PON stall recovery: what stock boa does after a
 	 * PLOAM password or serial change (deActivate, then activate O1) */
-	[RT_GPON_DEACT] = { "rtk_gpon_deActivate", 's', 12520, 4, 0 },
-	[RT_GPON_ACT] = { "rtk_gpon_activate", 's', 12519, 4, 0 },
-	[RT_RG_SALIMIT_SET] = { "rtk_rg_softwareSourceAddrLearningLimit_set", 's', 13239, 12, 0 },
+	/* kernel 801740b0: takes no argument; stops the GPON state machine (801897e4),
+	 * state O1 */
+	[RT_GPON_DEACT] = { "rtk_gpon_deActivate", 's', 12520, 4, 1 },
+	/* kernel 80174078: the state to start from, 0 O1, 1 O7 (80189938) */
+	[RT_GPON_ACT] = { "rtk_gpon_activate", 's', 12519, 4, 1 },
+	/* kernel 8017cbdc: limit and action per port; an action other than 2 is
+	 * refused (0x10007) */
+	[RT_RG_SALIMIT_SET] = { "rtk_rg_softwareSourceAddrLearningLimit_set", 's', 13239, 12, 1 },
 	[RT_MACFORCE_SET] = { "rtk_port_macForceAbility_set", 's', 11445, 260, 1 },
 	[RT_MACFORCE_ST_SET] = { "rtk_port_macForceAbilityState_set", 's', 11446, 260, 1 },
 	/* only the two laser pin writes stock startup makes (boot.c) */
-	[RT_GPIO_DATA_SET] = { "rtk_gpio_databit_set", 's', 12920, 20, 0 },
+	/* kernel 80174fa8: the pin's bit of the GPIO data register (b800330c) */
+	[RT_GPIO_DATA_SET] = { "rtk_gpio_databit_set", 's', 12920, 20, 1 },
 	/* stock startup's IPv4 multicast lookup-miss writes (boot.c).
 	 * Verified: both sticks' librtk.so agree, and both sticks' stock
 	 * binaries issue it (2IY3 diag via startup, 2C3 startup itself). */
@@ -160,57 +194,77 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * rtusr_reg_address_set: setsockopt 12819, 8 bytes, the address @0,
 	 * the value @4. Stock boa's host SerDes search makes one write with
 	 * LAN_SDS_MODE 1. */
-	[RT_REG_SET] = { "rtusr_reg_address_set", 's', 12819, 8, 0 },
+	/* kernel 80173f30: one store of @4 to the address @0 */
+	[RT_REG_SET] = { "rtusr_reg_address_set", 's', 12819, 8, 1 },
 	/* The switch's own ACL (rtk_acl_igrRuleEntry_add, 2IY3 librtk
 	 * 9cd2c: setsockopt 10222 per field, then 10223, 500 bytes; _del,
-	 * 9cc9c: 10224, the index @0x158): no caller adds one, as the 2IY3
-	 * refuses raw adds while RG runs (rtdrv.h). The debug image's ladder
+	 * 9cc9c: 10224, the index @0x158): no caller adds one, as RG owns
+	 * the table (rtdrv.h). The debug image's ladder
 	 * uses these VLAN sets (9961c, 98cf4, 9907c:
 	 * setsockopt 12425, 12438, 12433, 132 bytes; vlan_port_set the vid
 	 * @0, member @0x18, untag @0x1c; portPvid_set the port @0x34, pvid
 	 * @0x44; vlanFunctionEnable_set the enable @0x2c), encoded in
-	 * ladder.c: a debug-only build has their only callers. Not verified: no
-	 * stick has run any of them; the 2IY3's diag issues each through
-	 * the same librtk wrapper. */
-	[RT_ACL_FIELD_ADD] = { "rtk_acl_igrRuleField_add", 's', 10222, 500, 0 },
-	[RT_ACL_ENTRY_ADD] = { "rtk_acl_igrRuleEntry_add", 's', 10223, 500, 0 },
-	[RT_ACL_ENTRY_DEL] = { "rtk_acl_igrRuleEntry_del", 's', 10224, 500, 0 },
-	[RT_VLAN_PORT_SET] = { "rtk_vlan_port_set", 's', 12425, 132, 0 },
-	[RT_PVID_SET] = { "rtk_vlan_portPvid_set", 's', 12438, 132, 0 },
-	[RT_VLAN_EN_SET] = { "rtk_vlan_vlanFunctionEnable_set", 's', 12433, 132, 0 },
+	 * ladder.c: a debug-only build has their only callers. */
+	/* kernel 80173c58: the field @0x130 joins the list of the entry @0x30 */
+	[RT_ACL_FIELD_ADD] = { "rtk_acl_igrRuleField_add", 's', 10222, 500, 1 },
+	/* kernel 80173cac: a DMAC trap in template 0 gives the hardware rule RG's own
+	 * trap gives */
+	[RT_ACL_ENTRY_ADD] = { "rtk_acl_igrRuleEntry_add", 's', 10223, 500, 1 },
+	/* kernel 80173cf4: the entry at the index is no longer valid */
+	[RT_ACL_ENTRY_DEL] = { "rtk_acl_igrRuleEntry_del", 's', 10224, 500, 1 },
+	/* kernel 80172c84: the VLAN entry's member and untag masks */
+	[RT_VLAN_PORT_SET] = { "rtk_vlan_port_set", 's', 12425, 132, 1 },
+	/* kernel 80172f9c: the port's PVID; a VID with no VLAN entry is refused
+	 * (0x10005) */
+	[RT_PVID_SET] = { "rtk_vlan_portPvid_set", 's', 12438, 132, 1 },
+	/* kernel 80172e6c: the VLAN function's enable bit */
+	[RT_VLAN_EN_SET] = { "rtk_vlan_vlanFunctionEnable_set", 's', 12433, 132, 1 },
 	/* stock Init_rg_api and Init_RG_ELan, and startup's gateway service
 	 * ports (boot.c). The librtk wrappers (2IY3 d38a8, d3448, cd348)
-	 * copy the caller's struct in whole, getsockopt, and copy it back;
-	 * not verified until `odi probe` on stock and on odi agree. */
-	[RT_RG_INIT_SET] = { "rtk_rg_initParam_set", 'r', 13219, 156, 0 },
-	[RT_RG_LAN_ADD] = { "rtk_rg_lanInterface_add", 'r', 13220, 76, 0 },
-	[RT_RG_GWSVC_ADD] = { "rtk_rg_gatewayServicePortRegister_add", 'r', 13308, 16, 0 },
+	 * copy the caller's struct in whole, getsockopt, and copy it back. */
+	/* kernel 80179c8c: the get returns it; the kernel prints word 0's flags and
+	 * the five VLANs by name (8024ca60..8024cb04) */
+	[RT_RG_INIT_SET] = { "rtk_rg_initParam_set", 'r', 13219, 156, 1 },
+	/* kernel 80179cc8: each field changed in turn changes the MAC, routing, VLAN
+	 * or MTU tables as named (replace_subnet: none) */
+	[RT_RG_LAN_ADD] = { "rtk_rg_lanInterface_add", 'r', 13220, 76, 1 },
+	/* kernel 8017bc20: type 0 traps the port as a frame's destination, 1 as its
+	 * source (8020faac) */
+	[RT_RG_GWSVC_ADD] = { "rtk_rg_gatewayServicePortRegister_add", 'r', 13308, 16, 1 },
 	/* Init_rg_api's control-packet ACLs (boot.c): the wrapper (2IY3
 	 * d1570) copies the 416-byte rule in with the index @0x1a0,
 	 * getsockopt 13250 with length 424, and copies both back */
-	[RT_RG_ACL_ADD] = { "rtk_rg_aclFilterAndQos_add", 'r', 13250, 424, 0 },
+	/* kernel 8017a7a0: each field changed in turn changes that part of the
+	 * hardware rule; the higher weight goes first */
+	[RT_RG_ACL_ADD] = { "rtk_rg_aclFilterAndQos_add", 'r', 13250, 424, 1 },
 	/* rtk_rg_shareMeter_set(index, rate, ifg): setsockopt 13253, 12
 	 * bytes, the three arguments in order (2IY3 c956c) */
-	[RT_RG_METER_SET] = { "rtk_rg_shareMeter_set", 's', 13253, 12, 0 },
+	/* kernel 8017cf3c: the switch meter at the index takes the rate and ifg */
+	[RT_RG_METER_SET] = { "rtk_rg_shareMeter_set", 's', 13253, 12, 1 },
 	/* rtk_rg_interface_del(idx): the wrapper (2IY3 cad1c) stores idx at
 	 * the start of its buffer and calls setsockopt (the same GOT slot
 	 * as shareMeter_set's) with 13219 and length 4: a set, whose
 	 * number the get side gives initParam_set. libmib's
 	 * RG_Del_All_LAN_Interfaces (334f0) calls it for every index
 	 * Init_RG_ELan recorded in /var/rg_lan_inf_idx. */
-	[RT_RG_INTF_DEL] = { "rtk_rg_interface_del", 's', 13219, 4, 0 },
+	/* kernel 8017c75c: the interface is gone and its VLAN too */
+	[RT_RG_INTF_DEL] = { "rtk_rg_interface_del", 's', 13219, 4, 1 },
 	/* rtk_rg_cvlan_add(&info): the wrapper (2IY3 d1f3c) sends
 	 * rtk_rg_cvlan_get's 28 bytes, getsockopt 13238, and copies them
 	 * back. The kernel writes the masks and marks the VLAN a customer's */
-	[RT_RG_CVLAN_ADD] = { "rtk_rg_cvlan_add", 'r', 13238, 28, 0 },
+	/* kernel 8017a310: the masks land in the VLAN entry */
+	[RT_RG_CVLAN_ADD] = { "rtk_rg_cvlan_add", 'r', 13238, 28, 1 },
 	/* rtk_rg_cvlan_del(vid): the wrapper (2IY3 cab08) is interface_del's
 	 * with 13222. The kernel deletes only a VLAN rtk_rg_cvlan_add wrote. */
-	[RT_RG_CVLAN_DEL] = { "rtk_rg_cvlan_del", 's', 13222, 4, 0 },
+	/* kernel 8017c808: the VLAN entry goes; an interface's VLAN is refused
+	 * (0x1005f) */
+	[RT_RG_CVLAN_DEL] = { "rtk_rg_cvlan_del", 's', 13222, 4, 1 },
 	/* rtk_rg_aclFilterAndQos_del(idx): the wrapper (2IY3 ca8f8) stores
 	 * idx at the start of its buffer and calls setsockopt with 13227
 	 * and length 4, as interface_del. The debug build's ladder undoes
 	 * its own rule with it. */
-	[RT_RG_ACL_DEL] = { "rtk_rg_aclFilterAndQos_del", 's', 13227, 4, 0 },
+	/* kernel 8017c920: the rule at the index is gone */
+	[RT_RG_ACL_DEL] = { "rtk_rg_aclFilterAndQos_del", 's', 13227, 4, 1 },
 };
 
 const char *const rt_mib_names[RT_MIB_NCOUNTERS] = {
@@ -1290,8 +1344,8 @@ uint32_t rt_dec_vlan_igrflt(const uint8_t *buf)
  * (4d4948) a halfword @0x48; `acl set rule port` (4d4818) the port mask
  * @0x84; `acl set action trap-to-cpu` (4d623c) 1 @0x98 and 3 @0xd0,
  * `copy-to-cpu` (4d629c) 1 @0x98, 0 @0xd0 and 1 << cpu port @0xd4;
- * `acl get entry` (4d73a4) reads valid @0xfc. odi only reads entries:
- * the 2IY3 refuses a raw add while RG runs (rtdrv.h). */
+ * `acl get entry` (4d73a4) reads valid @0xfc. odi only reads entries
+ * (rtdrv.h). */
 /* What an entry get answers (its field list stays in the kernel). */
 void rt_dec_acl(const uint8_t *buf, struct rt_acl_entry *a)
 {

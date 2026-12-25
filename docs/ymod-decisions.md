@@ -72,9 +72,11 @@ Settled by the coordinator (technical):
     `rtk_gpio_databit_set(pin, value)` (opt 12920, 20 bytes; pin at 0,
     value at 12; the two sticks' `librtk.so` wrappers are identical). Pins
     13 and 0 are the laser's TX disable and TX power (`insert_europa.sh`:
-    `TXDIS_PIN=13 TXPWR_PIN=0`). Their power-on state is not in the dumps,
-    so the image makes the same two calls at the same point rather than
-    rely on it. A failed write is critical: a `CRIT:` line in the init
+    `TXDIS_PIN=13 TXPWR_PIN=0`). The kernel
+    itself drives pin 13 to 0 when `pf_rg.ko` loads (8018a9a8..8018a9d0)
+    and never touches pin 0, whose state before the write is not known
+    (`diag debug gpio get pin 0` before that step would show it), so the
+    image makes the same two calls at the same point. A failed write is critical: a `CRIT:` line in the init
     log, `KERN_CRIT` in the kernel log, and an init failure for the trial
     guard. `startup`'s other laser write, register `0x22090`, needs
     `LASER_POLARITY_TYPE` 1, and its default is 0 on both sticks
@@ -127,10 +129,11 @@ Settled for the trial guard, logging and time:
     action 0 is forward, which floods in the VLAN (opt 10832, 516 bytes;
     port at 0x34, type at 0x3c, action at 0x40; the two sticks' wrappers
     are identical). `odi init` makes the same two calls after the laser
-    pins. Without them, whatever RG or OMCI set for unknown IPv4 multicast
-    stays, and traffic that relies on flooding (IPv4 multicast without
-    snooping) could stop at the bridge. `librtk.so`'s own copy of the
-    switch init sets forward too, but the kernel's init is not in the dumps.
+    pins. Without them unknown IPv4 multicast stops at the switch: RG's init
+    sets it to drop on ports 0 to 2 (kernel 8020a0cc), and traffic that
+    relies on flooding (IPv4 multicast without snooping) with it. Unknown
+    IPv6 multicast (type 4) is set to drop the same way (8020a110), and
+    stays so in stock and here.
     The 2C3's `startup` does something different (port 2 only, forward or
     drop from its IGMP snooping setting), so the write is the 2IY3's. A
     failed write is an init failure.

@@ -422,6 +422,15 @@ static int pf_rg_loaded(void)
 	return stat(p, &st) == 0;
 }
 
+/* Whether template t holds field type f after RG's init, as the 2IY3's
+ * kernel answers a raw add of each. */
+static int tmpl_holds(uint32_t t, uint32_t f)
+{
+	if (f == 9 || f == 12 || (f >= 14 && f <= 19))
+		return t == 1;
+	return f == 20 ? t == 2 : f >= 1 && f <= 11 && t == 0;
+}
+
 static int fk_acl_set(int k, const uint8_t *b)
 {
 	struct rt_acl_entry a;
@@ -444,9 +453,9 @@ static int fk_acl_set(int k, const uint8_t *b)
 	}
 	logf_("acl add %u template %u ports 0x%x act %u to 0x%x valid %u", a.index, a.tmpl, a.ports,
 	      a.fwd_act, a.fwd_ports, a.valid);
-	/* the 2IY3 with RG: RT_ERR_FAILED (-1), errno EPERM */
-	if (pf_rg_loaded()) {
-		logf_("acl add %u refused: pf_rg is loaded", a.index);
+	/* a field its template lacks: RT_ERR_FAILED (-1), errno EPERM */
+	if (pf_rg_loaded() && !tmpl_holds(a.tmpl, rt_be32(b + RT_ACL_FIELD))) {
+		logf_("acl add %u refused: not in template %u", a.index, a.tmpl);
 		return -EPERM;
 	}
 	if (a.index < FAKE_ACLS) {
@@ -1042,6 +1051,10 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 	/* $FAKE_SET_FAIL=<option>: that set fails with an RT_ERR code */
 	if (getenv("FAKE_SET_FAIL") && str_num(getenv("FAKE_SET_FAIL"), 0, 65535) == opt)
 		return 3;
+	/* As the 2IY3's kernel: PVID 0 is refused with the VLAN function on
+	 * or off, as RG's init leaves no VLAN 0. $FAKE_VLAN0: there is one. */
+	if (k == RT_PVID_SET && !rt_be32((const uint8_t *)buf + 0x44) && !getenv("FAKE_VLAN0"))
+		return 0x10005;
 	/* $FAKE_METER_FAIL=<rate>: a shared meter set to that rate fails */
 	if (k == RT_METER_SET && getenv("FAKE_METER_FAIL") &&
 	    str_num(getenv("FAKE_METER_FAIL"), 0, 1048575) ==

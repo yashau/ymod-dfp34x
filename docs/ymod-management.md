@@ -66,8 +66,8 @@ Weight 400 unless noted.
 | E7 | CPU | IGMP (protocol 2) to 01:00:5e/24 | priority 7 | no: `odi` sends no IGMP (no IPTV, owner) |
 
 The ingress function ends with `echo 7 > /proc/rg/assign_igmp_priority`,
-the priority of the hosts' IGMP; `odi` leaves it, as IPTV isn't
-supported (owner). The rules the CPU sends (E2–E7) only match packets
+which the 2IY3's kernel does not have, so it goes nowhere; `odi` leaves it
+out. The rules the CPU sends (E2–E7) only match packets
 that leave the CPU port: the host's own traffic is bridged by the switch
 and never does (`br0` holds only `eth0.2`).
 
@@ -322,9 +322,9 @@ MAC from its next frame, and ARP entries are not touched.
 `mib_EthUni.so` ignores `system()`'s result (0x36e8), so stock's write
 goes nowhere. `odi probe` says so (`pin hybrid_pptp_portmask: absent`;
 `unreadable (...)` for any other error, the value where a kernel has
-the entry). No other name for it is in the dumps: `pf_rg.ko` creates no
-`/proc` entry, and the RG core with its `/proc/rg` is in the kernel,
-which isn't dumped. Nor would the mask matter to br0: br0 has no other
+the entry). No other name for it exists: `pf_rg.ko` creates no `/proc` entry, and the
+kernel's 132 `/proc/rg` entries (tables at 806b6080 and 806b9590) hold
+nothing like it. Nor would the mask matter to br0: br0 has no other
 port, so the software bridge cannot forward anything from eth0.2 to the
 PON; the service path is the switch's and OMCI's, not br0's.
 
