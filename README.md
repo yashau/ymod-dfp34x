@@ -49,10 +49,10 @@ the router out, so its programs stay in RAM.
 
 | 2IY3 | 🟠 Stock | 🔵 yMod |
 |---|---|---|
-| **Free RAM** | 1 MB (1) | **8 MB** |
-| **Daemons** | 10 | **3** |
-| **Root filesystem** | 2.5 MB | **2.0 MB** |
-| **Flash writes** at boot | OMCI files, every time | **only what changed** |
+| **Free RAM** | ⚠️ 1 MB (1) | ✅ **8 MB** |
+| **Daemons** | ⚠️ 10 | ✅ **3** |
+| **Root filesystem** | ⚠️ 2.5 MB | ✅ **2.0 MB** |
+| **Flash writes** at boot | ⚠️ OMCI files, every time | ✅ **only what changed** |
 
 (1) With an SSH server added, in an image whose larger filesystem blocks cost
 an estimated 3 MB; an untouched stock image should have more free.
