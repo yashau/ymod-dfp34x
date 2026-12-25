@@ -8,7 +8,8 @@
 set -eu
 
 bin=$VG_LOG/bin/$(basename "$0")
-[ -e "$bin" ] || { mkdir -p "$VG_LOG/bin"; ln -sf "$VG_ODI" "$bin"; }
+# Suites run side by side: the link appears whole, by rename.
+[ -e "$bin" ] || { mkdir -p "$VG_LOG/bin"; ln -s "$VG_ODI" "$bin.$$"; mv -fT "$bin.$$" "$bin"; }
 vg=$VG
 # FAKE_CRASH makes odi die half-way (_exit) on purpose, holding whatever it
 # had open: still check every fd use, but don't count what is open at exit.

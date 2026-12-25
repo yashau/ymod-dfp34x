@@ -6,18 +6,19 @@ PPPoE as the example WAN service; adjust to your setup.
 
 ## SFP port
 
-The hEX S `sfp1` is a 1.25 Gbps cage:
+Leave the port on auto-negotiation, RouterOS's default: the stick links at 1G
+within some 10 s of its boot, on the hEX S's `sfp1` (a 1.25 Gbps cage) and in
+a CCR's SFP cages. If the port was set otherwise:
 
 ```
-/interface ethernet set sfp1 auto-negotiation=no speed=1G-baseT-full
+/interface ethernet set sfp1 auto-negotiation=yes
 ```
 
-On a CCR's SFP cages a 2IY3 links at 1G with the port left on
-auto-negotiation, no port settings needed.
+With `auto-negotiation=no speed=1G-baseT-full` it links too, but the first
+search takes over a minute.
 
 The stick's `host.sds_mode = "auto"` searches for the mode the port links with
-and keeps it for the next boot; the first search can take over a minute. On a
-1G port, `host.sds_try_2g5 = 0` skips the 2.5G try at boot
+and keeps it for the next boot. On a 1G port, `host.sds_try_2g5 = 0` skips the 2.5G try at boot
 ([odi-toml.md](odi-toml.md#host)).
 
 **Cold boot with the stick inserted.** If the hEX S boots with `sfp1` empty,
