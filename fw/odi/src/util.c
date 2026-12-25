@@ -127,40 +127,54 @@ static int same_content(const char *path, const char *data, size_t len)
 	return same && n == 0 && off == len;
 }
 
-int atomic_write(const char *path, const char *data, size_t len)
+int atomic_open(const char *path, char *tmp, size_t cap)
 {
-	char tmp[160], dir[160], *slash;
-	size_t off = 0;
-	int fd, e;
-
-	if (same_content(path, data, len))
-		return 1;
-	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) {
+	if (snprintf(tmp, cap, "%s.tmp", path) >= (int)cap) {
 		errno = ENAMETOOLONG;
 		return -1;
 	}
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-	if (fd < 0)
-		return -1;
+	return open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+}
+
+int write_all(int fd, const char *data, size_t len)
+{
+	size_t off = 0;
+
 	while (off < len) {
 		ssize_t n = write(fd, data + off, len - off);
 
 		if (n < 0) {
 			if (errno == EINTR)
 				continue;
-			goto fail;
+			return -1;
 		}
 		off += (size_t)n;
 	}
-	if (fsync(fd) < 0)
-		goto fail;
-	if (close(fd) < 0) {
-		fd = -1;
-		goto fail;
+	return 0;
+}
+
+void atomic_abort(int fd, const char *tmp)
+{
+	int e = errno;
+
+	if (fd >= 0)
+		close(fd);
+	unlink(tmp);
+	errno = e;
+}
+
+int atomic_commit(int fd, const char *tmp, const char *path)
+{
+	char dir[160], *slash;
+
+	if (fsync(fd) < 0) {
+		atomic_abort(fd, tmp);
+		return -1;
 	}
-	fd = -1;
-	if (rename(tmp, path) < 0)
-		goto fail;
+	if (close(fd) < 0 || rename(tmp, path) < 0) {
+		atomic_abort(-1, tmp);
+		return -1;
+	}
 	snprintf(dir, sizeof(dir), "%s", path);
 	if ((slash = strrchr(dir, '/')))
 		*slash = 0;
@@ -171,13 +185,22 @@ int atomic_write(const char *path, const char *data, size_t len)
 		close(fd);
 	}
 	return 0;
-fail:
-	e = errno;
-	if (fd >= 0)
-		close(fd);
-	unlink(tmp);
-	errno = e;
-	return -1;
+}
+
+int atomic_write(const char *path, const char *data, size_t len)
+{
+	char tmp[160];
+	int fd;
+
+	if (same_content(path, data, len))
+		return 1;
+	if ((fd = atomic_open(path, tmp, sizeof(tmp))) < 0)
+		return -1;
+	if (write_all(fd, data, len)) {
+		atomic_abort(fd, tmp);
+		return -1;
+	}
+	return atomic_commit(fd, tmp, path);
 }
 
 long long str_num(const char *s, long long lo, long long hi)

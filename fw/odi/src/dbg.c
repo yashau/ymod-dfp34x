@@ -163,22 +163,6 @@ static void drop_boot(unsigned n)
 	}
 }
 
-static int write_all(int fd, const char *b, size_t n)
-{
-	ssize_t w;
-
-	while (n) {
-		if ((w = write(fd, b, n)) < 0) {
-			if (errno == EINTR)
-				continue;
-			return -1;
-		}
-		b += w;
-		n -= (size_t)w;
-	}
-	return 0;
-}
-
 static int append_raw(const char *path, const char *data, size_t len)
 {
 	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
