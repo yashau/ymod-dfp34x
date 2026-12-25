@@ -2,7 +2,7 @@
 
 # yMod
 
-**Custom firmware for ODI DFP-34X GPON SFP ONU sticks**
+**Custom firmware for ODI/HSGQ DFP-34X-2IY3 GPON SFP ONU sticks**
 
 [![CI](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Target: RTL9602C · MIPS](https://img.shields.io/badge/target-RTL9602C%20%C2%B7%20MIPS-informational.svg)](docs/custom-firmware.md)
 
@@ -18,14 +18,14 @@ base**) and replaces the rest with one static C program,
 web server, router, DHCP or PPP.
 
 > [!NOTE]
-> ODI is the sticks' manufacturer; the command, config keys and paths keep
-> the name `odi`.
+> ODI makes the sticks, which are also sold as HSGQ; the command, config keys
+> and paths keep the name `odi`.
 
 ## Supported hardware
 
 | Stick | Status | Stock base | Notes |
 |---|---|---|---|
-| **DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
+| **ODI/HSGQ DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
 
 PPPoE is confirmed both with the router tagging VLAN 10
 (`vlan.mode = "auto"`) and with an untagged router (`vlan.mode = "pvid"`).
