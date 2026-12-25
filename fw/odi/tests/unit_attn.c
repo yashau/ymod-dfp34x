@@ -149,7 +149,7 @@ static void test_motd(void)
 	CHECK(strstr(m, "__,_/       rx    -21.6 dBm\n") != NULL);
 	CHECK(strstr(m, "\n        /____/                           vlan  66 (from the OLT)\n\n") !=
 	      NULL);
-	CHECK((a = strstr(m, "/____/")) != NULL && !strchr(m, '\033') && widest(m) <= 80);
+	CHECK(strstr(m, "\n\n") + 2 == m + strlen(m) && !strchr(m, '\033') && widest(m) <= 80);
 	/* the most urgent first, wrapped under its text; control bytes and
 	 * bytes above ASCII never reach the terminal */
 	at_set(AT_CONFIG, 1, "changed settings: vlan.mode");
