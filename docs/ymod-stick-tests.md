@@ -260,19 +260,18 @@ other, and it **reboots the stick** (each reboot returns to the committed
 bank, which is the point). Do it with the stick somewhere a lost link doesn't
 matter. Wrap every call in `timeout` as above.
 
-**1. What arms the watchdog.** The kernel's side is read from its image
-([boot step 13](ymod-boot.md#new-boot-sequence)): nothing kicks or stops the
-hardware watchdog until `watchdog_flag` is written, and a `0` turns it off.
-So `echo 0` never resets the stick, whoever armed the watchdog, and shows
-nothing about a hang early in a trial. That part rests on U-Boot's `en_wdt`,
-whose body is not in the dumps. Read it, on either bank:
+**1. What arms the watchdog.** U-Boot's `en_wdt` does, before a trial's
+kernel: `mw b8003268 e7c00000` sets the enable bit, bit 31. In the kernel
+nothing kicks or stops the watchdog until `watchdog_flag` is written, and a
+`0` turns it off ([boot step 13](ymod-boot.md#new-boot-sequence)). To check a
+stick's own U-Boot environment, on either bank:
 
 ```sh
 timeout 10 ssh root@<stick> 'nv.real getenv en_wdt; cat /proc/watchdog/registers'
 ```
 
-It must set bit 31 of `0xb8003268` (`WDT_E` in the second file, which after
-boot shows what `odi init` wrote, not what U-Boot did).
+`WDT_E` in the second file is that bit; after boot it shows what `odi init`
+wrote, not what U-Boot did.
 
 **2. The guard on a healthy trial.** Install a new image with
 `odi system firmware install`, reboot into the trial, and within the
