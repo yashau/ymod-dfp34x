@@ -110,7 +110,7 @@ void log_parse_local(const char *buf, size_t n, struct lrec *r);
 
 /* odi's own SD-IDs are name@LOG_SD_PEN (RFC 5424 6.3.2: an SD-ID without
  * an "@" is reserved for IANA, like timeQuality and meta); the number is
- * odi's enterprise number, ODI_PEN (snmp_mib.h; a unit test checks they
+ * yMod's enterprise number, YMOD_PEN (snmp_mib.h; a unit test checks they
  * agree). */
 #define LOG_SD_PEN "1187710599"
 /* log_sd()'s last argument: a typed null pointer, which a variadic

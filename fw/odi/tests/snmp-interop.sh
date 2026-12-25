@@ -39,7 +39,11 @@ docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build -q -t "$IMAGE" "$H
 # The MIB: smilint at its strictest level prints nothing.
 tools smilint -l 9 -s /mib/YMOD-MIB.txt >"$T/smilint" 2>&1
 if [ -s "$T/smilint" ]; then bad "smilint"; cat "$T/smilint" >&2; else ok; fi
-lacks '\bodi[A-Z]\|ODI-MIB' "$MIB/YMOD-MIB.txt" # every name starts with ymod
+# the module is YMOD-MIB and every descriptor it defines starts with ymod
+tools smidump -q -f identifiers /mib/YMOD-MIB.txt >"$T/ids" 2>&1
+has '^YMOD-MIB ymodMIB  *node ' "$T/ids"
+grep -v '^$\|^YMOD-MIB ymod[A-Z]' "$T/ids" >"$T/ids.other"
+lacks . "$T/ids.other"
 
 # snmptrapd first, so it sees the coldStart.
 cat >"$T/snmptrapd.conf" <<'EOF'

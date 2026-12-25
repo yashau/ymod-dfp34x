@@ -17,7 +17,7 @@
  * an IANA Private Enterprise Number: a random value far above the assigned
  * range, below 2^31 because net-snmp's MIB parser misreads larger
  * sub-identifiers. Change it here and in YMOD-MIB.txt together. */
-#define ODI_PEN 1187710599u
+#define YMOD_PEN 1187710599u
 
 /* GetBulk max-repetitions is capped at this. */
 #define SNMP_BULK_MAX 64
