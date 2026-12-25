@@ -56,7 +56,7 @@ modules:
                 total: YMOD-MIB::ymodMemTotal
                 precision: 1024
                 index: daemonRss
-                descr: odi daemon
+                descr: yMod daemon
                 class: process
             -
                 oid: YMOD-MIB::ymodOmciAppRss
@@ -403,7 +403,7 @@ modules:
                     oid: YMOD-MIB::ymodDaemonOpenFiles
                     num_oid: '.1.3.6.1.4.1.1187710599.1.5.23.{{ $index }}'
                     index: ymodDaemonOpenFiles
-                    descr: odi daemon open files
+                    descr: yMod daemon open files
                     group: System
         bitrate:
             data:
@@ -480,7 +480,7 @@ modules:
                     oid: YMOD-MIB::ymodDaemonCpu
                     num_oid: '.1.3.6.1.4.1.1187710599.1.5.22.{{ $index }}'
                     index: ymodDaemonCpu
-                    descr: CPU odi daemon
+                    descr: CPU yMod daemon
                     group: CPU
                     rrd_type: DERIVE
                 -
