@@ -34,6 +34,29 @@ On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
 The sticks differ in hardware and firmware; each gets its own build, and
 facts about one don't carry over to the other.
 
+## Lighter than stock
+
+The stick has 23 MB of RAM and 8 MB of flash. Stock fills them with a router
+that a bridge never uses; yMod leaves it out.
+
+| 2IY3 | Stock | yMod |
+|---|---|---|
+| **Free RAM** in service | about 1 MB [^ram] | **about 8 MB** |
+| **Daemons** | 10: `omci_app`, `configd`, `boa`, `spppd`, `udhcpd`, `dnsmasq`, `systemd`, `sfpapp`, `pondetect`, `inetd` | **3**: `omci_app`, `odi`, `dropbear` |
+| **Root filesystem** | 2.5 MB, 755 entries | **2.0 MB, 353 entries** |
+| **Flash reads** | in blocks of 256 KB, unpacked whole | **128 KB** |
+| **Flash writes** at boot | rewrites its OMCI files every time | **only what changed** |
+| **Reading the hardware** | `diag` and `librtk.so`, 2.9 MB, loaded for each call | **direct kernel calls** from `odi` (0.4 MB) |
+
+`odi`, with its SNMP agent, metrics, NTP and logging, uses about 0.6 MB of RAM
+and 0.05 % of the CPU. Logs and state stay in RAM; in steady running the only
+flash write is the saved clock, once a day. More:
+[ymod-image.md](docs/ymod-image.md#ram).
+
+[^ram]: Stock with an SSH server added, on the same sticks and line. About
+    3 MB of the difference is estimated to come from that image's larger
+    filesystem blocks, not from stock itself.
+
 ## Features
 
 <table>
