@@ -53,6 +53,8 @@ enum {
 	P_ROLLWHY,     /* run dir: ... without one */
 	P_BANKSET,     /* run dir: odi's last write of a bank variable (fw.c) */
 	P_OLDVID,      /* run dir: VLANs the OLT moved the service away from (attnd.h) */
+	P_SDS,         /* config dir: the host SerDes mode that held a link (sds.h) */
+	P_SDSST,       /* run dir: the host SerDes mode running, and the search (sds.h) */
 	P_NPATHS
 };
 

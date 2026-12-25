@@ -8,9 +8,9 @@ do not edit. Method, SerDes tables, batches and decisions:
 
 | Device | a: key exists | b: needs a key | c: read-only state | d: out of scope | functions |
 |---|---|---|---|---|---|
-| 2iy3 | 181 | 3 | 219 | 1296 | 1699 |
-| 2c3 | 167 | 2 | 212 | 1008 | 1389 |
-| either (rows) | 191 | 4 | 219 | 1333 | 1747 |
+| 2iy3 | 182 | 3 | 219 | 1296 | 1700 |
+| 2c3 | 168 | 1 | 212 | 1008 | 1389 |
+| either (rows) | 193 | 3 | 219 | 1332 | 1747 |
 
 | Source | a | b | c | d |
 |---|---|---|---|---|
@@ -35,7 +35,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | boot | 4 | 0 | 0 | 8 |
 | daemon | 1 | 0 | 0 | 8 |
 | odi | 21 | 0 | 0 | 0 |
-| serdes | 13 | 1 | 0 | 2 |
+| serdes | 15 | 0 | 0 | 1 |
 | rtdrv | 32 | 0 | 194 | 960 |
 
 ### Class b: proposed keys, by batch
@@ -45,12 +45,6 @@ do not edit. Method, SerDes tables, batches and decisions:
 | Key | Type | Range | Default | Backend | Apply | Device | Covers |
 |---|---|---|---|---|---|---|---|
 | `system.timezone` | str | POSIX TZ | "" | /etc/TZ | live | both | mib-cs DST_ENABLED, mib-cs NTP_TIMEZONE_DB_INDEX, mib-cs POSIX_TZ_STRING |
-
-#### serdes
-
-| Key | Type | Range | Default | Backend | Apply | Device | Covers |
-|---|---|---|---|---|---|---|---|
-| `host.sds_mode:mode0` | enum value | adds mode0 (LAN_SDS_MODE 0, 2C3 configd default; meaning unknown) | stock 2C3: LAN_SDS_MODE 0 (no hs override) | /proc/lan_sds/lan_sds_cfg | reboot+confirm | 2c3 | serdes LAN_SDS_MODE 0 |
 
 ### Class a: covered by existing keys
 
@@ -89,7 +83,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | `omci.mib_cfg` | omci_mib.cfg ME 277 lines (64, all "!"-prefixed) |
 | `management.extra_addresses` | mib-cs LAN_ENABLE_IP2, mib-cs LAN_IP_ADDR2, mib-cs LAN_SUBNET2, 2iy3 mib-cs LAN_VLAN_ID2, 2iy3 rtdrv rtk_rg_cvlan_del |
 | `management.address` | mib-cs LAN_IP_ADDR, mib-cs LAN_SUBNET, boot startup: LAN IP on br0, 2iy3 rtdrv rtk_rg_cvlan_add, 2iy3 rtdrv rtk_rg_interface_del, 2iy3 rtdrv rtk_rg_intfInfo_find, 2iy3 rtdrv rtk_rg_lanInterface_add, rtdrv rtk_vlan_portPvid_set |
-| `host.sds_mode` | mib-hs LAN_SDS_MODE, 2iy3 proc /proc/lan_sds/lan_sds_cfg, 2c3 proc /proc/lan_sds/lan_sds_cfg, 2iy3 serdes LAN_SDS_MODE 1, 2c3 serdes LAN_SDS_MODE 1, 2iy3 serdes LAN_SDS_MODE 2, 2c3 serdes LAN_SDS_MODE 2, 2iy3 serdes LAN_SDS_MODE 3, 2c3 serdes LAN_SDS_MODE 3, 2iy3 serdes LAN_SDS_MODE 5, 2c3 serdes LAN_SDS_MODE 5, 2iy3 serdes LAN_SDS_MODE 6, 2c3 serdes LAN_SDS_MODE 6, 2iy3 serdes LAN_SDS_MODE 7, 2c3 serdes LAN_SDS_MODE 7, serdes boa: host SerDes auto-detect, rtdrv rtk_port_link_get |
+| `host.sds_mode` | mib-hs LAN_SDS_MODE, 2iy3 proc /proc/lan_sds/lan_sds_cfg, 2c3 proc /proc/lan_sds/lan_sds_cfg, 2iy3 serdes LAN_SDS_MODE 1, 2c3 serdes LAN_SDS_MODE 1, 2iy3 serdes LAN_SDS_MODE 2, 2c3 serdes LAN_SDS_MODE 2, 2iy3 serdes LAN_SDS_MODE 3, 2c3 serdes LAN_SDS_MODE 3, 2iy3 serdes LAN_SDS_MODE 4, 2c3 serdes LAN_SDS_MODE 4, 2iy3 serdes LAN_SDS_MODE 5, 2c3 serdes LAN_SDS_MODE 5, 2iy3 serdes LAN_SDS_MODE 6, 2c3 serdes LAN_SDS_MODE 6, 2iy3 serdes LAN_SDS_MODE 7, 2c3 serdes LAN_SDS_MODE 7, rtdrv rtk_port_link_get |
 | `management.vlan` | 2iy3 mib-cs LAN_VLAN_ID1 |
 | `ntp.servers` | 2iy3 mib-cs NTP_ENABLED, 2iy3 mib-cs NTP_SERVER_HOST1, 2iy3 mib-cs NTP_SERVER_HOST2, 2iy3 mib-cs NTP_SERVER_ID |
 | `omci.log` | mib-cs OMCI_LOGFILE |
@@ -125,6 +119,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | `pon.link_drop.enable,pon.link_drop.grace,pon.link_drop.hold_down` | odi host link drop while the PON is down |
 | `pon.recovery.enable,pon.recovery.stall,pon.recovery.max_backoff` | odi PON stall recovery (stuck in O2..O4: omci_app restart, PON re-activation, backoff) |
 | `metrics.enable,metrics.listen,metrics.port,metrics.allowed_sources` | odi Prometheus /metrics (plain HTTP, GET only) |
+| `host.sds_mode,host.sds_try_2g5` | serdes boa: host SerDes auto-detect |
 | `pon.recovery.enable` | rtdrv rtk_gpon_activate, rtdrv rtk_gpon_deActivate |
 | `pon.link_drop.enable` | rtdrv rtk_port_adminEnable_get, rtdrv rtk_port_adminEnable_set |
 | `switch.learning_limit` | 2iy3 rtdrv rtk_rg_softwareSourceAddrLearningLimit_get, 2iy3 rtdrv rtk_rg_softwareSourceAddrLearningLimit_set |
@@ -350,8 +345,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | 2iy3 | daemon | no calibration file on the 2IY3: does nothing | rtkbosa -c |
 | both | daemon | settings store, router netlink, web UI, PPP, DHCP, DNS, telnet: replaced or router-only | configd, systemd, boa, spppd, udhcpd, dnsmasq, inetd/telnetd, login |
 | both | daemon | factory reset by fibre replug: gone deliberately | Fiber Reset (replug 5-6 times) |
-| 2iy3 | serdes | shelved: no 2.5G host; lockout risk (a forced mode the host does not take leaves no link and no management). The 2IY3 boa prints 2500Mbps for 4 (2.5G forced, AN off; 2500BASE-X or HSGMII unconfirmed); host.sds_mode = auto still passes through it, as stock does | LAN_SDS_MODE 4 |
-| 2c3 | serdes | shelved: lockout risk, as on the 2IY3; the 2C3 boa prints "change to sgmii force mode" for it and no 2500 speed; host.sds_mode = auto still passes through it, as stock does | LAN_SDS_MODE 4 |
+| both | serdes | the SerDes off (2IY3 kernel: mode field 31): no host links; stock's boot value before boa's search | LAN_SDS_MODE 0 |
 | both | rtdrv | internal plumbing of OMCI/RG rules; no user meaning | rtk_acl_dbgHitReason_get, rtk_acl_dbgInfo_get, rtk_acl_fieldSelect_get, rtk_acl_igrPermitState_get, rtk_acl_igrRuleEntry_get, rtk_acl_igrRuleMode_get, rtk_acl_igrState_get, rtk_acl_igrUnmatchAction_get, rtk_acl_ipRange_get, rtk_acl_packetLengthRange_get, rtk_acl_portRange_get, rtk_acl_template_get, rtk_acl_vidRange_get, rtk_classify_cfPri2Dscp_get, rtk_classify_cfSel_get, rtk_classify_cfgEntry_get, rtk_classify_defaultWanIf_get, rtk_classify_entryNumPattern1_get, rtk_classify_ipRange_get, rtk_classify_permit_sel_get, rtk_classify_portRange_get, rtk_classify_templateCfgPattern0_get, rtk_classify_trapPri_get, rtk_classify_unmatchAction_ds_get, rtk_classify_unmatchAction_get, rtk_classify_us1pRemarkPrior_get, rtk_cpu_awarePortMask_get, rtk_cpu_tagAwareByPort_get, rtk_cpu_tagAware_get, rtk_cpu_tagFormat_get, rtk_cpu_trapInsertTagByPort_get, rtk_cpu_trapInsertTag_get, rtk_qos_1pPriRemapGroup_get, rtk_qos_1pRemarkEnable_get, rtk_qos_1pRemarkGroup_get, rtk_qos_dscp2DscpRemarkGroup_get, rtk_qos_dscpPriRemapGroup_get, rtk_qos_dscpRemarkEnable_get, rtk_qos_dscpRemarkGroup_get, rtk_qos_fwd2CpuPriRemap_get, rtk_qos_portDot1pRemarkSrcSel_get, rtk_qos_portDscpRemarkSrcSel_get, rtk_qos_portPriMap_get, rtk_qos_portPriSelGroup_get, rtk_qos_portPri_get, rtk_qos_priMap_get, rtk_qos_priSelGroup_get, rtk_qos_schedulingQueue_get, rtk_qos_schedulingType_get, rtk_trap_cpuTrapHashMask_get, rtk_trap_cpuTrapHashPort_get, rtk_trap_cpuTrapHashState_get, rtk_trap_igmpCtrlPkt2CpuEnable_get, rtk_trap_ipMcastPkt2CpuEnable_get, rtk_trap_l2McastPkt2CpuEnable_get, rtk_trap_mldCtrlPkt2CpuEnable_get, rtk_trap_oamPduAction_get, rtk_trap_oamPduPri_get, rtk_trap_portIgmpMldCtrlPktAction_get, rtk_trap_portOamPduAction_get, rtk_trap_reasonTrapToCpuPriority_get, rtk_trap_rmaAction_get, rtk_trap_rmaPri_get, rtk_trap_uniTrapPriorityEnable_get, rtk_trap_uniTrapPriorityPriority_get |
 | both | rtdrv | programmed by omci_app/pf_rg from the OLT provisioning; a static key would be overwritten or break the OMCI flows | rtk_acl_fieldSelect_set, rtk_acl_igrPermitState_set, rtk_acl_igrRuleEntry_add, rtk_acl_igrRuleEntry_del, rtk_acl_igrRuleEntry_delAll, rtk_acl_igrRuleMode_set, rtk_acl_igrState_set, rtk_acl_igrUnmatchAction_set, rtk_acl_init, rtk_acl_ipRange_set, rtk_acl_packetLengthRange_set, rtk_acl_portRange_set, rtk_acl_template_set, rtk_acl_vidRange_set, rtk_classify_cfPri2Dscp_set, rtk_classify_cfSel_set, rtk_classify_cfgEntry_add, rtk_classify_cfgEntry_del, rtk_classify_defaultWanIf_set, rtk_classify_entryNumPattern1_set, rtk_classify_init, rtk_classify_ipRange_set, rtk_classify_permit_sel_set, rtk_classify_portRange_set, rtk_classify_templateCfgPattern0_set, rtk_classify_trapPri_set, rtk_classify_unmatchAction_ds_set, rtk_classify_unmatchAction_set, rtk_classify_us1pRemarkPrior_set, rtk_cpu_awarePortMask_set, rtk_cpu_init, rtk_cpu_tagAwareByPort_set, rtk_cpu_tagAware_set, rtk_cpu_tagFormat_set, rtk_cpu_trapInsertTagByPort_set, rtk_cpu_trapInsertTag_set, rtk_qos_1pPriRemapGroup_set, rtk_qos_1pRemarkEnable_set, rtk_qos_1pRemarkGroup_set, rtk_qos_dscp2DscpRemarkGroup_set, rtk_qos_dscpPriRemapGroup_set, rtk_qos_dscpRemarkEnable_set, rtk_qos_dscpRemarkGroup_set, rtk_qos_fwd2CpuPriRemap_set, rtk_qos_init, rtk_qos_portDot1pRemarkSrcSel_set, rtk_qos_portDscpRemarkSrcSel_set, rtk_qos_portPriMap_set, rtk_qos_portPriSelGroup_set, rtk_qos_portPri_set, rtk_qos_priMap_set, rtk_qos_priSelGroup_set, rtk_qos_schedulingQueue_set, rtk_qos_schedulingType_set, rtk_svlan_c2s_add, rtk_svlan_c2s_del, rtk_svlan_create, rtk_svlan_deiKeepState_set, rtk_svlan_destroy, rtk_svlan_dmacVidSelForcedState_set, rtk_svlan_dmacVidSelState_set, rtk_svlan_enhancedFidEnable_set, rtk_svlan_enhancedFid_set, rtk_svlan_extPortPvid_set, rtk_svlan_fidEnable_set, rtk_svlan_fid_set, rtk_svlan_init, rtk_svlan_ipmc2s_add, rtk_svlan_ipmc2s_del, rtk_svlan_l2mc2s_add, rtk_svlan_l2mc2s_del, rtk_svlan_lookupType_set, rtk_svlan_memberPortEntry_set, rtk_svlan_memberPort_set, rtk_svlan_portSvid_set, rtk_svlan_priorityRef_set, rtk_svlan_priority_set, rtk_svlan_servicePort_set, rtk_svlan_sp2cPriority_add, rtk_svlan_sp2cUnmatchCtagging_set, rtk_svlan_sp2c_add, rtk_svlan_sp2c_del, rtk_svlan_svlanFunctionEnable_set, rtk_svlan_tpidEnable_set, rtk_svlan_tpidEntry_set, rtk_svlan_trapPri_set, rtk_svlan_unmatchAction_set, rtk_svlan_untagAction_set, rtk_trap_cpuTrapHashMask_set, rtk_trap_cpuTrapHashPort_set, rtk_trap_cpuTrapHashState_set, rtk_trap_igmpCtrlPkt2CpuEnable_set, rtk_trap_init, rtk_trap_ipMcastPkt2CpuEnable_set, rtk_trap_l2McastPkt2CpuEnable_set, rtk_trap_mldCtrlPkt2CpuEnable_set, rtk_trap_oamPduAction_set, rtk_trap_oamPduPri_set, rtk_trap_portIgmpMldCtrlPktAction_set, rtk_trap_portOamPduAction_set, rtk_trap_reasonTrapToCpuPriority_set, rtk_trap_rmaAction_set, rtk_trap_rmaPri_set, rtk_trap_uniTrapPriorityEnable_set, rtk_trap_uniTrapPriorityPriority_set, rtk_vlan_cfiKeepEnable_set, rtk_vlan_create, rtk_vlan_destroy, rtk_vlan_destroyAll, rtk_vlan_extPortProtoVlan_set, rtk_vlan_extPortPvid_set, rtk_vlan_extPort_set, rtk_vlan_extPortmaskCfg_set, rtk_vlan_extPortmaskIndex_set, rtk_vlan_fidMode_set, rtk_vlan_fid_set, rtk_vlan_init, rtk_vlan_keepType_set, rtk_vlan_leaky_set, rtk_vlan_lutSvlanHashState_set, rtk_vlan_policingEnable_set, rtk_vlan_policingMeterIdx_set, rtk_vlan_portAcceptFrameType_set, rtk_vlan_portEgrTagKeepType_set, rtk_vlan_portFid_set, rtk_vlan_portIgrFilterEnable_set, rtk_vlan_portLeaky_set, rtk_vlan_portPriority_set, rtk_vlan_portProtoVlan_set, rtk_vlan_port_set, rtk_vlan_priorityEnable_set, rtk_vlan_priority_set, rtk_vlan_protoGroup_set, rtk_vlan_reservedVidAction_set, rtk_vlan_stg_set, rtk_vlan_tagModeIp4mc_set, rtk_vlan_tagModeIp6mc_set, rtk_vlan_tagMode_set, rtk_vlan_transparentEnable_set |
 | both | rtdrv | 802.1X port authentication: the host/router side; a GPON ONU authenticates by serial/PLOAM/LOID | rtk_dot1x_guestVlanBehavior_get, rtk_dot1x_guestVlanBehavior_set, rtk_dot1x_guestVlan_get, rtk_dot1x_guestVlan_set, rtk_dot1x_init, rtk_dot1x_macBasedDirection_get, rtk_dot1x_macBasedDirection_set, rtk_dot1x_macBasedEnable_get, rtk_dot1x_macBasedEnable_set, rtk_dot1x_portBasedAuthStatus_get, rtk_dot1x_portBasedAuthStatus_set, rtk_dot1x_portBasedDirection_get, rtk_dot1x_portBasedDirection_set, rtk_dot1x_portBasedEnable_get, rtk_dot1x_portBasedEnable_set, rtk_dot1x_trapPri_get, rtk_dot1x_trapPri_set, rtk_dot1x_unauthPacketOper_get, rtk_dot1x_unauthPacketOper_set |

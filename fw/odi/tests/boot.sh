@@ -116,12 +116,11 @@ has 'sds_mode = "auto"' "$T/cfg/odi.toml"
 has 'olt_mode = "huawei"' "$T/cfg/odi.toml"
 has 'mode = "pvid"' "$T/cfg/odi.toml"
 absent "$T/run/config-unmounted"
-# the host MAC as the stock bring-up left it, for host.* auto (fake: not
-# forced; 1000 full, pause on, link down, nway on)
-has '^0 2 1 0 0 1 1 1 0 0 0 0$' "$T/run/host-force"
-# auto boots in 0, what stock 2IY3's runlansds.sh writes (its
-# LAN_SDS_MODE); boa's search then takes over (odi daemon)
-has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
+# the host MAC as the first SerDes mode left it, for host.* auto (6:
+# forced, 2500; fake: full, pause on, link down, nway on)
+has '^1 5 1 0 0 1 1 1 0 0 0 0$' "$T/run/host-force"
+# auto boots in 6, the short 2.5G try; the search goes on in odi daemon
+has 'write /proc/lan_sds/lan_sds_cfg 6' "$T/log"
 # the host name (system.hostname's default) right after the config, before
 # the host SerDes and every later step (the debug image arms the watchdog
 # earlier, before the config is read)
@@ -133,7 +132,7 @@ if [ "$order" = "/proc/sys/kernel/hostname,/proc/lan_sds/lan_sds_cfg," ]; then o
 lacks 'reg set 0xbb021808' "$T/log"
 # stock runlansds.sh: sfp_app 1 right after the SerDes mode
 order=$(grep 'write /proc/lan_sds/' "$T/log" | tr '\n' ,)
-if [ "$order" = "write /proc/lan_sds/lan_sds_cfg 0,write /proc/lan_sds/sfp_app 1," ]; then ok; else bad "lan_sds writes: $order"; fi
+if [ "$order" = "write /proc/lan_sds/lan_sds_cfg 6,write /proc/lan_sds/sfp_app 1," ]; then ok; else bad "lan_sds writes: $order"; fi
 has 'write /proc/rg/proc_to_pipe 1' "$T/log"
 has 'insmod /lib/modules/omcidrv.ko' "$T/log"
 has 'insmod /lib/modules/pf_rg.ko' "$T/log"
@@ -362,7 +361,7 @@ run 0 init
 has 'startup config restored' "$T/out"
 same "$T/cfg/odi.toml" "$T/prev"
 lacks '^reboot' "$T/log"
-has 'write /proc/lan_sds/lan_sds_cfg 0' "$T/log"
+has 'write /proc/lan_sds/lan_sds_cfg 6' "$T/log"
 lacks 'lan_sds_cfg 1' "$T/log"
 lacks 'reg set 0xbb021808' "$T/log"
 
@@ -447,7 +446,7 @@ rm "$T/cfg/lastgood.xml"
 reboot
 run 0 init
 : >"$T/log"
-run 0 daemon --passes 10
+FAKE_SDS_MODE=6 FAKE_HOST_MODE=6 run 0 daemon --passes 10
 has 'odi daemon: started' "$T/out"
 has 'odi daemon: stopped' "$T/out"
 lacks 'omci_restart\|set \|^rg ' "$T/log"
@@ -1365,93 +1364,151 @@ run 0 unset switch.enforce_mac_table
 run 0 unset switch.learning_limit
 run 0 config apply --confirm 5m
 run 0 config confirm
-# host.sds_mode = auto (the default): stock boa's host SerDes search
-# (2IY3 boa 40bff4..40c334). Every 21 s while there is no host link (the
-# daemon's clock: 2 s a pass here), the next of 1, 3, 4, 7; 1 comes with
-# the register write 0x021808 = 0x70e0. A host link is the port link and
-# the SerDes status register (0x021a78, read twice, the second read
-# decides) at 0x111. Nothing for a fixed mode or while the link is up.
-# $FAKE_SDS_SEQ has one letter a register read, so two a check.
+# host.sds_mode = auto (the default): the host SerDes search (sds.h; its
+# order, times and hosts are unit_sds.c's). The fake host links in
+# $FAKE_HOST_MODE and only locks the SerDes in $FAKE_HOST_LOCK; the
+# daemon's clock is 2 s every other pass.
 mkdir -p "$T/auto"
 printf '[host]\nsds_mode = "sgmii-mac"\n' >"$T/auto/odi.toml"
 export ODI_CONFIG_DIR="$T/auto" ODI_RUN_DIR="$T/auto/run"
-sds() {
+sds() { # a boot's daemon, without odi init's word
 	rm -rf "${T:?}/auto/run"
 	: >"$T/log"
 	run 0 daemon --passes "$1"
 }
-steps() { grep -o 'lan_sds_cfg [0-9]' "$T/log" | tr -d '\n'; }
-FAKE_HOST_DOWN=1 sds 70
-lacks 'lan_sds_cfg' "$T/log"
+steps() { grep -o 'lan_sds_cfg [0-9]' "$T/log" | cut -d' ' -f2 | tr -d '\n'; }
+is_steps() { if [ "$(steps)" = "$1" ]; then ok; else bad "$2: $(steps), want $1"; cat "$T/out" >&2; fi; }
+FAKE_HOST_MODE=7 sds 70
+is_steps '' "a fixed mode stays"
 lacks 'reg get' "$T/log"
+absent "$T/auto/odi.sds"
 : >"$T/auto/odi.toml"
-sds 70
-lacks 'lan_sds_cfg' "$T/log"
-has 'host link up in LAN_SDS_MODE 0' "$T/out"
-FAKE_HOST_DOWN=1 sds 70
-has 'no host link in LAN_SDS_MODE 0 (port down): LAN_SDS_MODE 1' "$T/out"
-has 'no host link in LAN_SDS_MODE 3 (port down): LAN_SDS_MODE 4' "$T/out"
-if [ "$(steps)" = "lan_sds_cfg 1lan_sds_cfg 3lan_sds_cfg 4" ]; then ok; else bad "auto order"; cat "$T/log" >&2; fi
-if [ "$(grep -c 'reg set 0xbb021808 0x000070e0' "$T/log")" = 1 ]; then ok; else bad "one 0x021808 write"; fi
-# the full cycle wraps: 7, then 1 again
-FAKE_HOST_DOWN=1 sds 110
-if [ "$(steps)" = "lan_sds_cfg 1lan_sds_cfg 3lan_sds_cfg 4lan_sds_cfg 7lan_sds_cfg 1" ]; then ok; else bad "auto wrap"; cat "$T/log" >&2; fi
-# the port says up but the SerDes status register is not 0x111: no host
-# link, as boa's sfp_port_linkstatus_get; read twice a check
-FAKE_SDS_SEQ=d sds 24
-if [ "$(grep -c 'reg get 0xbb021a78' "$T/log")" = 2 ]; then ok; else bad "two register reads"; cat "$T/log" >&2; fi
-has 'no host link in LAN_SDS_MODE 0 (port up, SerDes status 0x00000000): LAN_SDS_MODE 1' "$T/out"
-# only the second read counts: a latched down in the first is not
-FAKE_SDS_SEQ='du' sds 24
-has 'host link up in LAN_SDS_MODE 0' "$T/out"
-lacks 'lan_sds_cfg' "$T/log"
-# 0x111 at the next check: up, in the mode it stepped to
-FAKE_SDS_SEQ=dddu sds 46
-has 'host link up in LAN_SDS_MODE 1' "$T/out"
-# the link appears after the second step: the search stops there, for
-# good (an AN mode is not re-checked while the port stays up)
-FAKE_PORT_SEQ=ddu sds 200
-has 'host link up in LAN_SDS_MODE 3' "$T/out"
-if [ "$(steps)" = "lan_sds_cfg 1lan_sds_cfg 3" ]; then ok; else bad "search stops on link"; cat "$T/log" >&2; fi
-lacks 'set 11439' "$T/log"
-# the port links only once boa's 0x021808 write is made (with mode 1):
-# up in 1, and the search stays there
-FAKE_PORT_NEEDS_FIBER_REG=1 sds 200
-has 'host link up in LAN_SDS_MODE 1' "$T/out"
-if [ "$(steps)" = "lan_sds_cfg 1" ]; then ok; else bad "fibre write links"; cat "$T/log" >&2; fi
-# linked in a forced mode (4 or 7), boa re-checks every 21 s: a SerDes
-# that goes down there is no host link, and the search goes on
-FAKE_SDS_SEQ=dddddddduuuudd sds 134
-has 'host link up in LAN_SDS_MODE 7' "$T/out"
-has 'host link down in LAN_SDS_MODE 7 (port up, SerDes status 0x00000000)' "$T/out"
-has 'no host link in LAN_SDS_MODE 7 (port up, SerDes status 0x00000000): LAN_SDS_MODE 1' "$T/out"
-# linked, then the SerDes goes down while the port stays up: boa turns
-# port 0 off and on, once 61 s have passed since the last such check
-FAKE_SDS_SEQ=uudd sds 64
-has 'host link up in LAN_SDS_MODE 0' "$T/out"
-has 'SerDes status 0x00000000: port 0 off and on' "$T/out"
-if [ "$(grep -c 'set 11439 len 260' "$T/log")" = 2 ]; then ok; else bad "one port flap"; cat "$T/log" >&2; fi
-# an established link that drops: the search starts over at 1
-FAKE_PORT_SEQ=uud sds 46
-has 'host link lost in LAN_SDS_MODE 0' "$T/out"
-has 'no host link in LAN_SDS_MODE 0 (port down): LAN_SDS_MODE 1' "$T/out"
-# a register read that fails: not linked, as boa (its diag leaves no
-# 0x00000111 to compare); said once, then every 30th in a row
-FAKE_REG_FAIL=1 sds 70
+# nothing kept, a 1G host without auto-negotiation: each mode is written
+# once, 0 never, and 7 is kept after three minutes
+FAKE_HOST_MODE=7 sds 80
+is_steps 61347 "the first search"
+has 'host SerDes: no link in 2500base-x (6) (port up, SerDes status 0x00000100, 0 frames): trying 1000base-x (1) for 21 s (the search)' "$T/out"
+has 'host SerDes: no link in 1000base-x (1) (port down, 0 frames): trying sgmii-mac (3) for 21 s (the search)' "$T/out"
+has 'host SerDes: link up in sgmii-force (7), from the search (port up, SerDes status 0x00000111, ' "$T/out"
+absent "$T/auto/odi.sds"
+# 1 and 3 undo what a forced mode before them left: the MAC force, 2.5G's
+# line rate (bit 19 alone; not there after a 7), and boa's 0x021808
+order=$(grep -o 'lan_sds_cfg [0-9]\|reg set 0x[0-9a-f]* 0x[0-9a-f]*' "$T/log" | sed 's/.*lan_sds_cfg //; s/reg set 0xbb//' | tr '\n' ,)
+if [ "$order" = "6,1,0001b4 0x00000000,02d8b8 0x00000005,021808 0x000070e0,3,0001b4 0x00000000,021808 0x000070e0,4,7," ]; then ok; else bad "register writes: $order"; fi
+FAKE_HOST_MODE=7 sds 262
+has 'host SerDes: sgmii-force (7) linked for 180 s: kept for the next boot' "$T/out"
+has '^sgmii-force$' "$T/auto/odi.sds"
+# the next boot: odi init writes 6, and the short try counts from there
+rm -rf "${T:?}/auto/run"
+: >"$T/log"
+printf '[identity]\ngpon_sn = "WXYZ00000001"\n' >"$T/auto/odi.toml"
+run 0 init
+is_steps 6 "odi init's mode"
+has 'odi init:   host SerDes: 2500base-x (6) for 5 s: the 2.5G try; kept from an earlier boot: sgmii-force' "$T/out"
+run 0 show status
+has '^host serdes 1000base-x (1), configured auto, searching; kept for the next boot: sgmii-force$' "$T/out"
+: >"$T/log"
+FAKE_HOST_MODE=7 run 0 daemon --passes 40
+is_steps 7 "the kept mode after the try"
+has 'trying sgmii-force (7) for 21 s (the mode an earlier boot kept)' "$T/out"
+has 'link up in sgmii-force (7), from the mode an earlier boot kept' "$T/out"
+run 0 show status
+has '^host serdes .*, configured auto, linked; kept for the next boot: sgmii-force$' "$T/out"
+# a daemon started again goes on with the mode that runs
+: >"$T/log"
+FAKE_SDS_MODE=7 FAKE_HOST_MODE=7 run 0 daemon --passes 4
+has 'link up in sgmii-force (7), from the search' "$T/out"
+is_steps '' "a restarted daemon writes no mode"
+# time passed since odi init's write is part of the step
+rm -rf "${T:?}/auto/run"
+run 0 init
+awk '{ $4 -= 30000; print }' "$T/auto/run/host-sds" >"$T/c" && mv "$T/c" "$T/auto/run/host-sds"
+: >"$T/log"
+FAKE_HOST_MODE=7 run 0 daemon --passes 2
+is_steps 7 "a late daemon ends the try at once"
+# the kept 2.5G mode comes first; no try with host.sds_try_2g5 = 0
+echo hisgmii-phy >"$T/auto/odi.sds"
+rm -rf "${T:?}/auto/run"
+: >"$T/log"
+run 0 init
+is_steps 4 "a kept 2.5G mode"
+echo sgmii-mac >"$T/auto/odi.sds"
+printf '[identity]\ngpon_sn = "WXYZ00000001"\n[host]\nsds_try_2g5 = 0\n' >"$T/auto/odi.toml"
+rm -rf "${T:?}/auto/run"
+: >"$T/log"
+run 0 init
+is_steps 3 "no try"
+# garbage in odi.sds: said, ignored, replaced when a mode has held
+echo mode6 >"$T/auto/odi.sds"
+: >"$T/auto/odi.toml"
+printf '[identity]\ngpon_sn = "WXYZ00000001"\n' >"$T/auto/odi.toml"
+rm -rf "${T:?}/auto/run"
+run 0 init
+has 'odi init:   .*/odi.sds holds no mode of the search: ignored' "$T/out"
+has 'kept from an earlier boot: none' "$T/out"
+run 0 show status
+has 'kept for the next boot: unusable odi.sds' "$T/out"
+FAKE_HOST_MODE=1 run 0 daemon --passes 220
+has '^1000base-x$' "$T/auto/odi.sds"
+# without the config partition nothing is kept
+rm -rf "$T/auto/odi.sds" "${T:?}/auto/run"
+mkdir -p "$T/auto/run"
+echo 1 >"$T/auto/run/config-unmounted"
+FAKE_HOST_MODE=1 run 0 daemon --passes 220
+has 'host SerDes: keeping 1000base-x in .*/odi.sds: ' "$T/out"
+absent "$T/auto/odi.sds"
+: >"$T/auto/odi.toml"
+# 7 kept, and a host that waits for auto-negotiation: SerDes link without
+# a frame is no link, and the search reaches 1
+echo sgmii-force >"$T/auto/odi.sds"
+FAKE_HOST_MODE=1 FAKE_HOST_LOCK=7 sds 70
+is_steps 6761 "a host that negotiates"
+has 'no link in sgmii-force (7) (port up, SerDes status 0x00000111, 0 frames)' "$T/out"
+has 'link up in 1000base-x (1), from the search' "$T/out"
+# a host that never sends: a round, then its mode is held
+rm -f "$T/auto/odi.sds"
+FAKE_HOST_MODE=7 FAKE_QUIET=1 sds 300
+is_steps 61347 "a quiet host"
+has 'staying in sgmii-force (7) for 300 s: SerDes link there, but no frames from the host' "$T/out"
+run 0 show status
+has 'configured auto, SerDes linked, no frames from the host; kept' "$T/out"
+absent "$T/auto/odi.sds"
+# failed reads are no link; said once, then every 30th in a row
+FAKE_REG_FAIL=1 FAKE_HOST_MODE=1 sds 40
 has 'the SerDes status register read failed (1 in a row)' "$T/out"
 lacks 'failed (2 in a row)' "$T/out"
-has 'no host link in LAN_SDS_MODE 0 (port up, SerDes status unreadable): LAN_SDS_MODE 1' "$T/out"
-lacks 'host link up' "$T/out"
-# rtk_port_link_get that fails: no host link, as boa's "Link Down return
-# err", and the search steps; never a silent pass
+has 'no link in 2500base-x (6) (port up, SerDes status unreadable, 0 frames)' "$T/out"
+has 'register 0xbb02d8b8 read failed: ' "$T/out"
+lacks 'link up' "$T/out"
 FAKE_LINK_FAIL=1 sds 70
 has 'rtk_port_link_get failed (1 in a row)' "$T/out"
-has 'no host link in LAN_SDS_MODE 0 (port unreadable): LAN_SDS_MODE 1' "$T/out"
-if [ "$(steps)" = "lan_sds_cfg 1lan_sds_cfg 3lan_sds_cfg 4" ]; then ok; else bad "steps on a failed read"; cat "$T/log" >&2; fi
-# the fiber register write fails: said, and the search goes on
-FAKE_REGSET_FAIL=1 FAKE_HOST_DOWN=1 sds 46
-has 'odi daemon: register 0xbb021808 = 0x70e0 failed: ' "$T/out"
-if [ "$(steps)" = "lan_sds_cfg 1lan_sds_cfg 3" ]; then ok; else bad "steps on a failed write"; cat "$T/log" >&2; fi
+has 'no link in 2500base-x (6) (port unreadable, 0 frames)' "$T/out"
+is_steps 6134 "steps on a failed read"
+# a register write that fails: said, and the search goes on
+FAKE_REGSET_FAIL=1 FAKE_HOST_DOWN=1 sds 40
+has 'odi daemon: register 0xbb0001b4 = 0x0 failed: .*; register 0xbb021808 = 0x70e0 failed: ' "$T/out"
+is_steps 613 "steps on a failed write"
+# linked in 1 with the port up over a SerDes without link: port 0 off and
+# on, once in 61 s (two register reads a check)
+printf '[host]\nsds_try_2g5 = 0\n' >"$T/auto/odi.toml"
+FAKE_SDS_SEQ=uudd sds 64
+has 'link up in 1000base-x (1)' "$T/out"
+has 'SerDes status 0x00000000: port 0 off and on' "$T/out"
+if [ "$(grep -c 'set 11439 len 260' "$T/log")" = 2 ]; then ok; else bad "one port flap"; cat "$T/log" >&2; fi
+# a host.* key that forces the MAC is set again after each mode, and
+# leaves a 2.5G mode its speed
+printf '[host]\nspeed = "100"\n' >"$T/auto/odi.toml"
+FAKE_HOST_MODE=7 sds 20
+is_steps 61 "host.speed"
+has 'host port forced: 2500 Mb/s' "$T/out"
+has 'host port forced: 100 Mb/s' "$T/out"
+# pon.link_drop holds the port down: no step, no lost link
+printf '[pon.link_drop]\nenable = true\ngrace = 1\nhold_down = 0\n[host]\nsds_try_2g5 = 0\n' >"$T/auto/odi.toml"
+FAKE_HOST_MODE=1 FAKE_PON_OUT='10 200' ODI_DAEMON_TICK_MS=100 sds 50
+has 'link up in 1000base-x (1)' "$T/out"
+has 'set 11439 len 260' "$T/log"
+lacks 'link lost' "$T/out"
+is_steps 1 "the search while the port is held down"
 # a fixed 1000base-x whose register write fails: odi init says so and
 # counts it as a failed step
 printf '[identity]\ngpon_sn = "WXYZ00000001"\n[host]\nsds_mode = "1000base-x"\n' >"$T/auto/odi.toml"

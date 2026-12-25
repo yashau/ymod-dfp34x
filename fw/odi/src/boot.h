@@ -68,19 +68,17 @@ int mgmt_trap_present(const struct hw *h);
  * pfx; returns the number of steps that failed. */
 int rg_lan_apply(const struct hw *h, const struct cfg *c, int vlan, const char *pfx, FILE *o);
 
-/* Put the host SerDes in LAN_SDS_MODE mode as stock boa does: it
- * writes the mode to /proc/lan_sds/lan_sds_cfg, and with 1 ("change to
- * fiber mode") then switch register 0x021808 = 0x70e0 (2IY3 boa
- * 40c240..40c280: system("echo 1 > /proc/lan_sds/lan_sds_cfg"), then
- * system("diag register set 0x021808 0x000070e0"); boa has no other
- * 0x021808 write and no register write with 3, 4 or 7). odi init (the
- * boot's mode, fixed or auto's 0) and odi daemon's auto search both
- * set the mode through here, so a fixed 1000base-x gets the same
- * writes as the search's 1. Both writes are made even when the first
- * fails, as boa's two system() calls are. Returns the number of writes
- * that failed and says what failed into err (empty if none). */
+/* Put the host SerDes in LAN_SDS_MODE mode: /proc/lan_sds/lan_sds_cfg,
+ * and with 1 register 0x021808 = 0x70e0 after it, as stock boa does
+ * (2IY3 boa 40c240..40c280, "change to fiber mode").
+ * search: host.sds_mode = auto, where any mode may follow any other. The
+ * kernel's 1 and 3 keep the MAC force, the 2.5G line rate and 0x021808 =
+ * 0x71e0 of a 4, 6 or 7 before them, so those are undone here (stock boa
+ * reaches 1 only from 7, which has cleared the line rate). Every write is
+ * made even when one fails. Returns the number that failed and says
+ * which into err (empty if none). */
 #define SDS_MODE_FIBER 1
-int sds_mode_set(const struct hw *h, int mode, char *err, size_t cap);
+int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap);
 
 /* exec dropbear with the configured port and host key; returns only on
  * failure. */

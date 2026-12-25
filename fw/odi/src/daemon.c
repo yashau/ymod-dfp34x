@@ -11,9 +11,7 @@
  *   every 2 s   PON link: reset the SerDes CDR while there is signal
  *               without sync (pon.cdr_reset; what stock pondetect does);
  *               a PON state change is logged; host.sds_mode = auto:
- *               stock boa's host SerDes search (pass_sds): every 21 s
- *               without host link (port link and SerDes status), the
- *               next LAN_SDS_MODE of 1, 3, 4, 7
+ *               the host SerDes search (pass_sds, sds.h)
  *   every 5 s   a pending `config apply --confirm`: the MAC check and
  *               the deadline (the timer child is not forked while the
  *               daemon runs)
@@ -87,6 +85,7 @@
 #include "l2hint.h"
 #include "pvid.h"
 #include "safe.h"
+#include "sds.h"
 #include "snmp_agent.h"
 #include "sntp.h"
 #include "util.h"
@@ -106,16 +105,13 @@ struct dstate {
 	long long last_restart;
 	int cdr_resets;  /* in the current no-sync episode */
 	int pon_state;   /* last seen, -1 unknown */
-	/* host.sds_mode = auto, boa's search (pass_sds) */
-	int sds_now;      /* its clock: s since the daemon started */
-	int sds_link;     /* boa's link_status */
-	int sds_idx;      /* the next sds_auto_cycle entry (sfu_mode_status) */
-	int sds_force;    /* the mode written is a forced one (sfp_force_mode) */
-	int sds_mode;     /* the LAN_SDS_MODE written last */
-	int sds_t_mode;   /* the last check (time_sfp_mode) */
-	int sds_t_reg;    /* the last port-flap check (time_sfp_register) */
+	/* host.sds_mode = auto (pass_sds) */
+	struct sds sds;
+	int sds_on;       /* sds has been set up */
+	int sds_now;      /* its clock: s since the daemon started, less pauses */
 	int sds_port_err; /* failed reads in a row, said once */
 	int sds_reg_err;
+	int sds_cnt_err;
 	long long tick_ms; /* 0 under --passes: no real waits */
 	int port_fails;    /* failed adds of eth0.2 to br0 in a row */
  /* the scan of the OLT's VLAN rules (l2hint.h) */
@@ -294,7 +290,7 @@ static void sds_say(FILE *o, const char *fmt, ...) __attribute__((format(printf,
 
 static void sds_say(FILE *o, const char *fmt, ...)
 {
-	char line[200];
+	char line[320];
 	va_list ap;
 
 	va_start(ap, fmt);
@@ -356,108 +352,163 @@ static int sds_reg(const struct hw *h, struct dstate *d, FILE *o, uint32_t *v)
 	return *v == RT_SDS_LINK_UP;
 }
 
-/* boa's two-part host link check: the port link and the SerDes status
- * register, both read, as boa reads both. A port link read that fails
- * counts as no link, as boa's "Link Down return err". Says what it saw
- * into why. rt_host_link (the trial guard's check) is the same reads
- * and the same words, without the failure log. */
-static int sds_linked(const struct hw *h, struct dstate *d, FILE *o, char *why, size_t cap)
+/* The host's frame count (rt_host_frames): 0, or -1 when the read
+ * failed, which is logged. */
+static int sds_count(const struct hw *h, struct dstate *d, FILE *o, uint64_t *n)
 {
-	uint32_t v;
-	int p = sds_port(h, d, o), r;
+	int rc;
 
-	if (p != 1) {
-		snprintf(why, cap, "port %s", p ? "unreadable" : "down");
-		return 0;
+	if ((rc = rt_host_frames(&h->rt.ro, n))) {
+		sds_fail(o, &d->sds_cnt_err, "the host port's frame counters", rc);
+		return -1;
 	}
-	r = sds_reg(h, d, o, &v);
-	if (r < 0)
-		snprintf(why, cap, "port up, SerDes status unreadable");
-	else
-		snprintf(why, cap, "port up, SerDes status 0x%08x", (unsigned)v);
-	return r == 1;
+	sds_ok(o, &d->sds_cnt_err, "the host port's frame counters");
+	return 0;
 }
 
-/* boa's step: the next of 1, 3, 4, 7, with the register write that
- * comes with 1 (sds_mode_set); 4 and 7 are forced modes, which boa keeps checking
- * while linked. */
-static void sds_step(const struct hw *h, struct dstate *d, FILE *o, const char *why)
+/* Write the search's mode. The MAC force that goes with it is the state
+ * host.* = auto stands for (port_snapshot); a host.* key that forces the
+ * port goes on top again. */
+static void sds_write(const struct hw *h, struct dstate *d, FILE *o)
 {
-	char e[200];
-	int m = sds_auto_cycle[d->sds_idx];
+	uint64_t n = 0;
+	char e[320];
 
-	sds_say(o, "no host link in LAN_SDS_MODE %d (%s): LAN_SDS_MODE %d", d->sds_mode, why, m);
-	if (sds_mode_set(h, m, e, sizeof(e)))
+	if (sds_mode_set(h, d->sds.mode, 1, e, sizeof(e)))
 		sds_say(o, "%s", e);
-	d->sds_mode = m;
-	d->sds_force = m == 4 || m == 7;
-	d->sds_idx = (d->sds_idx + 1) % SDS_AUTO_N;
+	unlink(odi_path(P_HOSTFORCE));
+	(void)port_snapshot(&h->rt.ro, o);
+	if (port_forced(&ca))
+		(void)apply_port(&ca, &h->rt, o);
+	(void)sds_count(h, d, o, &n);
+	sds_written(&d->sds, n);
 }
 
-/* host.sds_mode = auto, every 2 s: stock boa's host SerDes search (2IY3
- * boa main loop 40bff4..40c334), on the daemon's own clock from its
- * start (boa counts from its own start, one SIGALRM a second).
- *
- * Linked: the port link is read each pass; a port that goes down is a
- * lost link, and the search starts over at 1 (boa also resets port 0's
- * MIB counters there; odi does not: they are its counters too). Every
- * 61 s, a port that says up while the SerDes status register says not
- * linked is turned off and on (rtk_port_adminEnable_set 0, 1 s, 1).
- *
- * Every 21 s while not linked, or linked in a forced mode (4, 7): the
- * two-part check; linked, or the next step.
- *
- * Nothing while the host link drop holds the port down (pon.link_drop):
- * that down is odi's own, not the host's. */
+static void sds_state(const struct sds *s, FILE *o)
+{
+	if (sds_publish(s, mono_ms()))
+		fprintf(o, "odi daemon: %s: %s\n", odi_path(P_SDSST), strerror(errno));
+}
+
+/* The search as odi init left it, its step counted from odi init's
+ * write; or as an odi daemon before this one did. */
+static void sds_begin(const struct hw *h, struct dstate *d, FILE *o)
+{
+	int try_s = (int)cfg_int(&ca, K("host.sds_try_2g5")), kept = sds_load();
+	long long ms = 0, gone;
+	struct sds was;
+
+	d->sds_on = 1;
+	if (kept < 0)
+		kept = 0; /* odi init has said so */
+	sds_start(&d->sds, try_s, kept);
+	if (sds_read(&was, &ms)) {
+		sds_say(o, "host SerDes: no word from odi init: %s (%d)",
+			sds_mode_name(d->sds.mode), d->sds.mode);
+		sds_write(h, d, o);
+	} else if (was.state == SS_INIT && was.mode == d->sds.mode) {
+		gone = (mono_ms() - ms) / 1000;
+		d->sds.at = gone > 0 && gone < 3600 ? -(int)gone : 0;
+		d->sds.base = was.base;
+	} else {
+		sds_resume(&d->sds, was.mode, kept, was.base);
+	}
+	sds_state(&d->sds, o);
+}
+
+/* What a check saw, for the log. */
+static void sds_why(const struct sds_in *in, uint32_t v, unsigned long long frames, char *b,
+		    size_t cap)
+{
+	char f[40] = "frame count unreadable";
+
+	if (in->frames_ok)
+		snprintf(f, sizeof(f), "%llu frames", frames);
+	if (in->port != 1)
+		snprintf(b, cap, "port %s, %s", in->port ? "unreadable" : "down", f);
+	else if (in->serdes < 0)
+		snprintf(b, cap, "port up, SerDes status unreadable, %s", f);
+	else
+		snprintf(b, cap, "port up, SerDes status 0x%08x, %s", (unsigned)v, f);
+}
+
+/* boa's port flap: off, 1 s, on. */
+static void sds_flap(const struct hw *h, struct dstate *d, uint32_t v, FILE *o)
+{
+	sds_say(o, "host port up but SerDes status 0x%08x: port 0 off and on (%s)", (unsigned)v,
+		sds_mode_name(d->sds.mode));
+	if (ev_port_admin(h, 0))
+		return;
+	if (d->tick_ms) {
+		struct timespec ts = { 1, 0 };
+
+		nanosleep(&ts, NULL);
+	}
+	if (ev_port_admin(h, 1))
+		sds_say(o, "port 0 could not be turned back on");
+}
+
+/* host.sds_mode = auto, every 2 s: the search (sds.h). Nothing while the
+ * host link drop holds the port down (pon.link_drop): that down is odi's
+ * own, not the host's. */
 static void pass_sds(const struct hw *h, struct dstate *d, FILE *o)
 {
-	char why[64];
-	uint32_t v;
+	struct sds *s = &d->sds, was;
+	struct sds_in in;
+	unsigned long long frames;
+	char why[112];
+	uint32_t v = 0;
+	unsigned act;
 
-	if (strcmp(cfg_str(&ca, K("host.sds_mode")), "auto") || ev_stat.link_dropped)
+	if (strcmp(cfg_str(&ca, K("host.sds_mode")), "auto"))
 		return;
+	if (!d->sds_on)
+		sds_begin(h, d, o);
+	if (ev_stat.link_dropped) {
+		sds_pause(s);
+		return;
+	}
 	d->sds_now += 2;
-	if (d->sds_link) {
-		int p = sds_port(h, d, o);
-
-		if (p == 0) {
-			sds_say(o, "host link lost in LAN_SDS_MODE %d; the search starts over at 1",
-				d->sds_mode);
-			d->sds_link = 0;
-			d->sds_idx = 0;
-		} else if (p == 1 && d->sds_now - d->sds_t_reg >= SDS_AUTO_FLAP_S) {
-			/* boa flaps on anything but 0x111, a failed read too */
-			if (sds_reg(h, d, o, &v) != 1) {
-				sds_say(o,
-					"host port up but SerDes status 0x%08x: port 0 off and on "
-					"(LAN_SDS_MODE %d)",
-					(unsigned)v, d->sds_mode);
-				if (ev_port_admin(h, 0) == 0) {
-					if (d->tick_ms) {
-						struct timespec ts = { 1, 0 };
-
-						nanosleep(&ts, NULL);
-					}
-					if (ev_port_admin(h, 1))
-						sds_say(o, "port 0 could not be turned back on");
-				}
-			}
-			d->sds_t_reg = d->sds_now;
-		}
+	memset(&in, 0, sizeof(in));
+	in.now = d->sds_now;
+	in.port = sds_port(h, d, o);
+	in.forced = port_forced(&ca);
+	in.serdes = sds_reg(h, d, o, &v);
+	in.frames_ok = !sds_count(h, d, o, &in.frames);
+	frames = sds_frames(s, &in);
+	was = *s;
+	act = sds_step(s, &in);
+	if (act & SA_FLAP)
+		sds_flap(h, d, v, o);
+	if (act & SA_SET)
+		sds_write(h, d, o);
+	if (s->state != was.state || (act & SA_SET))
+		sds_state(s, o);
+	sds_why(&in, v, frames, why, sizeof(why));
+	if (act & SA_UP)
+		sds_say(o, "host SerDes: link up in %s (%d), from %s (%s)", sds_mode_name(s->mode),
+			s->mode, sds_from[s->from], why);
+	if (act & SA_HOLD)
+		sds_say(o,
+			"host SerDes: %s in %s (%d) (%s); staying in %s (%d) for %d s: SerDes link "
+			"there, but no frames from the host",
+			act & SA_LOST ? "link lost" : "no link", sds_mode_name(was.mode), was.mode,
+			why, sds_mode_name(s->mode), s->mode, s->len);
+	else if (was.paused && (act & SA_SET))
+		sds_say(o, "host SerDes: the port was held down: %s (%d) again for %d s",
+			sds_mode_name(s->mode), s->mode, s->len);
+	else if (act & SA_SET)
+		sds_say(o, "host SerDes: %s in %s (%d) (%s): trying %s (%d) for %d s (%s)",
+			act & SA_LOST ? "link lost" : "no link", sds_mode_name(was.mode), was.mode,
+			why, sds_mode_name(s->mode), s->mode, s->len, sds_from[s->from]);
+	if (act & SA_KEEP) {
+		if (sds_save(s->mode))
+			sds_say(o, "host SerDes: keeping %s in %s: %s", sds_mode_name(s->mode),
+				odi_path(P_SDS), strerror(errno));
+		else
+			sds_say(o, "host SerDes: %s (%d) linked for %d s: kept for the next boot",
+				sds_mode_name(s->mode), s->mode, SDS_KEEP_S);
 	}
-	if (d->sds_now - d->sds_t_mode < SDS_AUTO_STEP_S || (d->sds_link && !d->sds_force))
-		return;
-	d->sds_t_mode = d->sds_now;
-	if (sds_linked(h, d, o, why, sizeof(why))) {
-		if (!d->sds_link)
-			sds_say(o, "host link up in LAN_SDS_MODE %d", d->sds_mode);
-		d->sds_link = 1;
-		return;
-	}
-	if (d->sds_link)
-		sds_say(o, "host link down in LAN_SDS_MODE %d (%s)", d->sds_mode, why);
-	d->sds_link = 0;
-	sds_step(h, d, o, why);
 }
 
 static void pass_omci(const struct hw *h, struct dstate *d, const struct cstate *s, FILE *o)
@@ -1104,7 +1155,6 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo)
 
 	memset(&d, 0, sizeof(d));
 	d.pon_state = -1;
-	d.sds_mode = sds_mode_value("auto"); /* what odi init wrote */
 	d.tick_ms = tick;
 	pr_init(&d.rec);
 #ifdef ODI_DEBUG

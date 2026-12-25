@@ -413,8 +413,8 @@ int import_map(const struct xmlvals *x, struct cfg *c, FILE *warnf)
 	}
 
 	/* Stock boa searches 1, 3, 4, 7 whatever LAN_SDS_MODE holds, so a
-	 * stock stick is in effect on auto. That includes 0, which the 2IY3
-	 * holds: runlansds.sh writes it, then boa's search takes over. */
+	 * stock stick is in effect on auto. That includes 0 (SerDes off),
+	 * which the 2IY3 holds until boa's search takes over. */
 	if ((v = num(x, X_SDS_MODE)) >= 0 && v <= 7)
 		set_s(&ix, "host.sds_mode", "auto", X_SDS_MODE);
 	else if (v >= 0)
