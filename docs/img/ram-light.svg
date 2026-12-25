@@ -1,5 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 214" width="720" height="214" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title>RAM headroom on the 2IY3, stock against yMod</title><desc>Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB; yMod: kernel and programs 8.9 MB, file cache 6.4 MB, free 7.9 MB</desc>
-<rect width="720" height="214" rx="8" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 12 680 172" width="680" height="172" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title>RAM headroom on the 2IY3, stock against yMod</title><desc>Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB; yMod: kernel and programs 8.9 MB, file cache 6.4 MB, free 7.9 MB</desc>
 <text x="20" y="30" font-size="16" font-weight="600" fill="#191919">Where the 2IY3's 23 MB of RAM go</text>
 <text x="20" y="50" font-size="12" fill="#666666">The same stick in service, on stock and on yMod</text>
 <text x="20" y="78" font-size="14" font-weight="600" fill="#191919">Stock</text><text x="700" y="78" font-size="14" font-weight="600" text-anchor="end" fill="#191919">1.8 MB free</text>
