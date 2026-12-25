@@ -11,68 +11,26 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612241734Z"
+    LAST-UPDATED "202612250906Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
     DESCRIPTION
         "Status of a DFP-34X-2IY3 GPON ONU stick running the yMod
-        firmware: the GPON state and alarms, the optics (DOM), and odi
-        itself, with notifications for every failure.
+        firmware: the GPON state and alarms, the optics (DOM), and
+        yMod itself, with notifications for every failure.
 
         The enterprise number 1187710599 is an unregistered private
         number, not an IANA Private Enterprise Number: a random value
         far above the assigned range, chosen so that a collision is
         practically impossible, and below 2^31 because net-snmp's MIB
-        parser misreads larger sub-identifiers. Change it here and in ODI_PEN
+        parser misreads larger sub-identifiers. Change it here and in YMOD_PEN
         (fw/odi/src/snmp_mib.h) together.
 
         Values read through the Realtek RTDRV interface are unverified
         until checked on a stick (docs/ymod-stick-tests.md, Testing on a
         stick)."
-    REVISION "202612241734Z"
-    DESCRIPTION
-        "Resource use: ymodResources and ymodResourceGroup."
-    REVISION "202612241651Z"
-    DESCRIPTION
-        "The module's name and every descriptor start with ymod where
-        they started with odi, after the firmware's name; no OID, syntax
-        or access changes."
-    REVISION "202612241200Z"
-    DESCRIPTION
-        "What waits for or needs a reboot, and every other problem, in
-        words: ymodRebootState, ymodRebootReasons, ymodProblems,
-        ymodEventReason, ymodEventText, ymodEventAfter, ymodRebootNeeded,
-        ymodRebootCleared, ymodProblem and ymodProblemCleared; waiting(6)
-        in ymodEventVlan and ymodGponVlanFault."
-    REVISION "202612240000Z"
-    DESCRIPTION
-        "A VLAN change by the OLT is told in every vlan.mode:
-        ymodGponVlanFault, ymodGponVlanOltVid, ymodGponVlanChanges,
-        ymodEventVidFrom, ymodEventRulesOld, ymodEventRulesNew,
-        ymodVlanVidNormal and ymodVlanRulesChanged; inEffect(5) in
-        ymodEventVlan; the faults ymodVlanVid reports are repeated."
-    REVISION "202612200000Z"
-    DESCRIPTION
-        "ymodGponPvid, ymodGponOltVid, ymodEventVlan and ymodVlanVid
-        (vlan.mode pvid's VID from the OLT's rule)."
-    REVISION "202612190000Z"
-    DESCRIPTION
-        "Project repository renamed ymod-dfp34x (ORGANIZATION,
-        CONTACT-INFO); no object changes."
-    REVISION "202612181200Z"
-    DESCRIPTION
-        "ymodFirmwareVersion renamed ymodStockBase (same OID): odi is
-        the firmware; the object is the stock release it is built on."
-    REVISION "202612161200Z"
-    DESCRIPTION
-        "ymodSafeModeActive and ymodSafeMode (boot-loop safe mode)."
-    REVISION "202612160000Z"
-    DESCRIPTION
-        "PON stall recovery: ymodGponRecoveryState,
-        ymodGponRecoveryActions, ymodEventAction, ymodEventAttempt and
-        ymodPonRecovery."
-    REVISION "202612150000Z"
+    REVISION "202612250906Z"
     DESCRIPTION
         "First version."
     ::= { enterprises 1187710599 }
@@ -251,7 +209,7 @@ ymodGponRecoveryActions OBJECT-TYPE
     STATUS      current
     DESCRIPTION
         "PON stall recovery actions (omci_app restarts and PON
-        re-activations) since odi daemon started."
+        re-activations) since the yMod daemon started."
     ::= { ymodGpon 18 }
 
 ymodGponPvid OBJECT-TYPE
@@ -270,7 +228,7 @@ ymodGponOltVid OBJECT-TYPE
     STATUS      current
     DESCRIPTION
         "vlan.mode pvid: the VID the OLT's own rule for the LAN port
-        gives, as last seen since odi daemon started; 0 not seen."
+        gives, as last seen since the yMod daemon started; 0 not seen."
     ::= { ymodGpon 20 }
 
 ymodGponVlanFault OBJECT-TYPE
@@ -301,8 +259,8 @@ ymodGponVlanChanges OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Changes by the OLT since odi daemon started: of its VID for
-        the LAN port (vlan.mode pvid), or of its rules for that port
+        "Changes by the OLT since the yMod daemon started: of its VID
+        for the LAN port (vlan.mode pvid), or of its rules for that port
         (auto). The first VID or rules are not a change, unless they
         differ from the VID kept from an earlier boot."
     ::= { ymodGpon 23 }
@@ -357,14 +315,14 @@ ymodOpticsRxPower OBJECT-TYPE
         "Received optical power; -4000 when the word is 0."
     ::= { ymodOptics 5 }
 
--- odi
+-- yMod
 
 ymodVersion OBJECT-TYPE
     SYNTAX      DisplayString
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "The odi build."
+        "The yMod version."
     ::= { ymodSystem 1 }
 
 ymodStockBase OBJECT-TYPE
@@ -372,7 +330,7 @@ ymodStockBase OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "The stock release odi is built on: the first word of the
+        "The stock release yMod is built on: the first word of the
         stock /etc/version (e.g. V1.1.4-250620). Not what the OLT is
         told: that is omci.sw_version or the U-Boot sw_version0/1."
     ::= { ymodSystem 2 }
@@ -409,8 +367,8 @@ ymodDaemonUptime OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Time since odi daemon (which is the agent) started; the same as
-        sysUpTime."
+        "Time since the yMod daemon (which is the agent) started; the
+        same as sysUpTime."
     ::= { ymodSystem 6 }
 
 ymodOmciAppRunning OBJECT-TYPE
@@ -427,7 +385,7 @@ ymodOmciAppRestarts OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "How often odi daemon restarted omci_app since it started."
+        "How often the yMod daemon restarted omci_app since it started."
     ::= { ymodSystem 8 }
 
 ymodConfigState OBJECT-TYPE
@@ -460,7 +418,7 @@ ymodHostLinkDropped OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "odi has taken the SFP host link down because GPON is down
+        "yMod has taken the SFP host link down because GPON is down
         (pon.link_drop)."
     ::= { ymodSystem 12 }
 
@@ -481,7 +439,7 @@ ymodRebootState OBJECT-TYPE
     DESCRIPTION
         "Whether something waits for a reboot: yes, settings or an image
         wait for one, or one would clear a leftover; required, a
-        function is down or wrong until one. odi reboots for none of
+        function is down or wrong until one. yMod reboots for none of
         them by itself. No instance until all of them were looked at."
     ::= { ymodSystem 14 }
 
@@ -661,8 +619,8 @@ ymodKernelUptime OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Time since the kernel started; sysUpTime is the time since odi
-        daemon started."
+        "Time since the kernel started; sysUpTime is the time since the
+        yMod daemon started."
     ::= { ymodResources 17 }
 
 ymodConfigFsSize OBJECT-TYPE
@@ -698,7 +656,7 @@ ymodDaemonRss OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Resident memory of odi daemon."
+        "Resident memory of the yMod daemon."
     ::= { ymodResources 21 }
 
 ymodDaemonCpu OBJECT-TYPE
@@ -707,7 +665,7 @@ ymodDaemonCpu OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "CPU time odi daemon used. Starts again at 0 with it, as
+        "CPU time the yMod daemon used. Starts again at 0 with it, as
         sysUpTime does."
     ::= { ymodResources 22 }
 
@@ -716,7 +674,7 @@ ymodDaemonOpenFiles OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Open file descriptors of odi daemon."
+        "Open file descriptors of the yMod daemon."
     ::= { ymodResources 23 }
 
 ymodOmciAppRss OBJECT-TYPE
@@ -817,7 +775,7 @@ ymodEventVlan OBJECT-TYPE
         and the last known VID stays; notApplied, a VID was set and
         its rule did not appear (it is used from the next boot);
         inEffect, the rule for a VID learned in place of another is
-        there; waiting, the OLT's rule and the VID in use differ and odi
+        there; waiting, the OLT's rule and the VID in use differ and yMod
         holds back what it would do about it (the 600 s between two such
         changes, a firmware trial or a MAC trial)."
     ::= { ymodEvent 5 }
@@ -977,7 +935,7 @@ ymodHostLinkDown NOTIFICATION-TYPE
     OBJECTS     { ymodGponState, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
-        "odi is taking the SFP host link down (pon.link_drop). Sent
+        "yMod is taking the SFP host link down (pon.link_drop). Sent
         just before, while the link can still carry it."
     ::= { ymodTraps 10 }
 
@@ -985,7 +943,7 @@ ymodHostLinkRestored NOTIFICATION-TYPE
     OBJECTS     { ymodGponState, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
-        "odi brought the SFP host link back up; sent a few seconds after,
+        "yMod brought the SFP host link back up; sent a few seconds after,
         once the host can receive it."
     ::= { ymodTraps 11 }
 
@@ -993,7 +951,7 @@ ymodPonRecovery NOTIFICATION-TYPE
     OBJECTS     { ymodEventAction, ymodEventAttempt, ymodEventRepeat }
     STATUS      current
     DESCRIPTION
-        "The ONU has been stuck in O2..O4 (pon.recovery.stall) and odi
+        "The ONU has been stuck in O2..O4 (pon.recovery.stall) and yMod
         took a recovery action. Sent just after the action."
     ::= { ymodTraps 12 }
 
@@ -1078,7 +1036,7 @@ ymodGroups      OBJECT IDENTIFIER ::= { ymodConformance 2 }
 ymodCompliance MODULE-COMPLIANCE
     STATUS      current
     DESCRIPTION
-        "What odi implements."
+        "What the agent implements."
     MODULE
         MANDATORY-GROUPS { ymodStatusGroup, ymodEventGroup,
                            ymodNotificationGroup, ymodResourceGroup }

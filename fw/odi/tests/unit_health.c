@@ -7,14 +7,14 @@
 #include "../src/boot.h"
 #include "../src/metrics.h"
 
-/* "1.3.6.1.4.1.<ODI_PEN>" + rest */
+/* "1.3.6.1.4.1.<YMOD_PEN>" + rest */
 static const char *pen(const char *rest)
 {
 	static char b[4][96];
 	static int i;
 
 	i = (i + 1) % 4;
-	snprintf(b[i], sizeof(b[i]), "1.3.6.1.4.1.%u%s", (unsigned)ODI_PEN, rest);
+	snprintf(b[i], sizeof(b[i]), "1.3.6.1.4.1.%u%s", (unsigned)YMOD_PEN, rest);
 	return b[i];
 }
 

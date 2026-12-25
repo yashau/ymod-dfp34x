@@ -78,7 +78,7 @@ number, not an IANA Private Enterprise Number: a random value far above the
 assigned range, chosen so that a collision is practically impossible. It is
 below 2^31 because net-snmp's MIB parser (5.9.4) sign-extends larger
 sub-identifiers, so `snmpwalk`, `snmptrapd` and tools built on net-snmp
-could not resolve YMOD-MIB names. One constant, `ODI_PEN` in
+could not resolve YMOD-MIB names. One constant, `YMOD_PEN` in
 `fw/odi/src/snmp_mib.h`, the MIB, and the [LibreNMS](#librenms) files, which
 `tools/check-librenms.py` holds to the MIB. Below, `YMOD` = `1.3.6.1.4.1.1187710599`.
 Every object is a scalar (`.0`).
@@ -131,7 +131,7 @@ read every 5 s:
 
 | OID | Object | Syntax | Value |
 |---|---|---|---|
-| `YMOD.1.3.1.0` | `ymodVersion` | DisplayString | yMod (odi) version |
+| `YMOD.1.3.1.0` | `ymodVersion` | DisplayString | yMod version |
 | `YMOD.1.3.2.0` | `ymodStockBase` | DisplayString | first word of the stock `/etc/version` |
 | `YMOD.1.3.3.0` | `ymodRunningBank` | Integer32 | running bank, from `/proc/cmdline`; -1 unknown |
 | `YMOD.1.3.4.0` | `ymodCommittedBank` | Integer32 | U-Boot `sw_commit`, read at start and every 5 min; -1 unknown |
@@ -163,7 +163,7 @@ read every 5 s:
 | `YMOD.1.5.17.0` | `ymodKernelUptime` | TimeTicks | since the kernel started |
 | `YMOD.1.5.18.0`, `YMOD.1.5.19.0` | `ymodConfigFsSize`, `ymodConfigFsFree` | Gauge32, kB | the config partition; no instance while it is not mounted |
 | `YMOD.1.5.20.0` | `ymodProcesses` | Gauge32 | processes, kernel threads included |
-| `YMOD.1.5.21.0` | `ymodDaemonRss` | Gauge32, kB | `odi daemon`'s resident memory (`VmRSS`) |
+| `YMOD.1.5.21.0` | `ymodDaemonRss` | Gauge32, kB | the yMod daemon's resident memory (`VmRSS`) |
 | `YMOD.1.5.22.0` | `ymodDaemonCpu` | Counter64, 0.01 s | its CPU time |
 | `YMOD.1.5.23.0` | `ymodDaemonOpenFiles` | Gauge32 | its open file descriptors |
 | `YMOD.1.5.24.0`, `YMOD.1.5.25.0` | `ymodOmciAppRss`, `ymodOmciAppCpu` | as above | `omci_app`'s; no instance while it does not run |
@@ -216,9 +216,9 @@ under LibreNMS' own directory (`/opt/librenms`):
 Then `lnms device:add -2 -c <community> <stick>`. The stick is found by
 `sysObjectID`. Shown: hardware, version, stock base; optics; the ONU state,
 alarms, recovery, VLAN fault, `omci_app`, trial, safe mode and reboot as
-states; counts, load and run times; memory, and that of odi, `omci_app` and
-the SSH server, as memory pools; the config partition as storage. The GPON
-serial is left out: it is an identity.
+states; counts, load and run times; memory, and that of the yMod daemon,
+`omci_app` and the SSH server, as memory pools; the config partition as
+storage. The GPON serial is left out: it is an identity.
 
 - PON octets and CPU time are sensors (bit/s, percent), as there is no
   IF-MIB for a port and LibreNMS' processors need a ready percentage. Their

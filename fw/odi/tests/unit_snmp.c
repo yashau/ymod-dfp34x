@@ -1008,8 +1008,8 @@ static void test_agent_fake(void)
 	CHECK(fake.nsets == 0);
 	fclose(o);
 	odi_log_sink = NULL;
-	/* events are log lines: MSGID the event's name, SD-ID name@ODI_PEN */
-	CHECK(strtoul(LOG_SD_PEN, NULL, 10) == ODI_PEN);
+	/* events are log lines: MSGID the event's name, SD-ID name@YMOD_PEN */
+	CHECK(strtoul(LOG_SD_PEN, NULL, 10) == YMOD_PEN);
 	{
 		const struct lrec *r = ev_find("coldStart");
 

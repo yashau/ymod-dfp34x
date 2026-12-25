@@ -107,7 +107,7 @@ static const struct ent tab[] = {
 #define NTAB ((int)(sizeof(tab) / sizeof(tab[0])))
 
 static const uint32_t sys_pfx[] = { 1, 3, 6, 1, 2, 1, 1 };
-static const uint32_t odi_pfx[] = { 1, 3, 6, 1, 4, 1, ODI_PEN };
+static const uint32_t ymod_pfx[] = { 1, 3, 6, 1, 4, 1, YMOD_PEN };
 
 static void set_oid(struct snmp_oid *o, const uint32_t *p, unsigned n)
 {
@@ -120,7 +120,7 @@ static void ent_oid(const struct ent *e, struct snmp_oid *o)
 	if (e->pfx == 0) {
 		set_oid(o, sys_pfx, 7);
 	} else {
-		set_oid(o, odi_pfx, 7);
+		set_oid(o, ymod_pfx, 7);
 		o->a[o->n++] = 1;
 	}
 	o->a[o->n++] = e->a;
@@ -166,7 +166,7 @@ static void v_bool(struct snmp_val *v, int b)
 	v_int(v, b ? 1 : 2);
 }
 
-static struct snmp_oid odi_root;
+static struct snmp_oid ymod_root;
 static char list[256]; /* a DisplayString, SIZE (0..255) */
 
 /* The value of ymodResources k + 1; 0, or -1: not known. */
@@ -229,9 +229,9 @@ static int get(int id, const struct mib_ctx *c, struct snmp_val *v)
 	switch (id) {
 	case SYS_DESCR: v_str(v, c->descr); break;
 	case SYS_OBJECTID:
-		set_oid(&odi_root, odi_pfx, 7);
+		set_oid(&ymod_root, ymod_pfx, 7);
 		v->type = SNMP_OID;
-		v->o = &odi_root;
+		v->o = &ymod_root;
 		break;
 	case SYS_UPTIME:
 	case S_UPTIME: v_uint(v, SNMP_TIMETICKS, c->ticks); break;
@@ -495,7 +495,7 @@ static void obj_oid(int id, struct snmp_oid *o)
 	int k;
 
 	if (id >= E_ALARM) {
-		set_oid(o, odi_pfx, 7);
+		set_oid(o, ymod_pfx, 7);
 		o->a[o->n++] = 1;
 		o->a[o->n++] = 4;
 		o->a[o->n++] = (uint32_t)(id - E_ALARM + 1);
@@ -530,7 +530,7 @@ size_t snmp_trap(uint8_t *out, size_t cap, const struct mib_ctx *c, const struct
 	if (ev->trap == TRAP_COLDSTART) {
 		set_oid(&t, coldstart, 10);
 	} else {
-		set_oid(&t, odi_pfx, 7);
+		set_oid(&t, ymod_pfx, 7);
 		t.a[t.n++] = 2;
 		t.a[t.n++] = 0;
 		t.a[t.n++] = ev->trap;
