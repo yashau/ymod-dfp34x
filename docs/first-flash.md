@@ -448,8 +448,7 @@ output to a file (names in brackets). Mask identities before sending.
    ```
 
    Expected: `guard       stood down: the boot was healthy`; `management`
-   is the address you reach it on; `omci_app    running (pid N)`. Values
-   tagged `[unverified]` come from an RTDRV call that is [not proven yet](rtdrv.md).
+   is the address you reach it on; `omci_app    running (pid N)`.
 
 3. PON and optics, after 3 minutes from boot [`pon.txt`]:
 

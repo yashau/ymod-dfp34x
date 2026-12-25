@@ -15,8 +15,8 @@
  *   "Testing on a stick");
  * - the same option, length and layout in both sticks' librtk.so, with
  *   each stick's own stock binaries issuing the call.
- * Any other call stays 0, its table entry says why, and `odi show` marks
- * its values "unverified".
+ * All are. A new call that none of these settles yet stays 0, its table
+ * entry says why, and `odi show` marks its values "unverified".
  *
  * The stick is big-endian MIPS: every field is a big-endian 32-bit word
  * (the u64 counter is two of them, high word first). The encoders write
@@ -254,6 +254,10 @@ void rt_enc_port_link_get(uint8_t *buf, int port);
 #define RT_SDS_LINK_UP 0x111u
 #define RT_SDS_FIBER_REG 0xbb021808u
 #define RT_SDS_FIBER_VAL 0x70e0u
+/* What LAN_SDS_MODE 4..6 leave behind (2IY3 kernel 8018de9c..8018e064)
+ * and 1..3 do not undo, besides port 0's MAC force. */
+#define RT_LINERATE_REG 0xbb02d8b8u
+#define RT_LINERATE_2500M (1u << 19)
 void rt_enc_reg_get(uint8_t *buf, uint32_t addr);
 void rt_enc_reg_set(uint8_t *buf, uint32_t addr, uint32_t value);
 /* rtk_gpon_activate(initState): 0 = O1, what stock boa passes. */
@@ -519,6 +523,10 @@ int rt_meters(const struct rtio *io, uint32_t *n);
 int rt_host_port(const struct rtio *io, int *up);
 int rt_host_sds(const struct rtio *io, uint32_t *v);
 int rt_host_link(const struct rtio *io, char *why, size_t cap);
+/* The frames received from the host: port 0's unicast, multicast and
+ * broadcast counters, whole frames all (the octet counter is not used:
+ * nothing shows that it leaves out broken ones). */
+int rt_host_frames(const struct rtio *io, uint64_t *n);
 
 /* The index after got in a find walk (each find answers the first entry
  * at or after the index asked): 1 and *idx = got + 1, or 0 when got is

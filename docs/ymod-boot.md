@@ -52,12 +52,13 @@ In order:
    keys from `booted.toml`) when called. The passwd file is the image's own
    (`root` with no password, for the console). Then set the host name
    (`system.hostname`), before the shells, the syslog and SNMP use it.
-6. **Host SerDes.** Write `host.sds_mode` to `/proc/lan_sds/lan_sds_cfg`:
-   for `auto` that is 0, what stock `runlansds.sh` writes on the 2IY3 (its
-   `LAN_SDS_MODE`), before `boa`'s search takes over (`odi daemon`). A
-   fixed `1000base-x` (1) is followed by register `0x021808 = 0x70e0`, as
-   `boa`'s "change to fiber mode" makes it and as the search does with 1
-   (one function, `sds_mode_set`). Then write 1 to
+6. **Host SerDes.** Write `host.sds_mode` to `/proc/lan_sds/lan_sds_cfg`.
+   For `auto` that is the search's first mode: 6 for the short 2.5G try, or
+   the 2.5G mode an earlier boot kept
+   ([the search](ymod-daemon.md)); its time goes to
+   `/var/run/odi/host-sds`, where `odi daemon` goes on from. A fixed
+   `1000base-x` (1) is followed by register `0x021808 = 0x70e0`, as `boa`'s
+   "change to fiber mode" makes it. Then write 1 to
    `/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does next; don't start
    `sfpapp`. The kernel then redirects host commands to user
    app 5, which is `sfpapp` (libpr `ptk_redirect_userApp_reg(sock, 5,

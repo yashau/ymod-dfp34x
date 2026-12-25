@@ -351,7 +351,7 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 		rt_enc_macforce_st_set(buf, RT_PORT_LAN, st != 0);
 		if ((rc = rt_do_set(rt, RT_MACFORCE_ST_SET, buf)))
 			return rtfail(out, "rtk_port_macForceAbilityState_set", rc);
-		fprintf(out, "  host port auto: as the boot left it (%s)\n",
+		fprintf(out, "  host port auto: as the host SerDes mode sets it (%s)\n",
 			st ? "forced" : "not forced");
 		return 0;
 	}
@@ -360,7 +360,9 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 		return rtfail(out, "rtk_port_macForceAbility_get", rc);
 	rt_dec_macforce(buf, &m);
 	sp = enum_index(en_host_speed, cfg_str(c, K("host.speed")));
-	m.w[RT_MA_SPEED] = speeds[sp < 0 ? 0 : sp];
+	/* a 2.5G host SerDes mode has no other speed */
+	if (m.w[RT_MA_SPEED] != RT_SPEED_2500)
+		m.w[RT_MA_SPEED] = speeds[sp < 0 ? 0 : sp];
 	m.w[RT_MA_DUPLEX] = strcmp(cfg_str(c, K("host.duplex")), "half") != 0;
 	if (strcmp(fc, "auto"))
 		m.w[RT_MA_TXFC] = m.w[RT_MA_RXFC] = !strcmp(fc, "on");
@@ -372,9 +374,11 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 	rt_enc_macforce_st_set(buf, RT_PORT_LAN, 1);
 	if ((rc = rt_do_set(rt, RT_MACFORCE_ST_SET, buf)))
 		return rtfail(out, "rtk_port_macForceAbilityState_set", rc);
-	fprintf(out, "  host port forced: %s Mb/s %s duplex, pause %s (ABI unverified)\n",
-		sp <= 1 ? "1000" : en_host_speed[sp], m.w[RT_MA_DUPLEX] ? "full" : "half",
-		m.w[RT_MA_TXFC] ? "on" : "off");
+	fprintf(out, "  host port forced: %s Mb/s %s duplex, pause %s\n",
+		m.w[RT_MA_SPEED] == RT_SPEED_2500 ? "2500"
+		: sp <= 1                         ? "1000"
+						  : en_host_speed[sp],
+		m.w[RT_MA_DUPLEX] ? "full" : "half", m.w[RT_MA_TXFC] ? "on" : "off");
 	return 0;
 }
 

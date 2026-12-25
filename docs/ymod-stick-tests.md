@@ -89,7 +89,7 @@ what `odi` decodes.
 | `ponStatus_get` | `diag gpon get onu-state` | `state=N` is the same O-state (5 = O5, operation) |
 | `alarmStatus_get` (7 blocks) | `diag gpon get alarm-status` | each `status` is 1 exactly where `diag` shows that alarm raised |
 | `serialNumber_get` | `diag gpon get serial-number` | the 12 characters are the stick's GPON serial (don't paste it anywhere public) |
-| `ponmac_mode_get`, `linkState_get` | — (`diag` has no command for them) | on a working fibre, `sd=1 sync=1`; with the fibre out, `sd=0`. Both sides are needed: the fibre-out read cuts service, so ask first |
+| `ponmac_mode_get`, `linkState_get` | — (`diag` has no command for them) | on a working fibre, `sd=1 sync=1` |
 | `transceiver_get` types 3–6 | `diag pon get transceiver voltage` (and `bias-current`, `tx-power`, `rx-power`) | the decoded number agrees with `diag` to the last digit shown, give or take the few LSB the module's word moves between the two reads |
 | `transceiver_get` type 2 | `diag pon get transceiver temperature` | **may differ**: below 20 °C and from 50 °C up `diag` prints a made-up value (a band's base plus `rand()`, see [rtdrv.md](rtdrv.md)); check only that `odi`'s value is a plausible 20–70 °C |
 | `transceiver_get` types 0, 1 | `diag pon get transceiver vendor-name`, `part-number` | the raw words are the ASCII of the names `diag` prints (`56454e44` = `VEND`) |
@@ -101,7 +101,7 @@ what `odi` decodes.
 | `rg_softwareSourceAddrLearningLimit_get` (port 0) | `diag rg get softwareSourceAddrLearningLimit port_idx 0` | same limit (-1 none) and action (2 drop) |
 | `l2_portLimitLearningCnt_get`, `Action_get` | `diag l2-table get limit-learning port 0 count` (and `action`) | same count and action; with no limit the count equals `learning max` |
 | `l2_flushLinkDownPortAddrEnable_get` | `diag l2-table get link-down-flush state` | same state |
-| `macForceAbilityState_get`, `macForceAbility_get` (port 0) | `diag register get 0x1b4`; `diag register get 0x180`. 2C3 also: `diag port get mac-force port 0` | `state=1` exactly when 0x1b4's word isn't 0 (the set writes `0x00000fff`); with every `host.*` `auto` a 2IY3 running yMod read `state=1 speed=2 duplex=1 link=1` (trial 7), so the stock bring-up forces it ([what forces it](rtdrv.md#the-host-port-force-registers)). 0x180's word is the ability bits ([table](rtdrv.md#the-host-port-force-registers)): speed bits 1:0, duplex 2, fiber 3, link 4, rxfc 5, txfc 6, nway 7, so `speed=2 duplex=1 fiber=0 link=1 txfc=0 rxfc=0 nway=0` is `Register 0x180 : 0x00000016`. On a 2C3 the words also match `diag`'s Force, Speed, Duplex, Link, TX_FC, RX_FC, NWAY columns. `diag port get status port 0` reads another call: agreeing proves nothing about these |
+| `macForceAbilityState_get`, `macForceAbility_get` (port 0) | `diag register get 0x1b4`; `diag register get 0x180`. 2C3 also: `diag port get mac-force port 0` | `state=1` exactly when 0x1b4's word isn't 0 (the set writes `0x00000fff`): forced in `LAN_SDS_MODE` 4 to 7, not in 1 to 3 ([what forces it](rtdrv.md#the-host-port-force-registers)). 0x180's word is the ability bits ([table](rtdrv.md#the-host-port-force-registers)): speed bits 1:0, duplex 2, fiber 3, link 4, rxfc 5, txfc 6, nway 7, so `speed=2 duplex=1 fiber=0 link=1 txfc=0 rxfc=0 nway=0` is `Register 0x180 : 0x00000016`. On a 2C3 the words also match `diag`'s Force, Speed, Duplex, Link, TX_FC, RX_FC, NWAY columns. `diag port get status port 0` reads another call: agreeing proves nothing about these |
 | `shareMeter_get`, `shareMeterMode_get`, `shareMeterBucket_get` | `diag meter get entry <N>` | same rate, unit and burst size (`bucket`) for the meter shown |
 | `stormControlPortEnable_get`, `MeterIdx_get` | `diag storm-control get <type> port 0` (and `port 2`; type `broadcast`, `multicast`, `unknown-unicast`, `unknown-multicast`) | same enable state and meter index |
 | `rg_initParam_get` | `diag rg get init` | the four flags and the three callback pointers (`raw` @0x5c, @0x60, @0x64) are `diag`'s. Stock's values, which `odi init` sets: `igmp_snooping=1 mac_based_tag=1 wan_gpon_mode=1 ivl_multicast=0`, `fwd_vlan cpu=4001 cpu_svlan=4002 proto_block=4000 bind_internet=4005 bind_other=4012` (`diag` doesn't print these), and no nonzero word in `raw` but those and the pointers |
@@ -164,11 +164,9 @@ which drops the PON session: ask the owner first.
 
 ### Host port speed, duplex and flow control
 
-These **change** the host link: `rtk_port_macForceAbility_set` and
-`macForceAbilityState_set` are unverified (layout from both sticks'
-`librtk.so`, field order from the 2C3's `diag`). Ask the owner first, and
-always under `--confirm`, so a host that loses the link gets the old setting
-back at the deadline.
+These **change** the host link. Ask the owner first, and always under
+`--confirm`, so a host that loses the link gets the old setting back at the
+deadline.
 
 1. Check the gets first (the `macForce` rows of the probe table above).
 2. On a host port that can be set to 1000 full with auto-negotiation off:
@@ -182,7 +180,7 @@ back at the deadline.
    `odi show counters lan` shows no new `dot3InPauseFrames`. Then `odi config
    confirm`, or let it lapse.
 3. `odi unset host.speed; odi unset host.flow_control; odi config apply
-   --confirm 5m`: `host port auto: as the boot left it (forced)` (the state
+   --confirm 5m`: `host port auto: as the host SerDes mode sets it (forced)` (the state
    in `/var/run/odi/host-force`), and `odi show status` and the link as
    before step 2.
 
@@ -198,9 +196,9 @@ own table and confidence in
 per stick. Ask the owner first: a mode the host can't link with cuts off
 management until the revert.
 
-Forced 2.5G (`LAN_SDS_MODE` 4 on the 2IY3) is **not offered** as a value:
-shelved, no 2.5G host, and a forced mode the host doesn't take leaves no
-link and no management. `auto` still passes through 4, as stock does.
+2.5G has never been run on real hardware: do 4, 5 and 6 only with a 2.5G host
+cage, and shape the host's upstream to GPON's ~1.24 Gbit/s for the throughput
+part.
 
 **You need** a 1G host SFP cage, the stick running the custom firmware, and
 SSH working on the current mode (note it: `odi config show | grep sds_mode`,
@@ -208,23 +206,38 @@ SSH working on the current mode (note it: `odi config show | grep sds_mode`,
 
 **Which values, in order:**
 
-- `mode2`, `mode5` and `mode6` (no evidence on either stick) at the host's 1G
-  settings, auto-negotiation on and off, to name them.
-- Then `auto` (the default) from a cold boot, once with the host's
-  auto-negotiation on and once off: report which mode `odi daemon` logs the
-  link in (`host link up in LAN_SDS_MODE <n>`) and when. Stock settles on 1
-  with auto-negotiation on and 7 with it off. The search starts 21 s after
-  the daemon and passes 1, 3, 4, 7, one every 21 s, so with
-  auto-negotiation off expect a link about 84 s after the daemon starts.
-  Report every `odi daemon` line about the host link (`odi log`, and in
-  the debug image `boot-<n>.log`).
+- `auto` (the default) from a cold boot. Report every `host SerDes` line
+  (`odi log`; in the debug image `boot-<n>.log` too) and the `host serdes`
+  line of `odi show status`. Times count from `odi init`'s write; the link
+  itself takes a few seconds more:
+
+  | Host | Nothing kept (`rm /var/config/odi.sds`) | Next boot |
+  |---|---|---|
+  | 1G, auto-negotiation off | 7, after 68 to 72 s | 7, after 5 to 7 s |
+  | 1G, auto-negotiation on | 1, after 5 to 7 s | the same |
+  | 2.5G | 6 at once, else 4 after 47 to 50 s | that mode at once |
+
+  Leave each linked for 3 minutes: `linked for 180 s: kept for the next boot`.
+- Swap the host's setting without a reboot, both ways: auto-negotiation off to
+  on (kept 7), and on to off (kept 1). The search has to leave the kept mode
+  by itself. After off to on, 7 may log SerDes status `0x00000111` with 0
+  frames; note it.
+- A host that sends nothing (port up, no address, no LLDP): the log says
+  `staying in ... for 300 s`, and the first frame makes the link.
+- A 2.5G host: also note the SerDes status and the frame count in the log. A
+  status other than `0x00000111` with frames counted means the search needs
+  another link check for 2.5G.
+- After a search that passed 4 or 6 and linked in 1 or 3: `odi show status`
+  says `host port   not forced`, and throughput is full 1G.
+- `sgmii-phy` at the host's 1G settings, auto-negotiation on and off;
+  `hisgmii-phy`, `hisgmii-mac` and `2500base-x` with a 2.5G host.
 
 **Each try:**
 
 1. Arm the trial with a deadline long enough to reboot and retry the host
    (here for 2):
    ```sh
-   odi set host.sds_mode mode2
+   odi set host.sds_mode sgmii-phy
    odi config apply --confirm 15m
    reboot
    ```
@@ -234,9 +247,7 @@ SSH working on the current mode (note it: `odi config show | grep sds_mode`,
    minutes again.
 3. Within them, check from the host: link up, at what speed, SSH works; then
    on the stick `cat /proc/lan_sds/lan_sds_cfg`, `odi show status`, and any
-   kernel message logged after the mode write (read `/proc/kmsg` briefly in
-   the background, [diagnostics.md](diagnostics.md); the dumps have no kernel
-   image, so whether it prints one is unknown). Write down the value, the host
+   kernel message logged after the mode write (`odi log`). Write down the value, the host
    settings (auto-negotiation on or off) and the messages.
 4. Then either `odi config confirm` to keep it, or let it lapse. With no link,
    do nothing: at the deadline `odi` restores the old `odi.toml` and reboots.

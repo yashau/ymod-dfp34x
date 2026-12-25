@@ -21,6 +21,7 @@
 #include "pin.h"
 #include "reg.h"
 #include "safe.h"
+#include "sds.h"
 #include "util.h"
 
 /* A step of odi init starts: what failed since the last one started is
@@ -226,27 +227,95 @@ static int wproc(const struct hw *h, FILE *o, const char *path, const char *val)
 	return 0;
 }
 
-int sds_mode_set(const struct hw *h, int mode, char *err, size_t cap)
+static int sds_reg_set(const struct hw *h, uint32_t reg, uint32_t val, char *err, size_t cap)
 {
 	uint8_t b[RT_BUF_MAX];
-	char num[12], w[96] = "", r[96] = "", e[48];
-	int rc, fails = 0;
+	size_t o = strlen(err);
+	char e[48];
+	int rc;
 
+	rt_enc_reg_set(b, reg, val);
+	if (!(rc = rt_do_set(&h->rt, RT_REG_SET, b)))
+		return 0;
+	snprintf(err + o, cap - o, "%sregister 0x%08x = 0x%x failed: %s", o ? "; " : "",
+		 (unsigned)reg, (unsigned)val, rt_strerr(rc, e, sizeof(e)));
+	return 1;
+}
+
+int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap)
+{
+	uint8_t b[RT_BUF_MAX];
+	char num[12], e[48];
+	int rc, fails = 0, undo = search && !sds_forced(mode);
+	size_t o;
+
+	err[0] = 0;
 	snprintf(num, sizeof(num), "%d", mode);
 	if ((rc = h->write_proc(h->ctx, "/proc/lan_sds/lan_sds_cfg", num))) {
-		snprintf(w, sizeof(w), "/proc/lan_sds/lan_sds_cfg %s failed: %s", num,
+		snprintf(err, cap, "/proc/lan_sds/lan_sds_cfg %s failed: %s", num,
 			 strerror(rc < 0 ? -rc : rc));
 		fails++;
 	}
-	if (mode == SDS_MODE_FIBER) {
-		rt_enc_reg_set(b, RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL);
-		if ((rc = rt_do_set(&h->rt, RT_REG_SET, b))) {
-			snprintf(r, sizeof(r), "register 0x%08x = 0x%x failed: %s",
-				 RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL, rt_strerr(rc, e, sizeof(e)));
+	if (undo) {
+		rt_enc_macforce_st_set(b, RT_PORT_LAN, 0);
+		if ((rc = rt_do_set(&h->rt, RT_MACFORCE_ST_SET, b))) {
+			o = strlen(err);
+			snprintf(err + o, cap - o, "%srtk_port_macForceAbilityState_set failed: %s",
+				 o ? "; " : "", rt_strerr(rc, e, sizeof(e)));
 			fails++;
 		}
+		rt_enc_reg_get(b, RT_LINERATE_REG);
+		if ((rc = rt_do_get(&h->rt.ro, RT_REG_GET, b))) {
+			o = strlen(err);
+			snprintf(err + o, cap - o, "%sregister 0x%08x read failed: %s",
+				 o ? "; " : "", RT_LINERATE_REG, rt_strerr(rc, e, sizeof(e)));
+			fails++;
+		} else if (rt_dec_reg(b) & RT_LINERATE_2500M) {
+			fails += sds_reg_set(h, RT_LINERATE_REG, rt_dec_reg(b) & ~RT_LINERATE_2500M,
+					     err, cap);
+		}
 	}
-	snprintf(err, cap, "%s%s%s", w, *w && *r ? "; " : "", r);
+	if (undo || mode == SDS_MODE_FIBER)
+		fails += sds_reg_set(h, RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL, err, cap);
+	return fails;
+}
+
+/* host.sds_mode: a fixed mode, or auto's first (sds.h), whose time and
+ * frame count odi daemon goes on from. */
+static int step_host_sds(const struct hw *h, const struct cfg *c, FILE *o)
+{
+	const char *name = cfg_str(c, K("host.sds_mode"));
+	int search = !strcmp(name, "auto"), kept = 0, fails, try_s;
+	struct sds s;
+	char e[320];
+
+	memset(&s, 0, sizeof(s));
+	unlink(odi_path(P_SDSST));
+	if (search) {
+		try_s = (int)cfg_int(c, K("host.sds_try_2g5"));
+		if ((kept = sds_load()) < 0) {
+			fprintf(o, "odi init:   %s holds no mode of the search: ignored\n",
+				odi_path(P_SDS));
+			kept = 0;
+		}
+		sds_start(&s, try_s, kept);
+	} else {
+		s.mode = sds_mode_value(name);
+	}
+	if ((fails = sds_mode_set(h, s.mode, search, e, sizeof(e))))
+		fprintf(o, "odi init:   %s\n", e);
+	if (!search) {
+		fprintf(o, "odi init:   host SerDes: %s (%d), fixed\n", name, s.mode);
+		return fails;
+	}
+	if (rt_host_frames(&h->rt.ro, &s.base))
+		s.base = 0;
+	s.state = SS_INIT;
+	if (sds_publish(&s, mono_ms()))
+		fails += bad(o, odi_path(P_SDSST), errno);
+	fprintf(o, "odi init:   host SerDes: %s (%d) for %d s: %s; kept from an earlier boot: %s\n",
+		sds_mode_name(s.mode), s.mode, s.len, sds_from[s.from],
+		kept ? sds_mode_name(kept) : "none");
 	return fails;
 }
 
@@ -1039,10 +1108,7 @@ static int init_steps(const struct hw *h, FILE *o)
 			(int)cfg_int(c, K("system.trial_omci")), (int)cfg_int(c, K("ssh.port")));
 
 	STEP(o, "host SerDes");
-	if ((r = sds_mode_set(h, sds_mode_value(cfg_str(c, K("host.sds_mode"))), e, sizeof(e)))) {
-		fprintf(o, "odi init:   %s\n", e);
-		init_fails += r;
-	}
+	init_fails += step_host_sds(h, c, o);
 	/* stock runlansds.sh's next line (2IY3; the 2C3 has no such entry).
 	 * 1 starts the kernel's SFP emulation thread, 0 stops it (8018d68c):
 	 * the host's EEPROM and DDM. sfpapp, which stock
@@ -1163,7 +1229,7 @@ rg_done:
 	if (!skip_rg) /* the learning limit is RG's */
 #endif
 		init_fails += apply_l2(NULL, c, &h->rt, o) != 0;
-	/* the host MAC as the stock bring-up left it, for host.* auto
+	/* the host MAC as the SerDes mode above set it, for host.* auto
 	 * (apply.h); only touched when configured */
 	init_fails += port_snapshot(&h->rt.ro, o) != 0;
 	if (port_forced(c))
