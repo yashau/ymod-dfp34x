@@ -121,7 +121,8 @@ static size_t widest(const char *s)
 static void test_motd(void)
 {
 	/* briefed byte for byte (docs/ymod-ssh.md) */
-	static const char logo[] = "                  __  ___          __";
+	static const char logo[] = "                  __  ___          __\n"
+				   "    ----   __  __/  |/  /___  ____/ /    host  ";
 	const char *t = getenv("TMPDIR");
 	char dir[100], pid[16];
 	struct at_head h = { 5, 0, 0, 1000, 1, -2160, "66 (from the OLT)" };
@@ -143,12 +144,12 @@ static void test_motd(void)
 	at_publish(&h, 1000 + 3 * 86400 + 4 * 3600);
 	m = motd(80, NULL, 1000 + 3 * 86400 + 4 * 3600);
 	CHECK(!strncmp(m, logo, sizeof(logo) - 1));
-	CHECK(strstr(m, "__/ /    yMod  dev\n") != NULL);
-	CHECK(strstr(m, "__  /     pon   O5 for 3d 4h\n") != NULL);
-	CHECK(strstr(m, "/_/ /      rx    -21.6 dBm\n") != NULL);
-	CHECK(strstr(m, "__,_/       vlan  66 (from the OLT)\n        /____/\n\n") != NULL);
-	CHECK((a = strstr(m, "/____/")) != NULL && strlen(a) == 8 && !strchr(m, '\033') &&
-	      widest(m) <= 80);
+	CHECK(strstr(m, "__  /     yMod  dev\n") != NULL);
+	CHECK(strstr(m, "/_/ /      pon   O5 for 3d 4h\n") != NULL);
+	CHECK(strstr(m, "__,_/       rx    -21.6 dBm\n") != NULL);
+	CHECK(strstr(m, "\n        /____/                           vlan  66 (from the OLT)\n\n") !=
+	      NULL);
+	CHECK((a = strstr(m, "/____/")) != NULL && !strchr(m, '\033') && widest(m) <= 80);
 	/* the most urgent first, wrapped under its text; control bytes and
 	 * bytes above ASCII never reach the terminal */
 	at_set(AT_CONFIG, 1, "changed settings: vlan.mode");
@@ -165,8 +166,7 @@ static void test_motd(void)
 	at_publish(&h, 1060);
 	m = motd(80, NULL, 1060);
 	CHECK(strstr(m, "pon   O1 for 1m, was O5\n") && strstr(m, "rx    no light\n"));
-	CHECK(strstr(m, "/____/\n\nSAFE MODE       3 boots in a row were not healthy\nFAULT ") !=
-	      NULL);
+	CHECK(strstr(m, "\n\nSAFE MODE       3 boots in a row were not healthy\nFAULT ") != NULL);
 	CHECK(strstr(m, "last: ?[2J??? (for ") && !strchr(m, '\033') && !strchr(m, '\a'));
 	CHECK((a = strstr(m, "\nREBOOT REQUIRED odi")) && (b = strstr(a, "\nTRIAL           bank")) &&
 	      (a = strstr(b, "\nREBOOT ADVISED  the OLT")) &&

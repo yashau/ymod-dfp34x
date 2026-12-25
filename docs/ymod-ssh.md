@@ -86,12 +86,12 @@ from `odi daemon`'s [list](monitoring.md#what-is-not-fine), most urgent
 first; with nothing wrong, the logo and the identity are all of it:
 
 ```
-                  __  ___          __    host  ymod
-    ----   __  __/  |/  /___  ____/ /    yMod  0.2.0+g411080a1b2c3
-   -----  / / / / /|_/ / __ \/ __  /     pon   O5 for 3d 4h
-  -----  / /_/ / /  / / /_/ / /_/ /      rx    -21.6 dBm
- ----    \__, /_/  /_/\____/\__,_/       vlan  66 (from the OLT)
-        /____/
+                  __  ___          __
+    ----   __  __/  |/  /___  ____/ /    host  ymod
+   -----  / / / / /|_/ / __ \/ __  /     yMod  0.2.0+g411080a1b2c3
+  -----  / /_/ / /  / / /_/ / /_/ /      pon   O5 for 3d 4h
+ ----    \__, /_/  /_/\____/\__,_/       rx    -21.6 dBm
+        /____/                           vlan  66 (from the OLT)
 
 REBOOT PENDING  changed settings: vlan.mode, ssh.port; a reboot puts them into
                 use
