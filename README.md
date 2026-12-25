@@ -26,13 +26,13 @@ web server, router, DHCP or PPP.
 | Stick | Status | Stock base | Notes |
 |---|---|---|---|
 | **DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
-| **DFP&#8209;34X&#8209;2C3** | 🛠️&nbsp;planned | | |
 
-On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
+PPPoE is confirmed both with the router tagging VLAN 10
 (`vlan.mode = "auto"`) and with an untagged router (`vlan.mode = "pvid"`).
 
-The sticks differ in hardware and firmware; each gets its own build, and
-facts about one don't carry over to the other.
+Sticks in this family differ in hardware and firmware, so an image fits one
+model only. Go by the stick, not the listing: a stick sold as a 2C3 can be a
+2IY3. [How to tell](docs/first-flash.md#1-look) before flashing.
 
 ## Lighter than stock
 

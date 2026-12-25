@@ -135,6 +135,18 @@ number or size differs):
 | `mtd6:` | `0014c000` | `"k1"` |
 | `mtd7:` | `00274000` | `"r1"` |
 
+Then make sure it is a 2IY3, whatever it was sold as; a 2C3 has the same
+partitions and needs a different laser driver:
+
+```sh
+old 'ls -d /proc/rg; grep MemTotal /proc/meminfo'
+```
+
+Expected: `/proc/rg` exists and `MemTotal` is 23296 kB. A 2C3 has no
+`/proc/rg` and 27528 kB: stop, this image is not for it. Stop too if
+`/etc/version` does not start with `V1.1.4-250620`, the only stock version yMod has been
+built on and tested with.
+
 The two banks can hold different firmware versions, and a rootfs's kernel
 modules must match its kernel: kernel and rootfs are always written together.
 
