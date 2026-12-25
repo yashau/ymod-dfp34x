@@ -423,7 +423,7 @@ void at_motd(FILE *out, int cols, const char *term, long long now)
 	struct at_head h;
 	int color = term && *term && strcmp(term, "dumb"), k, l, id, r = at_load(&h, now);
 	int wide = !cols || cols >= 80, width = !cols || cols > 80 ? 80 : cols < 40 ? 40 : cols;
-	const char *p;
+	const char *p, *s;
 
 	memset(side, 0, sizeof(side));
 	if (gethostname(host, sizeof(host)))
@@ -454,7 +454,10 @@ void at_motd(FILE *out, int cols, const char *term, long long now)
 		snprintf(side[4], sizeof(side[4]), "vlan  %.38s", h.vlan);
 	}
 	for (k = 0; k < LOGO_N; k++) {
-		if (!wide && !side[k][0])
+		/* the logo's first row is only underscores, low in the line: beside
+		 * it the text starts one row down, level with what the eye sees */
+		s = !wide ? side[k] : k ? side[k - 1] : "";
+		if (!wide && !*s)
 			continue;
 		if (wide) {
 			if (color && ends_with(term, "256color"))
@@ -464,11 +467,11 @@ void at_motd(FILE *out, int cols, const char *term, long long now)
 			fputs(logo[k], out);
 			if (color)
 				fputs("\033[0m", out);
-			if (side[k][0])
+			if (*s)
 				fprintf(out, "%*s", LOGO_W - (int)strlen(logo[k]), "");
 		}
 		/* within 80 columns, or the terminal's */
-		for (p = side[k]; *p && p - side[k] < (wide ? 80 - LOGO_W : width); p++)
+		for (p = s; *p && p - s < (wide ? 80 - LOGO_W : width); p++)
 			fputc(clean(*p), out);
 		fputc('\n', out);
 	}
