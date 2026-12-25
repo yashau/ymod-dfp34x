@@ -45,17 +45,22 @@ delay OMCI past the OLT's timeouts
 its programs stay in RAM: after start-up, three sticks in service read nothing
 more from the root filesystem.
 
-| 2IY3 | Stock | yMod |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/ram-dark.svg">
+  <img alt="RAM in use: stock 22.2 MB, yMod 15.4 MB. Kernel memory that can't be freed: stock 7.9 MB, yMod 3.5 MB. Program data: stock 3.8 MB, yMod 2.2 MB. Less is better." src="docs/img/ram-light.svg" width="720">
+</picture>
+
+| 2IY3 | 🟠 Stock | 🔵 yMod |
 |---|---|---|
-| **Free RAM** in service | 1.0–1.2 MB (1) | **7.9 MB** |
-| **Kernel memory** that can't be freed | 7.6–8.0 MB (1) | **3.5 MB** |
-| **Program data** | 3.7–3.8 MB | **2.2 MB** |
-| **Read from the root filesystem** | not measured | **1.6 MB at start-up, then nothing** (2) |
-| **Flash blocks**, decompressed whole | 256 KB | **128 KB** |
-| **Daemons** | 10: `omci_app`, `configd`, `boa`, `spppd`, `udhcpd`, `dnsmasq`, `systemd`, `sfpapp`, `pondetect`, `inetd` | **3**: `omci_app`, `odi`, `dropbear` |
-| **Root filesystem** | 2.5 MB, 755 entries | **2.0 MB, 353 entries** |
-| **Flash writes** at boot | rewrites its OMCI files every time | **only what changed** |
-| **Reading the hardware** | `diag` and `librtk.so`, loaded for each call | **direct kernel calls** from `odi` (0.4 MB) |
+| **Free RAM** in service | 🟠 1.0–1.2 MB (1) | 🔵 **7.9 MB** |
+| **Kernel memory** that can't be freed | 🟠 7.6–8.0 MB (1) | 🔵 **3.5 MB** |
+| **Program data** | 🟠 3.7–3.8 MB | 🔵 **2.2 MB** |
+| **Read from the root filesystem** | 🟠 not measured | 🔵 **1.6 MB at start-up, then nothing** (2) |
+| **Flash blocks**, decompressed whole | 🟠 256 KB | 🔵 **128 KB** |
+| **Daemons** | 🟠 10: `omci_app`, `configd`, `boa`, `spppd`, `udhcpd`, `dnsmasq`, `systemd`, `sfpapp`, `pondetect`, `inetd` | 🔵 **3**: `omci_app`, `odi`, `dropbear` |
+| **Root filesystem** | 🟠 2.5 MB, 755 entries | 🔵 **2.0 MB, 353 entries** |
+| **Flash writes** at boot | 🟠 rewrites its OMCI files every time | 🔵 **only what changed** |
+| **Reading the hardware** | 🟠 `diag` and `librtk.so`, loaded for each call | 🔵 **direct kernel calls** from `odi` (0.4 MB) |
 
 `odi`, with its SNMP agent, metrics, NTP and logging, uses about 0.6 MB of RAM
 and 0.05 % of the CPU. Total CPU use is the same as stock's, about 17 %, nearly
