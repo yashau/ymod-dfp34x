@@ -37,21 +37,19 @@ facts about one don't carry over to the other.
 ## Lighter than stock
 
 The stick has 23 MB of RAM and no swap. Stock fills it with a router that a
-bridge never uses, down to 1 to 2 MB free. Starting anything large can then
+bridge never uses, down to less than 2 MB free. Starting anything large can then
 push running programs out of RAM, and the stick can stall while they're **read
 back from flash** ([why](docs/rtdrv.md#why-diag-is-so-expensive)). yMod leaves
 the router out, so its programs stay in RAM.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/ram-dark.svg">
-  <img alt="RAM in use: stock 22.2 MB, yMod 15.4 MB. Kernel memory that can't be freed: stock 7.8 MB, yMod 3.5 MB. Program data: stock 3.7 MB, yMod 2.2 MB. Less is better." src="docs/img/ram-light.svg" width="720">
+  <img alt="RAM in use: stock 21.5 MB, yMod 15.4 MB. Without the file cache: stock 12.3 MB, yMod 8.9 MB. Less is better." src="docs/img/ram-light.svg" width="720">
 </picture>
-
-Both sides include the `dropbear` SSH server, about 0.3 MB on yMod.
 
 | 2IY3 | 🟠 Stock | 🔵 yMod |
 |---|---|---|
-| **Free RAM** | ⚠️ 1–2 MB | ✅ **8 MB** |
+| **Free RAM** | ⚠️ 1.8 MB | ✅ **7.9 MB** |
 | **Daemons** | ⚠️ 10 | ✅ **3** |
 | **Root filesystem** | ⚠️ 2.5 MB | ✅ **2.0 MB** |
 | **Flash writes** at boot | ⚠️ OMCI files, every time | ✅ **only what changed** |
