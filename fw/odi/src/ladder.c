@@ -325,8 +325,8 @@ static void st_acl(const struct ctx *c, int32_t idx, char *s, size_t cap)
 			 acl_ours(c->h, c->l, idx) ? "present" : "gone");
 }
 
-/* An RG ACL (the 2IY3 refuses raw switch ACL adds while RG runs:
- * rtdrv.h); the add answers its index. */
+/* An RG ACL (RG owns the switch's own: rtdrv.h); the add answers its
+ * index. */
 static int ap_acl(const struct ctx *c, char *before, char *after, size_t cap)
 {
 	uint8_t b[RT_BUF_MAX];

@@ -5,14 +5,18 @@
  *
  * Every offset below was read from the stock V1.1.4-250620 librtk.so
  * disassembly (the wrapper's stores before the call and loads after
- * it). A call is `verified` when the stock binaries settle it on both
- * sticks: the same option, length and layout in each stick's librtk.so,
- * and each stick's own stock diag issuing the call through it (so that
- * stick's kernel handles it; the dumps hold no kernel image), or when
- * `odi probe` on a 2IY3, the stick yMod runs on, matched its stock diag
- * (docs/ymod-stick-tests.md, "Testing on a stick"). Any other call stays
- * 0, its table entry says why, and `odi show` marks its values
- * "unverified".
+ * it). A call is `verified` when one of these settles it for the 2IY3, the
+ * stick yMod runs on:
+ * - its own kernel's code, run on odi's bytes: the option, direction,
+ *   length, offsets and value meaning (docs/rtdrv.md, "What the kernel
+ *   proves"; for a set that is the layout and what it writes to the
+ *   switch, not what it does to a live link);
+ * - `odi probe` matching its stock diag (docs/ymod-stick-tests.md,
+ *   "Testing on a stick");
+ * - the same option, length and layout in both sticks' librtk.so, with
+ *   each stick's own stock binaries issuing the call.
+ * Any other call stays 0, its table entry says why, and `odi show` marks
+ * its values "unverified".
  *
  * The stick is big-endian MIPS: every field is a big-endian 32-bit word
  * (the u64 counter is two of them, high word first). The encoders write
@@ -427,14 +431,13 @@ uint32_t rt_dec_vlan_igrflt(const uint8_t *buf); /* @0x2c */
  * buffer with rtk_acl_ingress_entry_t (256 bytes) @0x30 and one
  * rtk_acl_field_t (40 bytes) @0x130. librtk sends each field of the
  * entry's list with RT_ACL_FIELD_ADD, then the entry with
- * RT_ACL_ENTRY_ADD, the same buffer each time. odi only reads it: on the
- * 2IY3 the add answers RT_ERR_FAILED (-1, so EPERM) while RG runs (a
- * stick, 2026-12-18). RG owns the table there: no stock 2IY3 program
- * but diag adds a raw rule (pf_rg.ko, libmib and omci_app use
- * rtk_rg_aclFilterAndQos_*), and the one module that does
- * (bdp_00000010.ko) first puts its field in template 1 with
- * rtk_acl_template_set. Which check refuses it is in the kernel, which
- * the dumps lack. The management trap and the ladder use RG ACLs. */
+ * RT_ACL_ENTRY_ADD, the same buffer each time. odi only reads it: RG owns
+ * the table, and no stock 2IY3 program but diag adds a raw rule (pf_rg.ko,
+ * libmib and omci_app use rtk_rg_aclFilterAndQos_*). A rule's template must
+ * hold its fields, or the add answers RT_ERR_FAILED (-1, so EPERM). After
+ * RG's init template 0 holds the MACs, for one, and template 1 the
+ * ethertype, so an ethertype rule in template 0 is refused (seen on a
+ * stick, 2026-12-18). The management trap and the ladder use RG ACLs. */
 #define RT_ACL_ENTRY 0x30
 #define RT_ACL_FIELD 0x130
 #define RT_ACL_MAX 128 /* indices a walk tries */

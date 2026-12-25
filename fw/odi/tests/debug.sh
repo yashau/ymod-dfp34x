@@ -593,7 +593,7 @@ has 'ladder: step 1 rg-trap: rg trap present, nothing to change$' "$T/out"
 # (step 2: an RG ACL, LAN port and DMAC br0's MAC, weight 1000, trap
 # (2); RG answers index 2, after the trap (index 0; the fake's 1 is
 # empty). Its undo deletes that one alone: the trap stays. No raw switch
-# ACL: the 2IY3 refuses them with pf_rg loaded, as the fake does)
+# ACL: RG owns that table)
 has 'ladder: step 2 acl-trap: before rg acl none; after rg acl 2 present$' "$T/out"
 has '^rg rtk_rg_aclFilterAndQos_add @4=00000081 @c=000003e8 @10=00000001 @68=000000e0 @6c=4c867001 @118=0000ffff @11c=ffffffff @154=00000002$' "$T/log"
 has '^rg rtk_rg_aclFilterAndQos_del 2$' "$T/log"
