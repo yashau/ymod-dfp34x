@@ -25,8 +25,8 @@ web server, router, DHCP or PPP.
 
 | Stick | Status | Stock base | Notes |
 |---|---|---|---|
-| **DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | daily use on a live Calix AXOS OLT; [stock notes](docs/dfp-34x-2iy3.md) |
-| **DFP&#8209;34X&#8209;2C3** | 🛠️&nbsp;planned | | for now: stock firmware with the [boot hook](docs/stock-firmware.md) |
+| **DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | daily use on a live Calix AXOS OLT |
+| **DFP&#8209;34X&#8209;2C3** | 🛠️&nbsp;planned | | |
 
 On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
 (`vlan.mode = "auto"`) and with an untagged router (`vlan.mode = "pvid"`).
@@ -200,7 +200,7 @@ Full runbook, with expected output and the way back:
 [docs/first-flash.md](docs/first-flash.md).
 
 1. **Back up** both banks and the config partition, MD5-checked
-   (`tools/stick-nc.py dump` on the stock base). The image is built from
+   over telnet (`tools/stick-nc.py dump`). The image is built from
    your own rootfs dump; no firmware is in this repository.
 
 2. **Build** (Docker; the first build compiles a toolchain, 15 to 25
@@ -212,13 +212,15 @@ Full runbook, with expected output and the way back:
    fw/build-image.sh rN.bin ~/.ssh/id_ed25519.pub rootfs.bin
    ```
 
-3. **Write the inactive bank** and arm a trial boot. From the stock base
-   with SSH (telnet-only stock: [first-flash.md, stage
+3. **Write the inactive bank** and arm a trial boot. From stock, over
+   the telnet bridge ([first-flash.md, stage
    5](docs/first-flash.md#5-write-the-inactive-bank)):
 
    ```sh
-   ssh admin@<stick> 'cat > /var/tmp/rootfs-mod.bin' < rootfs.bin
-   ssh admin@<stick> 'sh -s <padded-md5>' < tools/flash-inactive-bank.sh
+   cp rootfs.bin rootfs-mod.bin
+   python3 tools/stick-nc.py push rootfs-mod.bin tools/flash-inactive-bank.sh
+   python3 tools/stick-telnet-bridge.py run '(sh /var/tmp/flash-inactive-bank.sh <padded-md5> > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
+   python3 tools/stick-telnet-bridge.py run 'cat /var/tmp/flash.log'     # until EXIT= appears
    ```
 
    From yMod: `odi system firmware install --manifest`.
@@ -269,7 +271,7 @@ odi config apply                       # reboot-class: used from the next boot
 | [custom-firmware.md](docs/custom-firmware.md) | overview of the design, and a map of the design docs below |
 | [rtdrv.md](docs/rtdrv.md) | RTDRV sockopt calls and `/proc` interfaces in place of `diag` |
 | [ymod-image.md](docs/ymod-image.md) | what the image keeps and drops, its size and RAM, building |
-| [ymod-boot.md](docs/ymod-boot.md) | the boot sequence, `inittab`, paths in the image |
+| [ymod-boot.md](docs/ymod-boot.md) | the boot sequence, `inittab`, paths in the image, what stock's boot does |
 | [ymod-daemon.md](docs/ymod-daemon.md) | `odi daemon`: its loop, host SerDes search, host link drop, PON stall recovery |
 | [ymod-management.md](docs/ymod-management.md) | RG init, LAN interfaces, the management trap, `br0`'s port |
 | [ymod-vlan.md](docs/ymod-vlan.md) | the LAN port's VLAN: `auto`, `pvid`, the VID from the OLT |
@@ -280,15 +282,9 @@ odi config apply                       # reboot-class: used from the next boot
 | [ymod-decisions.md](docs/ymod-decisions.md) | the owner's decisions |
 | [odi-coverage.md](docs/odi-coverage.md) | which stock settings and functions `odi.toml` covers, per stick |
 | [fw/README.md](fw/README.md) | building, versioning, checks, image assembly |
-| **Stock firmware** | |
-| [dfp-34x-2iy3.md](docs/dfp-34x-2iy3.md) | the 2IY3 on its stock base: defaults, telnet, setup |
-| [stock-firmware.md](docs/stock-firmware.md) | a 2C3 or 2IY3 on stock firmware: identity, VLAN, boot hook, SerDes, router |
-| [ssh-firmware.md](docs/ssh-firmware.md) | stock 2IY3 with key-only SSH added |
-| [firmware-mod.md](docs/firmware-mod.md) | stock flash layout, boot hook build, try-boot, commit, revert |
-| [diagnostics.md](docs/diagnostics.md) | stock `diag`, `omcicli`, `mib` commands |
 | **Networks** | |
 | [calix-axos.md](docs/calix-axos.md) | Calix AXOS OLT: identity, storm control, VLAN translation, management |
-| [huawei.md](docs/huawei.md) | Huawei OLT: identity, OMCI mode, VLAN |
+| [huawei.md](docs/huawei.md) | Huawei OLT (untested): identity, OMCI mode, VLAN |
 | [mikrotik.md](docs/mikrotik.md) | RouterOS configuration |
 | **Agents** | |
 | [AGENTS.md](AGENTS.md) | notes for AI agents working on the stick or this repo |
@@ -299,8 +295,7 @@ odi config apply                       # reboot-class: used from the next boot
 fw/                yMod: toolchain, BusyBox, dropbear, odi, image assembly (fw/README.md)
 fw/odi/            the odi program, its tests, fuzzers and YMOD-MIB (fw/odi/mib)
 fw/image/          files laid into the image (inittab, rcS, patches, keep list, debug overlay)
-tools/             host and stick scripts (SSH/telnet helpers, flashing, MD5, checks)
-stick/, examples/  the stock-firmware boot hook and rc.local scripts
+tools/             host and stick scripts (telnet helpers, flashing, MD5, checks)
 docs/              the docs above
 ```
 

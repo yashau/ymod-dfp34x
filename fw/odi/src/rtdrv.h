@@ -138,7 +138,7 @@ struct rtcall {
 
 extern const struct rtcall rt_calls[RT_NCALLS];
 
-/* Switch ports (docs/dfp-34x-2iy3.md): 0 LAN, 2 PON, 3 CPU. */
+/* Switch ports (docs/ymod-boot.md): 0 LAN, 2 PON, 3 CPU. */
 enum { RT_PORT_LAN = 0, RT_PORT_PON = 2, RT_PORT_CPU = 3 };
 
 /* Lookup-miss type and rtk_action_t, from both diags: their parser

@@ -3,10 +3,12 @@
 # Writes /var/tmp/rootfs-mod.bin to the inactive bank, copies the running
 # kernel next to it, verifies both, and arms a one-time trial boot.
 #
-#   tools/stick-ssh.sh 'cat > /var/tmp/rootfs-mod.bin' < rootfs-mod.bin
-#   tools/stick-ssh.sh 'sh -s <expected-padded-md5>' < tools/flash-inactive-bank.sh
+#   python3 tools/stick-nc.py push rootfs-mod.bin tools/flash-inactive-bank.sh
+#   sh /var/tmp/flash-inactive-bank.sh <expected-padded-md5>      (on the stick)
 #
-# <expected-padded-md5> is printed by tools/build-rootfs.sh (or tools/padded-md5.py).
+# It outlasts the telnet bridge's 60 s limit: run it in the background, as
+# docs/first-flash.md does. <expected-padded-md5> is printed by
+# fw/build-image.sh (or tools/padded-md5.py).
 # Before the first erase, sw_commit (the bank of every normal boot) is made the
 # running bank if it is not, or nothing is written. So a power cut while
 # writing, and a power cycle after the trial boot, return to the running bank;

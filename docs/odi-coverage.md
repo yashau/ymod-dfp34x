@@ -277,7 +277,7 @@ calls above. v1 = exposed in the first release.
 | `log.ring_kb`, `targets`, `format`, `level`, `hostname` | (`syslogd -C64`) | `odi daemon` | live | yes |
 | `ntp.servers`, `interval`, `step_ms` | `NTP_*` (stock never ran it on this image) | `odi daemon` | live | yes |
 | `switch.storm_control` | (`Init_rg_api` defaults) | shared meters 13..10, per-port calls | live | yes |
-| `switch.enforce_storm_control` | (`rc.local` loop today) | `odi daemon` | live | yes |
+| `switch.enforce_storm_control` | — | `odi daemon` | live | yes |
 | `switch.max_frame` | `MTU` | `rtk_switch_maxPktLenByPort_set` on port 0 (the length every non-PON port shares) and port 2 (the PON's) | live | yes |
 | — (fixed) | (`startup`: ip-mcast lookup-miss flood-in-vlan) | `odi init`, `rtk_l2_portLookupMissAction_set` on ports 2 and 0 | boot | fixed |
 | `switch.learning_limit` | — (`pf_rg.ko`'s `SetMacLimit` from OMCI) | `rtk_rg_softwareSourceAddrLearningLimit_set` on port 0, drop beyond it | live + confirm | yes |

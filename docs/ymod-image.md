@@ -20,7 +20,7 @@
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](ymod-patches.md)) |
 | new: `lib/odi/omci_app` | 134,808 | the stock `omci_app` with 8 bytes patched: the OLT's Synchronize time never sets the clock ([Patched stock binaries](ymod-patches.md)) |
 | new: `bin/odi` | 431,164 | CLI, init helper, daemon, `flash` and `nv` shims |
-| new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([ssh-firmware.md](ssh-firmware.md)); `scp` for legacy `scp -O` |
+| new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([`[ssh]`](odi-toml.md#ssh)); `scp` for legacy `scp -O` |
 | new: `usr/libexec/sftp-server` | 163,308 | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem ([SSH file transfer](ymod-ssh.md#ssh-file-transfer)) |
 | new: `bin/busybox` + applet links | 826,972 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
 | new: `bin/yash`, `usr/share/yash` | 583,088 + 57,608 | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](ymod-ssh.md)) |
@@ -81,12 +81,9 @@ dump, keys and commit give the same image and padded MD5.
 **128 KiB blocks ([decision 2](ymod-decisions.md)).** Squashfs 4.0 as in mainline 2.6.30 allocates one data
 block and three fragment blocks of cache at mount time and keeps them for the
 life of the mount, so its fixed cost is four blocks: 1 MiB at the stock
-256 KiB, 512 KiB at 128 KiB, and 4 MiB with the 1 MiB blocks that
-[tools/build-rootfs.sh](../tools/build-rootfs.sh) and the SSH firmware
-currently use. Smaller blocks also mean less to decompress per page fault. The
+256 KiB, 512 KiB at 128 KiB. Smaller blocks also mean less to decompress per page fault. The
 128 KiB image leaves 643 KB free. Realtek's LZMA squashfs may differ
-from mainline here; the live SSH-image stick shows 8 MB of unreclaimable slab,
-and comparing it with the stock bank settles it
+from mainline here; comparing the slab on yMod and on the stock bank settles it
 ([Verify](ymod-stick-tests.md#verify-on-a-stick)).
 
 ## RAM

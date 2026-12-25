@@ -107,7 +107,7 @@ as file offsets.
 
 - **Nothing in the OMCI stack reads it** (verified). `runomci.sh` gives
   `omci_app` no mode argument (its command line is
-  [in dfp-34x-2iy3.md](dfp-34x-2iy3.md#how-the-stock-firmware-boots)). No file of `omci_app`,
+  [in ymod-boot.md](ymod-boot.md#how-the-stock-firmware-boots)). No file of `omci_app`,
   `libomci_{gos,fal,mib,api}.so`, `libpr.so`, `lib/omci/`, `lib/features/`
   or `lib/modules/` holds the string `OMCI_OLT_MODE` (none links
   `libmib`). A scan of every stock ELF for its MIB id as `mib_get`'s or

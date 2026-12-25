@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A small synthetic firmware bank: squashfs 4.0 with LZMA, as stock and odi
-images are (docs/firmware-mod.md), for tests/banks.sh and fuzz/corpus/image.
+images are, for tests/banks.sh and fuzz/corpus/image.
 
 usage: mkbank.py <out> [name=value ...]
 

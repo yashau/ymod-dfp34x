@@ -231,7 +231,7 @@ dns = ["10.0.2.254"]
 The router needs no static ARP entry for the stick, safe mode included (no
 `omci_app`, so no OLT meters). One matters only on a Calix line after a boot
 whose `odi init` reports that the `omci rate limiter` or `libomci_mib` patch
-failed to mount ([calix-axos.md](calix-axos.md#dfp-34x-2iy3)).
+failed to mount ([calix-axos.md](calix-axos.md#management)).
 
 ## [ssh]
 
