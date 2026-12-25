@@ -47,7 +47,7 @@ more from the root filesystem.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/ram-dark.svg">
-  <img alt="Free RAM: stock 1.1 MB, yMod 7.9 MB. Kernel memory that can't be freed: stock 7.9 MB, yMod 3.5 MB. Program data: stock 3.8 MB, yMod 2.2 MB." src="docs/img/ram-light.svg" width="720">
+  <img alt="RAM in use: stock 22.2 MB, yMod 15.4 MB. Kernel memory that can't be freed: stock 7.9 MB, yMod 3.5 MB. Program data: stock 3.8 MB, yMod 2.2 MB. Less is better." src="docs/img/ram-light.svg" width="720">
 </picture>
 
 | 2IY3 | 🟠 Stock | 🔵 yMod |
