@@ -3,6 +3,11 @@
  * only through this header; board_<MODEL_BOARD>.c (fw/models/<model>/
  * model.conf) implements all of it.
  *
+ * A board decides how a setting is carried out, never whether it is valid:
+ * one odi.toml is good on every model, so the config code (cfg.c, reg.c and
+ * what else checks values) does not include this header
+ * (tools/test-models.sh).
+ *
  * The functions print what failed on their FILE * and carry on; those
  * odi init calls return the number of failures it counts. */
 #ifndef ODI_BOARD_H
@@ -15,11 +20,6 @@
 
 /* ---- the host SerDes and EEPROM ---- */
 
-/* host.sds_mode's names, LAN_SDS_MODE 1..SDS_NMODES (reg.h) in order,
- * then "auto" and NULL. */
-extern const char *const en_sds_mode[];
-/* The modes that force the MAC. */
-int sds_forced(int mode);
 /* Put the host SerDes in LAN_SDS_MODE mode, with all the mode needs
  * besides. search: host.sds_mode = auto, where any mode may follow any
  * other: also undo what the kernel leaves of the one before. Every write
@@ -51,9 +51,6 @@ int board_switch_last(const struct hw *h, FILE *o);
 
 /* ---- management and the switch, while odi runs ---- */
 
-/* What holds vid on this board ("RG's CPU VLAN", ...), or NULL if it is
- * free for management.vlan. */
-const char *rt_rg_vlan_use(long long vid);
 /* odi config apply (and a rollback) of management.address or
  * management.extra_addresses: what board_mgmt set for the old addresses
  * goes, c's comes (management.address on vlan, the management.vlan this

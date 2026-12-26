@@ -671,13 +671,13 @@ static void pass_trap(const struct hw *h, FILE *o)
 		return;
 	}
 #ifdef ODI_DEBUG
-	dbg_note("daemon: the management trap is gone from RG; %s",
+	dbg_note("daemon: the management trap is gone; %s",
 		 r > 0 ? "added again" : "not added again");
 #endif
 	if (r > 0)
 		ev_stat.reasserts[RA_MGMTTRAP]++;
 	at_set(AT_MGMTTRAP, readds + 1 >= TRAP_READDS,
-	       "RG lost the management trap at %d checks in a row and odi adds it no more: frames "
+	       "the management trap was gone at %d checks in a row and odi adds it no more: frames "
 	       "for the stick's address may not reach it; odi init adds it again at a reboot",
 	       TRAP_READDS);
 	if (++readds == TRAP_READDS) {
@@ -742,14 +742,13 @@ static void pass_l2(const struct hw *h, FILE *o)
 	if (!cfg_int(&ca, K("switch.enforce_mac_table")))
 		return;
 	if (l2_drift(&ca, &h->rt.ro) > 0) {
-		int said =
-		    reasserted(RA_MACTABLE, "macTable",
-			       "MAC table: RG's learning limit on the LAN port differed from "
-			       "switch.learning_limit (%lld); written again",
-			       cfg_int(&ca, K("switch.learning_limit")));
+		int said = reasserted(RA_MACTABLE, "macTable",
+				      "MAC table: the learning limit on the LAN port differed from "
+				      "switch.learning_limit (%lld); written again",
+				      cfg_int(&ca, K("switch.learning_limit")));
 
 		DNOTE(DN_L2, DN_ACTION,
-		      "MAC table: RG's learning limit on lan changed; "
+		      "MAC table: the learning limit on lan changed; "
 		      "re-asserted");
 		if (apply_l2(cfg_defaults(), &ca, &h->rt, said ? o : quiet(o)) && !said)
 			fprintf(o, "odi daemon: MAC table: writing the limit again failed\n");

@@ -17,7 +17,6 @@
 #include <unistd.h>
 
 #include "apply.h"
-#include "board.h"
 #include "clock.h"
 #include "confirm.h"
 #include "dbg.h"
@@ -176,7 +175,7 @@ int reboot_pending(int *keys)
 	if ((k = load(&start, P_STARTUP)) < 0)
 		return -2;
 	/* as the boot reads it (stale_keys, step_config) */
-	if (rt_rg_vlan_use(cfg_int(&start, K("management.vlan"))))
+	if (mgmt_vlan_reserved(cfg_int(&start, K("management.vlan"))))
 		cfg_unset(&start, K("management.vlan"));
 	if (k == 0 && cfg_validate(&start, e, sizeof(e))) {
 		err1("%s: %s", odi_path(P_STARTUP), e);

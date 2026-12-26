@@ -236,11 +236,11 @@ absent "$T/run/confirm"
 absent "$T/run/rollback.toml"
 run 1 config confirm
 run 0 unset management.vlan
-# a VLAN RG keeps for itself is refused before anything is applied
+# a reserved VLAN is refused before anything is applied
 run 0 set management.vlan 4001
 : >"$T/log"
 run 1 config apply --confirm 5m
-has "management.vlan 4001 is RG's CPU VLAN: RG refuses a LAN interface there" "$T/out"
+has "management.vlan 4001 is reserved (the CPU VLAN): no model takes 4000-4002, 4005, 4009 or 4012-4017$" "$T/out"
 lacks 'mgmt ' "$T/log"
 run 0 unset management.vlan
 

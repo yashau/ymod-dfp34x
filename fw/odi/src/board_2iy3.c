@@ -12,6 +12,7 @@
 #include "ctl.h"
 #include "dbg.h"
 #include "rtdrv.h"
+#include "sds.h"
 #include "show.h"
 #include "util.h"
 
@@ -20,19 +21,6 @@
 #endif
 
 /* ---- the host side: SerDes and EEPROM ---- */
-
-/* LAN_SDS_MODE, by the names of the 2IY3 kernel's own table (0x806b50f0:
- * GE/FE PHY, Fiber 1G, SGMII PHY, SGMII MAC, HiSGMII PHY, HiSGMII MAC,
- * 2500BaseX, SGMII Force). 0 turns the SerDes off, so it has no name
- * here. auto is no mode: the search picks one (sds.h). */
-const char *const en_sds_mode[] = { "1000base-x",  "sgmii-phy",   "sgmii-mac",
-				    "hisgmii-phy", "hisgmii-mac", "2500base-x",
-				    "sgmii-force", "auto",        NULL };
-
-int sds_forced(int mode)
-{
-	return mode >= 4 && mode <= 7;
-}
 
 static int sds_reg_set(const struct hw *h, uint32_t reg, uint32_t val, char *err, size_t cap)
 {
@@ -534,21 +522,6 @@ void board_patch_lines(const struct hw_ro *h, const struct cfg *c, FILE *out)
 }
 
 /* ---- RG ---- */
-
-const char *rt_rg_vlan_use(long long vid)
-{
-	switch (vid) {
-	case RT_RG_VLAN_PROTO_BLOCK: return "RG's protocol-block VLAN";
-	case RT_RG_VLAN_CPU: return "RG's CPU VLAN";
-	case RT_RG_VLAN_CPU_SVLAN: return "RG's CPU SVLAN";
-	case RT_RG_VLAN_BIND_INTERNET: return "RG's bind-internet VLAN";
-	case RT_RG_LAN_VLAN: return "the untagged LAN interface's VLAN";
-	default: break;
-	}
-	if (vid >= RT_RG_VLAN_BIND_OTHER && vid <= RT_RG_VLAN_BIND_OTHER + RT_RG_BIND_LAN_OFFSET)
-		return "in RG's bind range";
-	return NULL;
-}
 
 /* RG (the Realtek "Rome Gateway" engine in this kernel) decides what
  * reaches the CPU: with no LAN interface it answers ARP for br0's

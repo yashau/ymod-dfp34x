@@ -474,9 +474,9 @@ static void test_cfg(void)
 	CHECK(cfg_validate(&c2, err, sizeof(err)) != 0);
 	set1(&c2, "management.gateway", "192.168.1.254", err, sizeof(err));
 	CHECK(cfg_validate(&c2, err, sizeof(err)) == 0);
-	/* management.vlan: the VLANs RG's lanInterface_add refuses (odi
-	 * init's initParam: 4000, 4001, 4002, 4005, bind 4012..4017) and
-	 * the untagged LAN interface's 4009 */
+	/* management.vlan: refused on every model, the VLANs the 2IY3's
+	 * lanInterface_add refuses (odi init's initParam: 4000, 4001, 4002,
+	 * 4005, bind 4012..4017) and the untagged LAN interface's 4009 */
 	{
 		static const char *const taken[] = { "4000", "4001", "4002", "4005",
 						     "4009", "4012", "4015", "4017" };
@@ -487,14 +487,22 @@ static void test_cfg(void)
 		for (i = 0; i < sizeof(taken) / sizeof(taken[0]); i++) {
 			set1(&c2, "management.vlan", taken[i], err, sizeof(err));
 			CHECK(cfg_validate(&c2, err, sizeof(err)) != 0);
-			CHECK(strstr(err, "management.vlan") && strstr(err, "RG"));
+			CHECK(strstr(err, "management.vlan") && strstr(err, "reserved"));
 		}
 		for (i = 0; i < sizeof(free_) / sizeof(free_[0]); i++) {
 			set1(&c2, "management.vlan", free_[i], err, sizeof(err));
 			CHECK(cfg_validate(&c2, err, sizeof(err)) == 0);
 		}
-		CHECK_STR(rt_rg_vlan_use(4001), "RG's CPU VLAN");
-		CHECK(rt_rg_vlan_use(0) == NULL);
+		CHECK_STR(mgmt_vlan_reserved(4001), "the CPU VLAN");
+		for (i = 0; i <= 4095; i++) {
+			int rg = i == RT_RG_VLAN_PROTO_BLOCK || i == RT_RG_VLAN_CPU ||
+				 i == RT_RG_VLAN_CPU_SVLAN || i == RT_RG_VLAN_BIND_INTERNET ||
+				 i == RT_RG_LAN_VLAN ||
+				 (i >= RT_RG_VLAN_BIND_OTHER &&
+				  i <= RT_RG_VLAN_BIND_OTHER + RT_RG_BIND_LAN_OFFSET);
+
+			CHECK((mgmt_vlan_reserved(i) != NULL) == rg);
+		}
 	}
 }
 

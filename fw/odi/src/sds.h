@@ -74,6 +74,7 @@ struct sds_in {
 #define SA_FLAP 0x20 /* turn the port off and on */
 
 int sds_auto_mode(int mode); /* one the search uses */
+int sds_forced(int mode);    /* one that forces the MAC */
 
 /* The first mode of a boot into s->mode, written at the clock's 0. try_s:
  * host.sds_try_2g5; kept: odi.sds, 0 none. */

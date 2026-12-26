@@ -1419,7 +1419,7 @@ run 0 set switch.enforce_mac_table true
 run 0 config apply
 : >"$T/log"
 run 0 daemon --passes 10
-has "MAC table: RG's learning limit on the LAN port differed from switch.learning_limit (32); written again" "$T/out"
+has "MAC table: the learning limit on the LAN port differed from switch.learning_limit (32); written again" "$T/out"
 has 'set 13239 len 12' "$T/log"
 lacks 'set 1082[0-9] len 516' "$T/log"
 : >"$T/log"
@@ -1996,7 +1996,7 @@ has '10.1.1.1' "$T/run/applied.toml"
 run 0 config rollback
 
 # -- an odi.toml from an older odi: keys it no longer has are ignored and
-# kept, and a management.vlan RG keeps runs untagged this boot; the rest
+# kept, and a reserved management.vlan runs untagged this boot; the rest
 # of the file (the address) still runs, and init leaves the file alone
 reboot
 printf '[identity]\ngpon_sn = "ABCD12345678"\nmac = "02:00:00:00:00:01"\nmac_key = "%064d"\n[management]\naddress = "10.1.1.1/24"\nvlan = 4001\n[switch]\naging = 600\nlearning_limit = 64\nlearning_limit_action = "drop"\nflush_on_link_down = "off"\n' 0 >"$T/cfg/odi.toml"
@@ -2005,7 +2005,7 @@ run 0 init
 has 'odi.toml: unknown key switch.aging, ignored (kept in the file)' "$T/out"
 has 'odi.toml: unknown key switch.learning_limit_action, ignored' "$T/out"
 has 'odi.toml: unknown key switch.flush_on_link_down, ignored' "$T/out"
-has 'odi.toml: management.vlan 4001 is RG.s CPU VLAN; management runs untagged this boot' "$T/out"
+has 'odi.toml: management.vlan 4001 is reserved (the CPU VLAN); management runs untagged this boot' "$T/out"
 lacks 'running on built-in defaults' "$T/out"
 has 'mgmt 10.1.1.1/24 vlan 0$' "$T/log"
 has 'RG LAN interface 0: 10.1.1.1/24, vlan 4009, untagged' "$T/out"
@@ -2023,7 +2023,7 @@ has '^aging = 600' "$T/cfg/odi.toml"
 has '^address = "10.1.1.1/24"' "$T/cfg/odi.toml"
 run 0 set management.vlan 4001
 run 1 config apply --confirm 5m
-has 'management.vlan 4001 is RG.s CPU VLAN' "$T/out"
+has 'management.vlan 4001 is reserved (the CPU VLAN)' "$T/out"
 run 0 unset management.vlan
 
 # -- management.vlan: the interface on that VLAN, tagged on the host port;

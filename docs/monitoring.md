@@ -497,7 +497,7 @@ underscores (`old_vlan`).
 | `oldVlan` (3) | advised | the OLT moved the LAN port to another VLAN; `pf_rg` leaves the port in the old one too ([The untag sets](models/dfp-34x-2iy3/patches.md#the-vlan-patches)) |
 | `vlan` (4) | required | `vlan.mode = "pvid"`: a VID was set, its rule did not appear, and odi changes nothing more this boot |
 | `init` (5) | required | a step of `odi init` failed; the text names it |
-| `mgmtTrap` (6) | required | RG lost the [management trap](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface) at 3 checks in a row |
+| `mgmtTrap` (6) | required | the [management trap](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface) was gone at 3 checks in a row |
 | `safeMode` (7) | required, after `odi system safe-mode off` | [safe mode](odi-cli.md#system-safe-mode) (also `ymodSafeMode`) |
 | `trial` (16) | | the running bank is not committed: a reboot goes back to the other |
 | `trialFailed` (17) | | the last trial went back: its version, and the trial guard's reason if it gave one ([Reporting a failed trial](design/upgrade.md#reporting-a-failed-trial)); until the next install or `--commit` |

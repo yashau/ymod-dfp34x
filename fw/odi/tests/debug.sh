@@ -525,9 +525,9 @@ ODI_DNOTE_QUIET_S=2 ODI_DAEMON_TICK_MS=100 "$ODI" daemon --passes 55 >"$T/out" 2
 has '\] daemon: check: the management trap is there (or off) ([2-9] checks in [2-9] s since the last line)$' "$B"
 # what the daemon did
 FAKE_TRAP_GONE=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
-has '\] daemon: the management trap is gone from RG; added again$' "$B"
+has '\] daemon: the management trap is gone; added again$' "$B"
 FAKE_TRAP_GONE=1 FAKE_RG_FAIL=rtk_rg_aclFilterAndQos_add "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
-has '\] daemon: the management trap is gone from RG; not added again$' "$B"
+has '\] daemon: the management trap is gone; not added again$' "$B"
 run 0 set switch.enforce_storm_control true
 run 0 config apply
 FAKE_STORM_OFF=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
