@@ -315,11 +315,13 @@ if python3 -I "$FW/scripts/patch-bin.py" "$D/nosh/sym.patch" "$D/nosh" > /dev/nu
 else
 	cat "$D/nosh.log" >&2; fail "a library without section headers: its dynamic symbols checked"
 fi
-# The real patches ($MODEL_DIR/patches) each have a proof and a functional
-# test; the image build runs them on the stock files.
-for p in "$MODEL_DIR/patches"/*.patch; do
-	n=$(basename "$p" .patch)
-	if [ -s "$MODEL_DIR/patches/$n.proof" ] && grep -q '^emu ' "$p" &&
+# The real patches, every model's (also of one that has no model.conf yet),
+# parse and each have a proof and a functional test; the image build runs
+# them on the stock files.
+for p in "$FW"/models/*/patches/*.patch; do
+	n=${p#"$FW/models/"}
+	if python3 -I "$FW/scripts/patch-bin.py" --proof "$p" > /dev/null &&
+		[ -s "${p%.patch}.proof" ] && grep -q '^emu ' "$p" &&
 		grep -qF "\"$(sed -n 's/^emu  *//p' "$p")\": test_" "$FW/scripts/patch-emu.py"; then
 		pass "$n has a proof and a functional test"
 	else

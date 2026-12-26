@@ -31,7 +31,8 @@ flags() { # <make variable>...
 }
 
 known=
-for d in "$FW"/models/*/; do
+for d in "$FW"/models/*/model.conf; do
+	d=${d%/model.conf}
 	m=$(basename "$d")
 	known="$known $m"
 	# shellcheck disable=SC2016 # expanded by the inner shell
@@ -73,7 +74,11 @@ refused() {
 }
 echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake test' >"$T/keys"
 : >"$T/dump"
-for bad in no-such-model '' ..; do
+# a directory without a model.conf (a model not ready to build) is no model
+unready=
+for d in "$FW"/models/*/; do [ -e "$d/model.conf" ] || unready="$unready $(basename "$d")"; done
+# shellcheck disable=SC2086 # $unready is a list of names
+for bad in no-such-model '' .. $unready; do
 	refused "build.sh, MODEL='$bad'" env MODEL="$bad" sh "$FW/build.sh"
 	refused "build-image.sh, MODEL='$bad'" env MODEL="$bad" sh "$FW/build-image.sh" "$T/dump" "$T/keys" "$T/rootfs.bin"
 	refused "lint.sh, MODEL='$bad'" env MODEL="$bad" sh "$FW/lint.sh" test
