@@ -15,7 +15,7 @@
 # files (fw/scripts/patch-bin.py); the build fails if a file's md5 or the
 # patched bytes are not the ones a patch is for.
 # MODEL picks the stick model (fw/README.md, "Models").
-# ODI_DEBUG=1 builds the debug image (docs/first-flash.md, "Debug image").
+# ODI_DEBUG=1 builds the debug image (docs/models/dfp-34x-2iy3/first-flash.md, "Debug image").
 set -eu
 
 [ $# -eq 3 ] || { echo "usage: $0 <stock-rootfs-dump.bin> <authorized_keys> <rootfs.bin>" >&2; exit 2; }

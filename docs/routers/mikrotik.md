@@ -28,7 +28,7 @@ after a reboot, disable and enable it; that doesn't cut the stick's power.
 
 The stick's `host.sds_mode = "auto"` searches for the mode the port links with
 and keeps it for the next boot. On a 1G port, `host.sds_try_2g5 = 0` skips the 2.5G try at boot
-([odi-toml.md](odi-toml.md#host)).
+([odi-toml.md](../odi-toml.md#host)).
 
 **Cold boot with the stick inserted.** If the hEX S boots with `sfp1` empty,
 the port can stay at `no-link` afterwards whatever the settings. Power the
@@ -50,7 +50,7 @@ masquerade so other LAN hosts can reach the stick (SSH, SNMP, `/metrics`):
 ```
 
 The stick has no default route unless `management.gateway` is set
-([odi-toml.md](odi-toml.md#management)), so without the NAT rule only the
+([odi-toml.md](../odi-toml.md#management)), so without the NAT rule only the
 router itself can reach it.
 
 The stick then sees every LAN host as the router's address, so

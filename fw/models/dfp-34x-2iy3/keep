@@ -1,4 +1,4 @@
-# Files taken from the owner's stock rootfs dump (docs/ymod-image.md,
+# Files taken from the owner's stock rootfs dump (docs/models/dfp-34x-2iy3/image.md,
 # "What is kept"), as paths for `unsquashfs -ef`; wildcards allowed. Nothing
 # from the dump is ever committed. The stock BusyBox, brctl and flash_eraseall
 # are replaced by our static BusyBox; bin/nv is installed as /bin/nv.real

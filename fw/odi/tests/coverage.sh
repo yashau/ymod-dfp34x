@@ -152,7 +152,7 @@ END {
 	echo
 	echo "Generated from [coverage.tsv](coverage.tsv) by \`sh tests/coverage.sh <odi> --write-doc\`;"
 	echo "do not edit. Method, SerDes tables, batches and decisions:"
-	echo "[docs/odi-coverage.md](../../docs/odi-coverage.md)."
+	echo "[docs/design/coverage.md](../../docs/design/coverage.md)."
 	echo
 	cat "$T/gen.md"
 } >"$T/doc.md"

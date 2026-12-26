@@ -1,4 +1,4 @@
-# root's yashrc, read by every interactive yash (docs/ymod-ssh.md,
+# root's yashrc, read by every interactive yash (docs/design/ssh.md,
 # "Login shell"). The image is read-only: change it in fw/image/root.
 
 # The prompt: the host name (read once, without a fork), the directory,

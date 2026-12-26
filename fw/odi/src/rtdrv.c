@@ -9,10 +9,10 @@
 
 const struct rtcall rt_calls[RT_NCALLS] = {
 	/* A comment that starts with "kernel" is the proof from the 2IY3's own
-	 * kernel (docs/rtdrv.md, "What the kernel proves"): where its
+	 * kernel (docs/models/dfp-34x-2iy3/kernel.md, "What the kernel proves"): where its
 	 * sockopt handler makes the call, then what running that code on odi's bytes showed. */
 	/* Verified below without one: `odi probe` matched stock diag on a 2IY3
-	 * running yMod (trial 7; docs/ymod-stick-tests.md "Testing on a
+	 * running yMod (trial 7; docs/design/stick-tests.md "Testing on a
 	 * stick"). The alarms all read clear there; odi daemon logged LOS,
 	 * LOF and LOM raised before ranging and cleared after, so the status
 	 * word reads 1 too. The transceiver's layout is one for every type:

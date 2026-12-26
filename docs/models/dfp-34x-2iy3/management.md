@@ -1,4 +1,7 @@
-# Management path: RG and br0
+# Management path: RG (2IY3)
+
+What `board_mgmt` and `board_lan_apply` do so that frames for `br0` reach the
+CPU. `br0` itself and its port: [Management](../../design/management.md).
 
 ## RG init and the LAN interface
 
@@ -201,13 +204,13 @@ and the stock binaries:
   the PON, so `odi` adds none.
 
 What does cut management in bridge mode is OMCI taking `eth0.2` out of
-br0; `odi daemon` puts it back ([br0's port](#br0s-port)).
+br0; `odi daemon` puts it back ([br0's port](../../design/management.md#br0s-port)).
 
 **The management trap** (not in stock). `odi init` adds one ACL right
 after the gateway service ports, so frames to the stick reach the stack
 whatever the VLAN and whatever meters the OLT's `Dot1RateLimiter` puts on
 the LAN port (`pf_rtl96xx_SetDot1RateLimiter`; the stock plugin turns a
-Calix TrafficDescriptor into a 0-kbps meter, see [calix-axos.md](calix-axos.md#storm-control)).
+Calix TrafficDescriptor into a 0-kbps meter, see [calix-axos.md](../../olts/calix-axos.md#storm-control)).
 It matches only frames to br0's MAC, which nothing on the PON side is
 waiting for:
 
@@ -239,12 +242,12 @@ through. With the rate-limiter and `libomci_mib` patches Calix's meter is
 starts no `omci_app`, so the OLT sets no meter there either. One would only
 matter on a boot where `odi init` reports that one of those two patches
 failed to mount, leaving the stock 0-kbps meter
-([calix-axos.md](calix-axos.md#management)).
+([calix-axos.md](../../olts/calix-axos.md#management)).
 
 A call that fails is reported on the console with the SDK's code, the rest
 of `odi init` still runs, and it exits non-zero; if management is then
 unreachable, the boot is not healthy and counts towards [safe
-mode](odi-cli.md#system-safe-mode). `odi config apply` of `management.address` or
+mode](../../odi-cli.md#system-safe-mode). `odi config apply` of `management.address` or
 `management.extra_addresses` replaces the RG LAN interfaces and changes
 `br0` at once (`rtk_rg_interface_del` above).
 
@@ -265,88 +268,4 @@ fields from `configd`'s `ATM_VC_TBL` layout: `ChannelMode` @20,
 `odi probe` reads both back (`rtk_rg_initParam_get`, and
 `rtk_rg_intfInfo_find` from index 0 on) and decodes them, next to `diag rg get
 init` and `diag rg get intf entry N`, which run on yMod too
-([Testing on a stick](ymod-stick-tests.md#testing-on-a-stick)).
-
-## br0's port
-
-OMCI can take br0's one port away in bridge mode; `odi daemon` puts it
-back (not in stock). Nothing else is needed for management there: RG
-keeps br0's MAC known and hands ARP for the stick to the stack ([What RG
-does for management](#rg-init-and-the-lan-interface)).
-
-**eth0.2 in br0.** br0's one port, which OMCI takes away. Stock
-`omci_app`'s PPTP Ethernet UNI handler (`lib/omci/mib_EthUni.so`,
-`EthUniDrvCfg` 3ac4 and `pptp_eth_uni_set_briIpInd` 3540) acts on the
-UNI's *Bridged or IP ind* attribute. The ONU creates the ME with 2
-("depends on the parent", which the handler ignores). When the OLT
-*sets* it to a new value, the handler runs:
-- **0 (bridged):** `brctl delif br0 eth0.<n+2>`, n being the ME's
-  physical port ID, so `eth0.2` here;
-- **1 (IP router):** `brctl addif br0 eth0.<n+2>`;
-- **either way:** `echo <mask> > /proc/rg/hybrid_pptp_portmask`. The
-  mask starts as 1 << the PON port (2). A bridged UNI's switch port is
-  set in it and an IP-router one cleared, so a bridged LAN port 0 gives
-  5.
-
-It does nothing when the UNI-G says the UNI is not OMCI-managed.
-
-An OLT that sets the UNI to bridged a few seconds after O5 leaves br0
-with no port. The stack still receives on eth0.2, but its replies go
-out of br0 and are lost, and nothing in stock puts the port back.
-
-**`odi daemon` checks every pass (1 s)** that
-`/sys/class/net/br0/brif/eth0.2` exists. When it doesn't:
-- it puts br0's MAC back on eth0.2 if it differs (see [RG init and the
-  LAN interface](#rg-init-and-the-lan-interface): br0 gets unicast only
-  to its ports' MACs);
-- it adds eth0.2 back with `SIOCBRADDIF` (the same call as `odi init`,
-  with br0's MAC again);
-- it checks that eth0.2 is promiscuous again, as `br_add_if` makes it.
-
-**What it logs:**
-- each re-add: `odi daemon: uptime 160.42 s: eth0.2 had left br0 (OMCI
-  set the UNI to bridged?); added it back (1 since boot): eth0.2
-  brport=yes promisc=yes`, counted in `/var/run/odi/br0-readds`. The
-  fields after the colon are the ones the debug image's 1 s lines use
-  (`br0 ports=1 eth0.2 brport=yes promisc=yes`), read again after the
-  add;
-- a failed add: at the 1st, 2nd, 4th... failure in a row.
-
-**The cost:** management is cut from the `delif` to the next pass, at
-most about a second. Forward delay is 0 and STP is off, so the port
-forwards again at once. br0's forwarding database relearns the router's
-MAC from its next frame, and ARP entries are not touched.
-
-**Why odi leaves the hybrid mask alone.** On the 2IY3 there is no
-`/proc/rg/hybrid_pptp_portmask`: the shell's `echo` fails, and
-`mib_EthUni.so` ignores `system()`'s result (0x36e8), so stock's write
-goes nowhere. `odi probe` says so (`pin hybrid_pptp_portmask: absent`;
-`unreadable (...)` for any other error, the value where a kernel has
-the entry). No other name for it exists: `pf_rg.ko` creates no `/proc` entry, and the
-kernel's 132 `/proc/rg` entries (tables at 806b6080 and 806b9590) hold
-nothing like it. Nor would the mask matter to br0: br0 has no other
-port, so the software bridge cannot forward anything from eth0.2 to the
-PON; the service path is the switch's and OMCI's, not br0's.
-
-**Why not stop the `delif` at its source.** `omci_app` calls `system()`
-on `brctl`, so a shim on its `PATH` could refuse `delif br0 eth0.2`, as
-the `nv` shim refuses bank writes ([OMCI hazards](ymod-omci.md#omci-hazards)). That
-would avoid the second's gap, but:
-- it only covers this one caller, while the daemon's check catches
-  eth0.2 leaving br0 for any reason;
-- the gap happens once per provisioning (a set that changes the value),
-  not repeatedly.
-
-So the daemon's re-add is the fix, and a shim waits for a stick showing
-the gap matters.
-
-**`odi show status`** has a line for it (`br0 port    eth0.2 ok`, with
-`(re-added <n> times)` once the daemon has put it back, `missing` while
-it is out), and the end of `odi probe` reads it back (`pin br0 port
-eth0.2: ok (brport=yes promisc=yes flags=0x1103, re-added 0 times)` and
-`pin hybrid_pptp_portmask: absent`, which the debug image's state dumps
-leave to its 1 s `br0 ports=N eth0.2 brport=... promisc=...` lines),
-with each port's VLAN ingress and ACL state (`port lan accept=0
-igr-filter=1 acl=1`) and the switch ACL entries in use, all RG's (`acl 94
-template=0 ports=0x4 ...`, `acl entries in use: 6 of 96 read`): the last
-line says how big the table is.
+([Testing on a stick](../../design/stick-tests.md#testing-on-a-stick)).

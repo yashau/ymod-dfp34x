@@ -1,5 +1,5 @@
 # omci_app never sets the system clock from the OLT's Synchronize time
-# (docs/ymod-patches.md "The OLT's time"). Applied by
+# (docs/models/dfp-34x-2iy3/patches.md "The OLT's time"). Applied by
 # fw/scripts/patch-bin.py when the image is assembled; only these values
 # are in the repo, never the binary. The clock is odi's: odi.clock at
 # boot, then NTP.

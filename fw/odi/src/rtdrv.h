@@ -1,6 +1,6 @@
 /* The Realtek RTDRV interface: librtk.so's rtk_* wrappers re-done as
  * fixed-size structs passed through getsockopt/setsockopt(IPPROTO_IP)
- * on a raw socket (docs/rtdrv.md, "How the userland reaches the
+ * on a raw socket (docs/design/rtdrv.md, "How the userland reaches the
  * hardware").
  *
  * Every offset below was read from the stock V1.1.4-250620 librtk.so
@@ -8,10 +8,10 @@
  * it). A call is `verified` when one of these settles it for the 2IY3, the
  * stick yMod runs on:
  * - its own kernel's code, run on odi's bytes: the option, direction,
- *   length, offsets and value meaning (docs/rtdrv.md, "What the kernel
+ *   length, offsets and value meaning (docs/models/dfp-34x-2iy3/kernel.md, "What the kernel
  *   proves"; for a set that is the layout and what it writes to the
  *   switch, not what it does to a live link);
- * - `odi probe` matching its stock diag (docs/ymod-stick-tests.md,
+ * - `odi probe` matching its stock diag (docs/design/stick-tests.md,
  *   "Testing on a stick");
  * - the same option, length and layout in both sticks' librtk.so, with
  *   each stick's own stock binaries issuing the call.
@@ -138,7 +138,7 @@ struct rtcall {
 
 extern const struct rtcall rt_calls[RT_NCALLS];
 
-/* Switch ports (docs/ymod-boot.md): 0 LAN, 2 PON, 3 CPU. */
+/* Switch ports (docs/design/rtdrv.md): 0 LAN, 2 PON, 3 CPU. */
 enum { RT_PORT_LAN = 0, RT_PORT_PON = 2, RT_PORT_CPU = 3 };
 
 /* Lookup-miss type and rtk_action_t, from both diags: their parser

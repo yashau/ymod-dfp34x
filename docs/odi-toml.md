@@ -24,7 +24,7 @@ Working files, for reference:
 | `/var/run/odi/booted.toml` | the reboot keys this boot started with, written by `odi init`: what runs until the next boot (`omci_app` and its restarts, the `flash` shim, `odi sshd`, `show`). A reboot key whose `odi.toml` value differs is listed as waiting for a reboot |
 | `/var/config/odi.toml.rst2dfl` | `odi.toml` moved aside by a boot with `rst2dfl=1` (factory reset) |
 | `/var/config/odi.boots` | boots in a row that were not healthy ([safe mode](odi-cli.md#system-safe-mode)) |
-| `/var/config/odi.sds` | the host SerDes mode that last held a link ([the search](ymod-daemon.md)) |
+| `/var/config/odi.sds` | the host SerDes mode that last held a link ([the search](design/daemon.md)) |
 | `/var/config/odi.clock` | the saved clock (no RTC) and its rate correction |
 | `/var/config/dropbear_ed25519_host_key` | SSH host key, made on the first boot |
 | `/var/config/omci_mib.cfg`, `omci_custom_opt.conf` | `omci_app`'s files, rendered from `[omci]` by `odi init` (and on a restart by `odi daemon`, from this boot's values); `apply` only checks that they build |
@@ -122,7 +122,7 @@ base's.
 
 | Key | Note |
 |---|---|
-| `olt_mode` | `generic`, `huawei`, `zte`, `custom`: picks the software versions and OMCC version reported ([table](ymod-omci.md#the-vendor-mib-store-bypassed)) |
+| `olt_mode` | `generic`, `huawei`, `zte`, `custom`: picks the software versions and OMCC version reported ([table](design/omci.md#the-vendor-mib-store-bypassed)) |
 | `sw_version`, `omcc_version` | override what `olt_mode` gives; `["", ""]` and `0` = from `olt_mode` |
 | `tm_option`, `veip_slot`, `mac_filter_mc`, `wan_qos_queues`, `port_remapping` | stock `omci_app` settings |
 | `fake_ok` | stock `OMCI_FAKE_OK`. Not 0: `omci_app` answers success to a request it failed (not in the alarm and MIB uploads, notifications and software download); `2` also skips `libomci_mib`'s `rtk_gponapp_extMsg_get` |
@@ -147,7 +147,7 @@ How the LAN (host) port's traffic maps to the OLT's service VLAN. `reboot`.
 | `mode` | Router | Use |
 |---|---|---|
 | `auto` (default) | tags the LAN-side VID the OLT's rules expect (10 on the Calix line) | any ISP, any number of VLANs; as stock |
-| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID (66 on the Calix line), never the LAN-side one; 0 (the default): the VID of the OLT's own rule. Uses the ME 171 attach patch, which turns off the OLT's VLAN translation for the port, so the stick behaves like a 2C3 |
+| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID (66 on the Calix line), never the LAN-side one; 0 (the default): the VID of the OLT's own rule. On the 2IY3 it uses the [ME 171 attach patch](models/dfp-34x-2iy3/patches.md#the-vlan-patches), which turns off the OLT's VLAN translation for the port |
 
 In `pvid` mode `omci_app` only builds the LAN port's rule when `vid` is the
 VID of the OLT's own rule (its ME 84 VLAN filter); any other VID leaves the
@@ -190,14 +190,15 @@ The SFP edge towards the host (router).
 
 | Key | Class | Note |
 |---|---|---|
-| `sds_mode` | `reboot + confirm` | `auto` (default): [the search](ymod-daemon.md), a short 2.5G try, the mode that last held a link for 3 minutes, then 6, 1, 3, 4 and 7 for 21 s each. Or fixed: `1000base-x` (1), `sgmii-phy` (2), `sgmii-mac` (3), `hisgmii-phy` (4), `hisgmii-mac` (5), `2500base-x` (6), `sgmii-force` (7). A mode the host can't link with cuts off management: the `--confirm` trial puts the old mode back |
+| `sds_mode` | `reboot + confirm` | `auto` (default): [the search](design/daemon.md), a short 2.5G try, the mode that last held a link for 3 minutes, then 6, 1, 3, 4 and 7 for 21 s each. Or fixed: `1000base-x` (1), `sgmii-phy` (2), `sgmii-mac` (3), `hisgmii-phy` (4), `hisgmii-mac` (5), `2500base-x` (6), `sgmii-force` (7). A mode the host can't link with cuts off management: the `--confirm` trial puts the old mode back |
 | `sds_try_2g5` | `reboot` | 0..60, default 5: seconds of `2500base-x` at each boot of `auto` before the mode that last held a link; 0 = no try, for a host that stays 1G |
 | `speed`, `duplex`, `flow_control` | `live + confirm` | `auto` = the MAC as the host SerDes mode sets it: 4 to 7 force it (1000 or 2500 full, link up), 1 to 3 don't. Back to `auto` puts that back. Setting any one forces the MAC (link up, no auto-negotiation); the others' `auto` then means 1000, full duplex, pause as the MAC has it. In a 2.5G mode the speed stays 2500 |
 
 2.5G (4, 5, 6) is untested on real hardware. GPON's upstream is about
 1.24 Gbit/s, so a 2.5G host should shape its upstream to that.
 
-Per-stick SerDes evidence: [odi-coverage.md](odi-coverage.md#serdes-modes-lan_sds_mode).
+What each mode is depends on the model:
+[2IY3](models/dfp-34x-2iy3/serdes.md#serdes-modes-lan_sds_mode).
 
 ```toml
 [host]
@@ -207,7 +208,7 @@ sds_try_2g5 = 0                   # a 1G host: no 2.5G try at boot
 ## [management]
 
 The stick's own IP on `br0`. All `live` but `vlan`, which is `reboot`
-([why](ymod-management.md#rg-init-and-the-lan-interface)); address, VLAN and
+([why](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)); address, VLAN and
 extra addresses need `--confirm`. To change both the address and the VLAN,
 do the address first (apply, confirm, `odi config save`: an unsaved one is
 lost at the reboot), then the VLAN, confirmed after the reboot.
@@ -215,7 +216,7 @@ lost at the reboot), then the VLAN, confirmed after the reboot.
 | Key | Note |
 |---|---|
 | `address` | `a.b.c.d/n` (default `192.168.1.1/24`) |
-| `vlan` | 0 = untagged on `br0`, else `br0.<vid>`. Not 4000-4002, 4005 or 4012-4017, which RG keeps for itself and refuses a LAN interface on, nor 4009, the untagged interface's |
+| `vlan` | 0 = untagged on `br0`, else `br0.<vid>`. On the 2IY3 not 4000-4002, 4005 or 4012-4017, which RG keeps for itself and refuses a LAN interface on, nor 4009, the untagged interface's |
 | `extra_addresses` | up to 4 more untagged addresses (`br0:0`..`br0:3`), e.g. one in the router's LAN |
 | `gateway` | optional; must be on `address`'s subnet |
 | `dns` | up to 3 resolvers `IPv4[:port]` for odi's own host names (NTP, syslog, traps); empty = `gateway` |
@@ -231,7 +232,7 @@ dns = ["10.0.2.254"]
 The router needs no static ARP entry for the stick, safe mode included (no
 `omci_app`, so no OLT meters). One matters only on a Calix line after a boot
 whose `odi init` reports that the `omci rate limiter` or `libomci_mib` patch
-failed to mount ([calix-axos.md](calix-axos.md#management)).
+failed to mount ([calix-axos.md](olts/calix-axos.md#management)).
 
 ## [ssh]
 
@@ -291,7 +292,7 @@ the learning limit needs `--confirm`.
 | `storm_control.broadcast`, `.unknown_unicast`, `.unknown_multicast`, `.multicast` | limit per type; 0 = off. Defaults are stock's (1000, 1000, 1000, 0) |
 | `storm_control.unit` | `pps` or `kbps`; kbps limits act in steps of 8 kbps (rounded down). Limits go up to 524287 |
 | `storm_control.ports` | ingress ports: `lan`, `pon` |
-| `enforce_storm_control` | `odi daemon` re-asserts storm control every 10 s when OMCI changes it. The Calix 0-kbps meter no longer needs it: the patched rate limiter uses the OLT's PIR ([calix-axos.md](calix-axos.md#storm-control)) |
+| `enforce_storm_control` | `odi daemon` re-asserts storm control every 10 s when OMCI changes it. The Calix 0-kbps meter no longer needs it: the patched rate limiter uses the OLT's PIR ([calix-axos.md](olts/calix-axos.md#storm-control)) |
 | `max_frame` | max frame length (1518..16383). The chip has two lengths: the PON port's, and one every other port shares, so this also sets port 1's and the CPU port's |
 | `learning_limit` | MACs RG learns on the LAN port (0 = no limit); frames from new MACs beyond it are dropped. Setting it clears the MACs learnt on the port |
 | `enforce_mac_table` | `odi daemon` re-asserts `learning_limit` every 10 s when the OLT's MAC learning depth changes it |
@@ -329,8 +330,8 @@ PON-side watchdogs in `odi daemon`. All `live`.
 | `link_drop.enable`, `.grace`, `.hold_down` | take the host link down after `grace` s out of O5, so the router fails over; at most one change per `hold_down` s. Management is gone while it is down. Default off |
 | `recovery.enable`, `.stall`, `.max_backoff` | an ONU stuck in O2..O4 for `stall` s: restart `omci_app`, then reset the PON, backing off up to `max_backoff`. Default off |
 
-Design: [host link drop](ymod-daemon.md#host-link-drop), [PON stall
-recovery](ymod-daemon.md#pon-stall-recovery).
+Design: [host link drop](design/daemon.md#host-link-drop), [PON stall
+recovery](design/daemon.md#pon-stall-recovery).
 
 ```toml
 [pon.link_drop]
@@ -427,7 +428,7 @@ The host name, live; the rest is boot-time safety, all `reboot`.
 |---|---|
 | `hostname` | the stick's host name, `ymod` by default: one DNS label (RFC 1123: 1..63 letters, digits and hyphens, not first or last). `odi init` sets it before the shells, syslog and SNMP start, `config apply` at once. Shell prompts show it; it is syslog's HOSTNAME and SNMP's `sysName` unless `log.hostname` or `snmp.sys_name` says otherwise. Safe mode, which ignores `odi.toml`, runs as `ymod` |
 | `watchdog` | hardware watchdog, fed by a kernel thread; `false` turns it off as `odi init`'s last step |
-| `trial_timeout` | a trial boot of a new bank must be healthy within this many seconds (60..3600), else it reboots to the committed bank ([trial guard](ymod-upgrade.md#the-trial-guard)) |
+| `trial_timeout` | a trial boot of a new bank must be healthy within this many seconds (60..3600), else it reboots to the committed bank ([trial guard](design/upgrade.md#the-trial-guard)) |
 | `trial_omci` | `omci_app` running is part of "healthy" |
 | `safe_mode.boots` | unhealthy boots in a row before [safe mode](odi-cli.md#system-safe-mode); 0 = never |
 

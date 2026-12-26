@@ -4,7 +4,7 @@
 
 **Custom firmware for ODI/HSGQ DFP-34X-2IY3 GPON SFP ONU sticks**
 
-[![CI](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Target: RTL9602C · MIPS](https://img.shields.io/badge/target-RTL9602C%20%C2%B7%20MIPS-informational.svg)](docs/custom-firmware.md)
+[![CI](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Target: RTL9602C · MIPS](https://img.shields.io/badge/target-RTL9602C%20%C2%B7%20MIPS-informational.svg)](docs/models/dfp-34x-2iy3/README.md)
 
 [Quick start](#quick-start-2iy3) · [`odi` CLI](docs/odi-cli.md) · [`odi.toml`](docs/odi-toml.md) · [Monitoring](docs/monitoring.md) · [Docs](#docs)
 
@@ -25,26 +25,26 @@ web server, router, DHCP or PPP.
 
 | Stick | Status | Stock base | Notes |
 |---|---|---|---|
-| **ODI/HSGQ DFP&#8209;34X&#8209;2IY3** | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
+| [**ODI/HSGQ DFP&#8209;34X&#8209;2IY3**](docs/models/dfp-34x-2iy3/README.md) | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
 
 PPPoE is confirmed both with the router tagging VLAN 10
 (`vlan.mode = "auto"`) and with an untagged router (`vlan.mode = "pvid"`).
 
 Sticks in this family differ in hardware and firmware, so an image fits one
 model only. Go by the stick, not the listing: a stick sold as a 2C3 can be a
-2IY3. [How to tell](docs/first-flash.md#1-look) before flashing.
+2IY3. [How to tell](docs/models/dfp-34x-2iy3/README.md#how-to-tell) before flashing.
 
 ## Lighter than stock
 
 The stick has 23 MB of RAM and no swap. Stock fills it with a router that a
 bridge never uses, down to less than 2 MB free. Starting anything large can then
 push running programs out of RAM, and the stick can stall while they're **read
-back from flash** ([why](docs/rtdrv.md#why-diag-is-so-expensive)). yMod leaves
+back from flash** ([why](docs/design/rtdrv.md#why-diag-is-so-expensive)). yMod leaves
 the router out, so its programs stay in RAM.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/ram-dark.svg">
-  <img alt="The 2IY3's 23 MB of RAM. Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB. yMod: kernel and programs 8.9 MB, file cache 6.4 MB, free 7.9 MB." src="docs/img/ram-light.svg" width="680">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/models/dfp-34x-2iy3/img/ram-dark.svg">
+  <img alt="The 2IY3's 23 MB of RAM. Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB. yMod: kernel and programs 8.9 MB, file cache 6.4 MB, free 7.9 MB." src="docs/models/dfp-34x-2iy3/img/ram-light.svg" width="680">
 </picture>
 
 | 2IY3 | 🟠 Stock | 🔵 yMod |
@@ -135,7 +135,7 @@ the router out, so its programs stay in RAM.
   ([`[vlan]`](docs/odi-toml.md#vlan)).
 - The OLT can't replace the firmware: OMCI software download always fails
   and its bank activate/commit are refused
-  ([OMCI hazards](docs/ymod-omci.md#omci-hazards)).
+  ([OMCI hazards](docs/design/omci.md#omci-hazards)).
 - PON watchdogs: CDR reset, optional host link drop while the PON is down,
   optional stall recovery ([`[pon]`](docs/odi-toml.md#pon)).
 
@@ -160,7 +160,7 @@ the router out, so its programs stay in RAM.
   editing, history, and Tab completion of `odi`'s commands, options, config
   keys and values with their descriptions; `/bin/sh` and the console stay
   BusyBox ash, and safe mode logs in with ash
-  ([Login shell](docs/ymod-ssh.md)).
+  ([Login shell](docs/design/ssh.md)).
 
 #### Monitoring ([monitoring.md](docs/monitoring.md))
 
@@ -203,21 +203,21 @@ the router out, so its programs stay in RAM.
   ([system firmware](docs/odi-cli.md#system-firmware)).
 - Trial guard: a trial boot that isn't healthy within
   `system.trial_timeout` (180 s) reboots to the committed bank
-  ([design](docs/ymod-upgrade.md#the-trial-guard)).
+  ([design](docs/design/upgrade.md#the-trial-guard)).
 - Boot-loop safe mode: after 3 unhealthy boots in a row the stick runs on
   built-in defaults, still sending syslog and traps
   ([safe mode](docs/odi-cli.md#system-safe-mode)).
 - Hardware watchdog ([`[system]`](docs/odi-toml.md#system)).
 - Debug image (`ODI_DEBUG=1`): a boot log on the config partition that the
   stock bank can read after a fallback; for trial boots only, never
-  committed ([first-flash.md](docs/first-flash.md#debug-image)).
+  committed ([first-flash.md](docs/models/dfp-34x-2iy3/first-flash.md#debug-image)).
 
 </details>
 
 ## Quick start (2IY3)
 
 Full runbook, with expected output and the way back:
-[docs/first-flash.md](docs/first-flash.md).
+[first-flash.md](docs/models/dfp-34x-2iy3/first-flash.md).
 
 1. **Back up** both banks and the config partition, MD5-checked
    over telnet (`tools/stick-nc.py dump`). The image is built from
@@ -234,7 +234,7 @@ Full runbook, with expected output and the way back:
 
 3. **Write the inactive bank** and arm a trial boot. From stock, over
    the telnet bridge ([first-flash.md, stage
-   5](docs/first-flash.md#5-write-the-inactive-bank)):
+   5](docs/models/dfp-34x-2iy3/first-flash.md#5-write-the-inactive-bank)):
 
    ```sh
    cp rootfs.bin rootfs-mod.bin
@@ -278,36 +278,16 @@ odi config apply                       # reboot-class: used from the next boot
 
 ## Docs
 
-| Doc | Content |
+[docs/README.md](docs/README.md) is the whole list.
+
+| For | Read |
 |---|---|
-| **Using yMod** | |
-| [odi-cli.md](docs/odi-cli.md) | every `odi` command: synopsis, behaviour, output, exit codes |
-| [odi-toml.md](docs/odi-toml.md) | `odi.toml`: files, format, apply classes, every table, full example |
-| [odi-reference.md](docs/odi-reference.md) | every command and key, generated from the source |
-| [monitoring.md](docs/monitoring.md) | SNMP agent, YMOD-MIB OIDs and traps, Prometheus metrics, syslog, events, time, DNS |
-| [first-flash.md](docs/first-flash.md) | runbook: first flash, trial boot, commit, going back, debug image |
-| [ymod-stick-tests.md](docs/ymod-stick-tests.md) | what only a stick can settle, and how to test on one |
-| **Design and build** | |
-| [custom-firmware.md](docs/custom-firmware.md) | overview of the design, and a map of the design docs below |
-| [rtdrv.md](docs/rtdrv.md) | RTDRV sockopt calls and `/proc` interfaces in place of `diag` |
-| [ymod-image.md](docs/ymod-image.md) | what the image keeps and drops, its size and RAM, building |
-| [ymod-boot.md](docs/ymod-boot.md) | the boot sequence, `inittab`, paths in the image, what stock's boot does |
-| [ymod-daemon.md](docs/ymod-daemon.md) | `odi daemon`: its loop, host SerDes search, host link drop, PON stall recovery |
-| [ymod-management.md](docs/ymod-management.md) | RG init, LAN interfaces, the management trap, `br0`'s port |
-| [ymod-vlan.md](docs/ymod-vlan.md) | the LAN port's VLAN: `auto`, `pvid`, the VID from the OLT |
-| [ymod-omci.md](docs/ymod-omci.md) | the `flash` shim in place of configd, `omci.olt_mode`, OMCI hazards |
-| [ymod-patches.md](docs/ymod-patches.md) | the patched stock binaries and their checks |
-| [ymod-ssh.md](docs/ymod-ssh.md) | root's login shell (yash), SSH file transfer |
-| [ymod-upgrade.md](docs/ymod-upgrade.md) | firmware upgrade, manifests, the trial guard |
-| [ymod-decisions.md](docs/ymod-decisions.md) | the owner's decisions |
-| [odi-coverage.md](docs/odi-coverage.md) | which stock settings and functions `odi.toml` covers, per stick |
-| [fw/README.md](fw/README.md) | building, versioning, checks, image assembly |
-| **Networks** | |
-| [calix-axos.md](docs/calix-axos.md) | Calix AXOS OLT: identity, storm control, VLAN translation, management |
-| [huawei.md](docs/huawei.md) | Huawei OLT: identity, OMCI mode, VLAN |
-| [mikrotik.md](docs/mikrotik.md) | RouterOS configuration |
-| **Agents** | |
-| [AGENTS.md](AGENTS.md) | notes for AI agents working on the stick or this repo |
+| Using yMod | [odi-cli.md](docs/odi-cli.md), [odi-toml.md](docs/odi-toml.md), [monitoring.md](docs/monitoring.md); every command and key: [odi-reference.md](docs/odi-reference.md) |
+| Your stick | [DFP-34X-2IY3](docs/models/dfp-34x-2iy3/README.md): how to tell it, [first flash](docs/models/dfp-34x-2iy3/first-flash.md) |
+| Your network | OLTs: [Calix AXOS](docs/olts/calix-axos.md), [Huawei](docs/olts/huawei.md); routers: [MikroTik](docs/routers/mikrotik.md) |
+| How it works | [the design docs](docs/README.md#how-ymod-works) |
+| Building | [fw/README.md](fw/README.md) |
+| AI agents | [AGENTS.md](AGENTS.md) |
 
 ## Repository
 
@@ -317,7 +297,7 @@ fw/odi/            the odi program, its tests, fuzzers and YMOD-MIB (fw/odi/mib)
 fw/image/          files laid into the image (inittab, rcS, debug overlay)
 fw/models/         what is specific to a stick model: its values, keep list, patches
 tools/             host and stick scripts (telnet helpers, flashing, MD5, checks)
-docs/              the docs above
+docs/              the docs: using yMod, each stick model, OLTs, routers, design
 ```
 
 ## Disclaimer

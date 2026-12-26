@@ -16,13 +16,13 @@ jobs:
   # Which areas a change touches, so a docs-only change skips the C, image
   # and firmware jobs. Those jobs skip through `if:` (a skipped job counts as
   # passed), never through `on: paths` (a job that never runs never passes).
-  # Docs are *.md, docs/img, LICENSE, .gitignore and .git-blame-ignore-revs; anything
+  # Docs are *.md, docs/**/img, LICENSE, .gitignore and .git-blame-ignore-revs; anything
   # else is code, so a new path runs everything until it is listed here.
   # Docs that a check reads stay with that check: fw/odi/coverage.md
   # (tests/coverage.sh compares it with coverage.tsv, in every odi job) and
   # docs/odi-reference.md (the reference job). lint always runs: its
-  # tools/check-shell.sh reads README.md, AGENTS.md and docs/*.md, and
-  # tools/check-links.py every Markdown file.
+  # tools/check-shell.sh reads README.md, AGENTS.md and docs/, and
+  # tools/check-links.py every Markdown file and the doc paths in all others.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -57,7 +57,7 @@ jobs:
             case $f in
             docs/odi-reference.md) reference=true ;;
             fw/odi/coverage.md) code=true ;;
-            *.md|docs/img/*|LICENSE|.gitignore|.git-blame-ignore-revs) ;;
+            *.md|docs/*/img/*|LICENSE|.gitignore|.git-blame-ignore-revs) ;;
             *) code=true ;;
             esac
           done < "$RUNNER_TEMP/changed"
@@ -130,7 +130,7 @@ jobs:
 
   # fw/odi's checks, one job each so they run in parallel; every one fails
   # on any finding. Locally: sh fw/lint.sh <targets> (fw/README.md). The
-  # *-debug ones check the debug build (make DEBUG=1, docs/first-flash.md
+  # *-debug ones check the debug build (make DEBUG=1, docs/models/dfp-34x-2iy3/first-flash.md
   # "Debug image"); sanitize's make test runs its suites under ASan too.
   odi:
     needs: [changes, lint-image]
@@ -207,7 +207,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The two flavours build side by side; the debug one (docs/first-flash.md,
+  # The two flavours build side by side; the debug one (docs/models/dfp-34x-2iy3/first-flash.md,
   # "Debug image") is its odi and the image assembler test of its image.
   firmware:
     name: firmware (${{ matrix.flavour }}, ${{ matrix.model }})

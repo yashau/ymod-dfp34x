@@ -1,5 +1,5 @@
 #!/bin/sh
-# yash, root's interactive login shell (docs/ymod-ssh.md, "Login
+# yash, root's interactive login shell (docs/design/ssh.md, "Login
 # shell"), static, with its line editing on ncurses' terminfo library.
 # Runs in the builder container (fw/build.sh). Output: $OUT/yash and
 # $OUT/yash-lib/ (what the image installs as /usr/share/yash: the

@@ -42,7 +42,7 @@ This:
 ### yash
 
 Root's SSH login shell ([Login
-shell](../docs/ymod-ssh.md)), built by
+shell](../docs/design/ssh.md)), built by
 `fw/scripts/build-yash.sh`:
 
 - ncurses' `libtinfo` alone, static, narrow characters, with no terminfo
@@ -70,7 +70,7 @@ shell](../docs/ymod-ssh.md)), built by
 the debug flavour instead: odi built with `make DEBUG=1`, versioned
 `<VERSION>-debug+g<commit>`, and an image with `fw/image/debug` laid over
 `fw/image/root` (a persistent boot log for trial boots; see
-[first-flash.md, Debug image](../docs/first-flash.md#debug-image)). Without
+[first-flash.md, Debug image](../docs/models/dfp-34x-2iy3/first-flash.md#debug-image)). Without
 it the build is the normal one, byte for byte. Step 2 also runs
 `fw/scripts/test-debug.sh`, the debug image's script against odi's debug
 host build, in either flavour.
@@ -149,7 +149,7 @@ directory's name is its device id:
 | --- | --- |
 | `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build, odi's board. `KEY=value`, read by sh and make |
 | `keep` | the files taken from the stock rootfs dump |
-| `patches/` | byte patches for kept files, each with its `.proof` ([Patched stock binaries](../docs/ymod-patches.md)) |
+| `patches/` | byte patches for kept files, each with its `.proof` ([how they are applied and checked](../docs/design/image.md#patched-stock-binaries)) |
 
 `MODEL=<model>` selects it for `fw/build.sh`, `fw/build-image.sh`,
 `fw/lint.sh` and `make -C fw/odi`; without it `fw/models/default` names the
@@ -159,12 +159,15 @@ A new model needs:
 
 - the three above, read from that stick's own dump: sticks sold under similar
   names differ in hardware, kernel modules and libraries
-  ([The two sticks](../docs/odi-coverage.md#the-two-sticks));
+  ([What differs between models](../docs/design/models.md));
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
 - an entry in the `model` matrices of `.github/workflows/`;
 - its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares.
   The rest of `fw/odi/src` is shared and calls no other hardware code of a
   model's own;
+- its docs, `docs/models/<model>/`, with a `README.md`: status, stock base, how to
+  tell the stick, what is its own; and its line in the index
+  ([docs/README.md](../docs/README.md)) and in the top README's hardware table;
 - tests for it: `tests/fake_hw.c`, `tests/unit.c` and the boot suites expect the
   2IY3's.
 
@@ -225,7 +228,7 @@ every harness for 30 minutes (`fuzz-ci FUZZ_TIME=1800`). The
 format check runs in the lint job, with mise. The
 lint image is cached the same way as the builder image. The coverage HTML and
 the fuzz logs are uploaded as artifacts. A change that touches only docs
-(`*.md`, `LICENSE`, `.gitignore`, `.git-blame-ignore-revs`) runs just the
+(`*.md`, the pictures in an `img/` under `docs/`, `LICENSE`, `.gitignore`, `.git-blame-ignore-revs`) runs just the
 lint job: CI's first job, `changes`, skips the lint-image, odi, firmware,
 reference and snmp jobs. A change to
 `docs/odi-reference.md` still runs the reference job, and
@@ -237,7 +240,7 @@ reference and snmp jobs. A change to
 fw/build-image.sh <stock-rootfs-dump.bin> <authorized_keys> <rootfs.bin>
 ```
 
-builds `fw/out/` and then the rootfs ([docs/ymod-image.md](../docs/ymod-image.md)): it takes
+builds `fw/out/` and then the rootfs ([docs/design/image.md](../docs/design/image.md)): it takes
 exactly the files listed in the [model](#models)'s `keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear (with
@@ -335,4 +338,4 @@ patches in `fw/build/` and `fw/busybox/`:
 | GCC's `libgcc` (linked statically) | GPL-3.0 with the GCC Runtime Library Exception |
 
 Images are built by their owner from their own stock dump and are never
-published ([Decisions](../docs/ymod-decisions.md)).
+published ([Decisions](../docs/design/decisions.md)).

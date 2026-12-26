@@ -41,8 +41,8 @@ odi config apply                  # used from the next boot
 ```
 
 `odi show status`'s `vlan` line shows both VIDs of the OLT's rule. Keys:
-[odi-toml.md](odi-toml.md#vlan); design, with the two patches pvid mode needs:
-[ymod-vlan.md](ymod-vlan.md).
+[odi-toml.md](../odi-toml.md#vlan); design: [vlan.md](../design/vlan.md), and the two patches pvid mode needs:
+[patches.md](../models/dfp-34x-2iy3/patches.md#the-vlan-patches).
 
 What the OLT sends:
 
@@ -85,7 +85,7 @@ writers: `mib_Dot1RateLimiter.so`, and `libomci_mib.so`'s
 `omci_update_dot1_rate_limiter_port_mask` when the UNI joins the bridge. yMod
 mounts patched copies of both, in every mode, that use max(CIR, PIR) for the
 rate and max(CBS, PBS) for the burst, or RG's default bucket 0x3fff when, as
-on Calix, the OLT gives neither ([ymod-patches.md](ymod-patches.md)).
+on Calix, the OLT gives neither ([patches.md](../models/dfp-34x-2iy3/patches.md)).
 
 The rates are bytes/s. pf_rg turns them into kbps as rate × 8 / 1024, rounded
 down, and the switch holds them in steps of 8 kbps, rounded down. So PIR 3000
@@ -110,12 +110,12 @@ Two things on a Calix line would cut management off, and yMod handles both:
 - **OMCI takes eth0.2 out of br0.** When the OLT sets the PPTP UNI's *Bridged
   or IP ind* to bridged, `mib_EthUni.so` runs `brctl delif br0 eth0.2`, and the
   stick's replies go nowhere. `odi daemon` checks every second and adds it back
-  ([br0's port](ymod-management.md#br0s-port)).
+  ([br0's port](../design/management.md#br0s-port)).
 - **The OLT's meters** ([above](#storm-control)). Besides the patches, the
   management trap, an RG ACL, sends frames from the LAN port to br0's MAC to
   the CPU, whatever the VLAN or the meter. `odi init` adds it, and
   `odi daemon` adds it again within 10 s if OMCI removes it
-  ([ymod-management.md](ymod-management.md#rg-init-and-the-lan-interface)).
+  ([management.md](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)).
 
 The router needs no static ARP entry for the stick. Its ARP request is a
 broadcast, which the trap doesn't take; the 16-kbps broadcast meter lets it
@@ -132,7 +132,7 @@ Safe mode starts no `omci_app`, so the OLT sets no meter there.
 
 Still open: whether the trap's action 4 (trap to the protocol stack, the
 default) or 2 (trap) is what gets the frames to Linux
-([Verify on a stick](ymod-stick-tests.md#verify-on-a-stick)). No RG ACL can
+([Verify on a stick](../models/dfp-34x-2iy3/stick-tests.md#verify-on-a-stick)). No RG ACL can
 trap ARP by its target address (it has no such field), and trapping all ARP
 would keep the router's own ARP from the PON.
 

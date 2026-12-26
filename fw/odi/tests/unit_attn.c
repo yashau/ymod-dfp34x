@@ -120,7 +120,7 @@ static size_t widest(const char *s)
 
 static void test_motd(void)
 {
-	/* briefed byte for byte (docs/ymod-ssh.md) */
+	/* briefed byte for byte (docs/design/ssh.md) */
 	static const char logo[] = "                  __  ___          __\n"
 				   "    ----   __  __/  |/  /___  ____/ /    host  ";
 	const char *t = getenv("TMPDIR");

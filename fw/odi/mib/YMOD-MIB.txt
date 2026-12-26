@@ -28,7 +28,7 @@ ymodMIB MODULE-IDENTITY
         (fw/odi/src/snmp_mib.h) together.
 
         What proves each value read through the Realtek RTDRV interface
-        is in docs/rtdrv.md."
+        is in docs/design/rtdrv.md."
     REVISION "202612251109Z"
     DESCRIPTION
         "First version."

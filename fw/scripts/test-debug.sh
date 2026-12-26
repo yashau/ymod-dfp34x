@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test the debug image's files (fw/image/debug; docs/first-flash.md, "Debug
+# Test the debug image's files (fw/image/debug; docs/models/dfp-34x-2iy3/first-flash.md, "Debug
 # image") on the host: its rcS and inittab are the normal ones plus the
 # debug lines only, and /etc/odi/debug.sh, run against a debug odi-host
 # (fake backend, make -C fw/odi build/debug/odi-host) on a fake /proc,

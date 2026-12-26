@@ -2,7 +2,7 @@
 # Syntax-check (sh -n, or bash -n for bash scripts) and shellcheck every shell
 # script tracked in the repo: *.sh files and files with a sh/ash/bash shebang.
 # Also checks that every repo script the docs run directly by path (a line in
-# README.md, AGENTS.md, fw/README.md or docs/*.md that starts with
+# README.md, AGENTS.md, fw/README.md or docs/**/*.md that starts with
 # fw/...sh or tools/...sh, optionally after `$ `, `timeout N ` or
 # `(cd DIR && `) is mode 755 in the git index and has a #! line. Rule: a
 # script the docs run by path is executable; otherwise the docs say `sh <script>`.

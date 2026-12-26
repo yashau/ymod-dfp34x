@@ -1,7 +1,7 @@
 # Firmware upgrade
 
 `odi system firmware install --manifest <rootfs.bin.manifest> [<image>]`
-does what [tools/flash-inactive-bank.sh](../tools/flash-inactive-bank.sh)
+does what [tools/flash-inactive-bank.sh](../../tools/flash-inactive-bank.sh)
 does, without the script and without a copy in RAM, for images
 `fw/build-image.sh` built:
 
@@ -28,14 +28,13 @@ padded_md5 = "<md5 of the image padded with 0xff to the partition>"
 
 `payload_sha256` covers every file, directory and link in the image except
 the manifest itself, in a canonical listing
-([fw/scripts/payload-sha256.py](../fw/scripts/payload-sha256.py));
+([fw/scripts/payload-sha256.py](../../fw/scripts/payload-sha256.py));
 `check-image.sh` recomputes it, and checks the sidecar against the image.
 `odi version` prints the running image's manifest. The installer reads the
 sidecar: an image without one, or for another device, is refused, so
 `odi` installs only images built here.
 
-1. The sidecar must parse, carry every key with a well-formed value, name
-   this device (`dfp-34x-2iy3`) and the partition size it was built for;
+1. The sidecar must parse, carry every key with a well-formed value, name this device (the model's directory in `fw/models/`) and the partition size it was built for;
    otherwise nothing is written. Keys a newer build adds are ignored.
 2. The banks come from `/proc/mtd` (`k0`, `r0`, `k1`, `r1`) and the running
    one from `root=31:<N>` on the kernel command line.
@@ -63,7 +62,7 @@ boot works, `odi system firmware install --commit` sets `sw_commit` to the
 running bank (nothing to do if it already is). `odi system firmware status`
 prints what each bank holds, which one runs and is committed, whether this
 boot is a trial and the guard's state. Its `olt version` is what the OLT is
-told ([decision 30](ymod-decisions.md)), not what runs: odi never updates
+told ([decision 30](decisions.md)), not what runs: odi never updates
 U-Boot's `sw_version0/1`, so it can name an older stock release than the
 stock base. Nothing else may
 touch the bank variables: not the OLT, not `nv` from a shell.
@@ -93,7 +92,7 @@ partition, before the watchdog flag). The guard checks every 5 seconds:
 | SSH | something listens on `ssh.port` (`/proc/net/tcp`, `tcp6`) |
 | `odi daemon` | its pid in `/var/run/odi/daemon.pid` is alive |
 | `omci_app` | running (`system.trial_omci`, default on: without it the stick does no PON) |
-| Host link | up: port 0's link AND the SerDes status register `0x021a78` reading `0x111` on the second of two reads, stock boa's two-part check, which the daemon's host SerDes search also makes ([odi init and odi daemon](ymod-boot.md#odi-init-and-odi-daemon)) |
+| Host link | up: port 0's link AND the SerDes status register `0x021a78` reading `0x111` on the second of two reads, stock boa's two-part check, which the daemon's host SerDes search also makes ([odi init and odi daemon](boot.md#odi-init-and-odi-daemon)) |
 | Host unicast | `br0` has received at least one frame addressed to its own MAC (once is enough; kept in `/var/run/odi/trial-guard`) |
 
 - All six at two checks in a row: the guard stands down. The trial keeps
@@ -119,7 +118,7 @@ A reboot from the guard lands on the committed bank: U-Boot already reset
 ### Reporting a failed trial
 
 After the boot that goes back, `odi daemon` reports the version that failed
-and why (`trialFailed`, [monitoring.md](monitoring.md#what-is-not-fine)), until
+and why (`trialFailed`, [monitoring.md](../monitoring.md#what-is-not-fine)), until
 the next install or `--commit`.
 
 - `odi system firmware install` writes `/var/config/odi.trial` once, right
@@ -138,7 +137,7 @@ the next install or `--commit`.
 
 The host link is required because a trial that never links to the host
 carries no traffic and cannot be reached to commit it, which is no better
-than a broken userland ([decision 31](ymod-decisions.md)). The `auto` search
+than a broken userland ([decision 31](decisions.md)). The `auto` search
 reaches 7, the last of its first round, about 70 s after `odi init` when no
 boot has kept a mode, and the worst case (a kept mode the host no longer
 takes) about 120 s after it, inside the default 180 s.
@@ -150,7 +149,7 @@ stack. If `br0`'s MAC is not one the bridge takes as its own (on the
 2.6.30 bridge a frame is delivered locally only when its destination is
 a port's MAC), the host's unicast to `br0` is forwarded or dropped, never
 received: the link is up, broadcasts and ARP requests arrive, and the
-stick cannot be reached ([decision 32](ymod-decisions.md)). So the guard also waits for one
+stick cannot be reached ([decision 32](decisions.md)). So the guard also waits for one
 unicast frame to `br0`'s own MAC. It opens an `AF_PACKET` socket bound to
 `br0` (every protocol, a 2 KiB receive buffer, the first 14 bytes of each
 frame read) and counts a frame only when the kernel marks it for this
@@ -167,7 +166,7 @@ never sends anything to the stick in the window rolls the trial back.
 
 Why 180 seconds: nothing the guard checks needs the PON to range. The stock
 firmware's full time to service after a power cycle is about 3 minutes
-(boot, ranging, OMCI provisioning: [calix-axos.md](calix-axos.md#timing)),
+(boot, ranging, OMCI provisioning: [calix-axos.md](../olts/calix-axos.md#timing)),
 and `odi init`, dropbear, `odi daemon` and the `omci_app` process are all up
 well inside the first minute of that, so 180 s from the guard's start is
 about three times what a healthy boot needs. It also bounds the outage: a
@@ -187,7 +186,7 @@ then `guard       stood down: the boot was healthy`, `guard       stopped:
 committed` or `guard       rebooting: <reason>`.
 `sw_version<bank>` (what the OMCI software-image ME reports in generic
 mode) is left alone: the OLT keeps seeing stock's version string, never
-odi's ([decision 30](ymod-decisions.md)).
+odi's ([decision 30](decisions.md)).
 
 The config is shared, so both banks must accept the same `odi.toml`:
 unknown keys (a newer bank's, or ones an older bank had and this one

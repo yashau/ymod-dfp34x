@@ -8,11 +8,17 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
   history of how it was found.
 - This repo is about yMod. Stock firmware appears only where a yMod design
   choice rests on it, or on the way from stock to yMod and back.
-- Generic content goes in `README.md` and `docs/*.md`; anything specific to an
-  OLT or ISP setup goes in its own doc (`docs/calix-axos.md`,
-  `docs/huawei.md`).
+- Where a doc goes: `README.md` is the product page and `docs/README.md` the
+  index (a new doc gets its line there). Using yMod on any stick: `docs/*.md`
+  (the four there do not move, `odi`'s output names them). What is true of
+  one stick only: `docs/models/<model>/`, the id of `fw/models/<model>/`;
+  the line between the two is `fw/odi/src/board.h`'s. An OLT or ISP setup:
+  `docs/olts/`; a router: `docs/routers/`. How yMod works on every model:
+  `docs/design/`. A shared doc that needs a model's fact links its page or
+  names the model.
 - Every relative link and `#anchor` in the Markdown must resolve:
-  `python3 tools/check-links.py` (CI's lint job runs it).
+  `python3 tools/check-links.py` (CI's lint job runs it). It also checks that
+  a doc named in any other file (`docs/<path>.md` in a comment) exists.
 - Never commit real identities or credentials: GPON serials, PLOAM passwords,
   MACs, `MAC_KEY`s, WAN logins, public IPs, router names, ISP or location
   names. Use placeholders such as `CXNKxxxxxxxx`, `<user>`, `10.0.2.1`.
@@ -43,7 +49,7 @@ PTY are not limited. Read the log with `odi log` (`odi daemon` owns
 boot). Wrap calls in `timeout`. `/proc/omci/*` prints to the kernel log:
 `cat /proc/omci/l2; sleep 1; odi log`. yMod has no `diag`.
 
-On stock, for a first flash or the way back (`docs/first-flash.md`):
+On stock, for a first flash or the way back (`docs/models/dfp-34x-2iy3/first-flash.md`):
 
 - Telnet only, one session, and a connection closed without a clean login
   blocks telnet until reboot. Never probe port 23; use

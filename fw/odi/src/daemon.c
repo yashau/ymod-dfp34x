@@ -183,7 +183,7 @@ static int reload(struct dstate *d, FILE *o)
 }
 
 /* The debug build: once the PON has been in O5, what each check found
- * goes into boot-<n>.log too (docs/first-flash.md, "Debug image"). A
+ * goes into boot-<n>.log too (docs/models/dfp-34x-2iy3/first-flash.md, "Debug image"). A
  * result is noted when it differs from the last one of its kind, the
  * same one again at most every `every` seconds. A normal build notes
  * nothing. */

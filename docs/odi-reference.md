@@ -7,7 +7,7 @@
 Every command and config key of the stick's `odi`, straight from its source.
 [odi-cli.md](odi-cli.md) explains the commands, [odi-toml.md](odi-toml.md)
 the config file, [monitoring.md](monitoring.md) SNMP, /metrics and syslog, and
-[custom-firmware.md](custom-firmware.md) the design.
+[README.md](README.md) lists the design docs.
 
 ## Commands
 

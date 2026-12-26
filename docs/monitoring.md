@@ -87,7 +87,7 @@ SNMPv2-MIB system group:
 
 | OID | Object | Value |
 |---|---|---|
-| `1.3.6.1.2.1.1.1.0` | `sysDescr` | `DFP-34X-2IY3 GPON ONU stick, yMod <version>, stock base <base>` |
+| `1.3.6.1.2.1.1.1.0` | `sysDescr` | `<model> GPON ONU stick, yMod <version>, stock base <base>` |
 | `1.3.6.1.2.1.1.2.0` | `sysObjectID` | `YMOD` |
 | `1.3.6.1.2.1.1.3.0` | `sysUpTime` | the daemon's uptime, not the kernel's |
 | `1.3.6.1.2.1.1.4.0` | `sysContact` | `snmp.sys_contact` |
@@ -108,7 +108,7 @@ SNMPv2-MIB system group:
 | `YMOD.1.1.14.0` | `ymodGponSync` | TruthValue | PON receiver synchronised |
 | `YMOD.1.1.15.0` | `ymodGponInOctets` | Counter64 | octets received on the PON port (downstream), read when asked |
 | `YMOD.1.1.16.0` | `ymodGponOutOctets` | Counter64 | octets sent on the PON port (upstream), read when asked |
-| `YMOD.1.1.17.0` | `ymodGponRecoveryState` | INTEGER | [PON stall recovery](ymod-daemon.md#pon-stall-recovery): idle(1), stalled(2), recovering(3), blocked(4), disabled(5) |
+| `YMOD.1.1.17.0` | `ymodGponRecoveryState` | INTEGER | [PON stall recovery](design/daemon.md#pon-stall-recovery): idle(1), stalled(2), recovering(3), blocked(4), disabled(5) |
 | `YMOD.1.1.18.0` | `ymodGponRecoveryActions` | Counter32 | recovery actions since the daemon started |
 | `YMOD.1.1.19.0` | `ymodGponPvid` | Integer32 | `vlan.mode = "pvid"`: the VID of `omci_app`'s manual PVID; 0 off (auto, safe mode, none known yet) |
 | `YMOD.1.1.20.0` | `ymodGponOltVid` | Integer32 | `vlan.mode = "pvid"`: the VID the OLT's rule gives, as last seen this boot; 0 not seen |
@@ -142,7 +142,7 @@ read every 5 s:
 | `YMOD.1.3.9.0` | `ymodConfigState` | INTEGER | `config apply --confirm`: idle(0), armed(1), trial(2) |
 | `YMOD.1.3.10.0` | `ymodConfigLastEvent` | INTEGER | none(0), applied(1), confirmed(2), rolledBack(3) |
 | `YMOD.1.3.11.0` | `ymodConfigLastEventTime` | TimeTicks | `sysUpTime` of that event; 0 if none |
-| `YMOD.1.3.12.0` | `ymodHostLinkDropped` | TruthValue | [host link drop](ymod-daemon.md#host-link-drop) has the link down |
+| `YMOD.1.3.12.0` | `ymodHostLinkDropped` | TruthValue | [host link drop](design/daemon.md#host-link-drop) has the link down |
 | `YMOD.1.3.13.0` | `ymodSafeModeActive` | TruthValue | this boot runs in safe mode |
 | `YMOD.1.3.14.0` | `ymodRebootState` | INTEGER | no(0), yes(1): something waits for a reboot, or one would clean up; required(2): a function is down or wrong until one |
 | `YMOD.1.3.15.0` | `ymodRebootReasons` | DisplayString | why: `<reason>: <text>; ...` ([What is not fine](#what-is-not-fine)); empty when none |
@@ -378,7 +378,7 @@ forwards it over UDP. Nothing is written to flash.
 
 `/proc/kmsg` hands out each line once, to the daemon; `dmesg` still shows
 the kernel's buffer. Not stored: the rule dump the daemon's own
-[VLAN scan](ymod-vlan.md) makes the kernel print. Lines from before the
+[VLAN scan](design/vlan.md) makes the kernel print. Lines from before the
 daemon started (the kernel's boot and `odi init`, which runs first) are in
 that buffer and arrive with their printk timestamp turned into uptime.
 `omci_app` writes into a FIFO,
@@ -472,9 +472,9 @@ something says after how long (SD `after`, in seconds).
 | `ymodHostLinkRestored` (11) | `hostLinkRestored`, notice | 5 s after the link is back, so the host can receive it | `ymodGponState` | |
 | `ymodPonRecovery` (12) | `ponRecovery`, err | a [`pon.recovery`](odi-toml.md#pon) action, just after it; SD `action`, `attempt`, `state`, `next` | `ymodEventAction`, `ymodEventAttempt` | no |
 | `ymodSafeMode` (13) | `safeMode`, alert | the stick booted in safe mode; SD `boots` | `ymodSafeModeActive` | yes; never cleared (ends with a reboot) |
-| `ymodVlanVid` (14) | `vlanVid`; learned: notice (first VID) or warning (a change), in effect: warning, faults: err | [`vlan.mode = "pvid"`](ymod-vlan.md#the-vid-from-the-olt). Learned: the OLT's VID, new to odi and set. In effect: a VID learned in place of another has its rule. Faults: a pinned `vlan.vid` the OLT disagrees with, no single usable VID (the last one stays), a VID set that did not take effect, or a learning cycle that has to wait (`waiting`: the 600 s between two, a firmware or MAC trial). SD `reason`, `vid`, `olt`, `from`, `rule` | `ymodEventVlan`, `ymodGponPvid`, `ymodGponOltVid`; `ymodEventVidFrom` after `ymodEventRepeat` | faults; another fault, or a mismatch with another VID, is a new first report |
+| `ymodVlanVid` (14) | `vlanVid`; learned: notice (first VID) or warning (a change), in effect: warning, faults: err | [`vlan.mode = "pvid"`](design/vlan.md#the-vid-from-the-olt). Learned: the OLT's VID, new to odi and set. In effect: a VID learned in place of another has its rule. Faults: a pinned `vlan.vid` the OLT disagrees with, no single usable VID (the last one stays), a VID set that did not take effect, or a learning cycle that has to wait (`waiting`: the 600 s between two, a firmware or MAC trial). SD `reason`, `vid`, `olt`, `from`, `rule` | `ymodEventVlan`, `ymodGponPvid`, `ymodGponOltVid`; `ymodEventVidFrom` after `ymodEventRepeat` | faults; another fault, or a mismatch with another VID, is a new first report |
 | `ymodVlanVidNormal` (15) | `vlanVidNormal`, notice | that fault is over: the LAN port has the rule for the OLT's VID; SD `vid`, `olt` | `ymodGponPvid`, `ymodGponOltVid` | |
-| `ymodVlanRulesChanged` (16) | `vlanRules`, warning | `vlan.mode = "auto"`: the OLT [changed its upstream rules](ymod-vlan.md#what-the-olt-changes) for the LAN port, or took them away; SD `old`, `new` | `ymodEventRulesOld`, `ymodEventRulesNew` | no |
+| `ymodVlanRulesChanged` (16) | `vlanRules`, warning | `vlan.mode = "auto"`: the OLT [changed its upstream rules](design/vlan.md#what-the-olt-changes) for the LAN port, or took them away; SD `old`, `new` | `ymodEventRulesOld`, `ymodEventRulesNew` | no |
 | `ymodRebootNeeded` (17) | `rebootNeeded`; required: err, else notice | a [reason](#what-is-not-fine) for a reboot, one event each, and again when its text changes; SD `reason`, `need` | `ymodEventReason`, `ymodRebootState`, `ymodEventText` | required: yes; else once a day |
 | `ymodRebootCleared` (18) | `rebootCleared`, notice | that reason is over without a reboot; SD `reason`, `after` | `ymodEventReason`, `ymodRebootState`, `ymodEventAfter` | |
 | `ymodProblem` (19) | `problem`, err, warning or notice | another [state that is not fine](#what-is-not-fine) and has no event above; SD `reason` | `ymodEventReason`, `ymodEventText` | yes; `trial` and `trialFailed` once a day |
@@ -485,7 +485,7 @@ something says after how long (SD `after`, in seconds).
 
 `odi daemon` keeps one list of it. The events above, `ymodRebootState`,
 `ymodRebootReasons` and `ymodProblems`, `ymod_reboot` and `ymod_problem`, `odi
-show status` and the [login message](ymod-ssh.md#login-message) all read
+show status` and the [login message](design/ssh.md#login-message) all read
 that list. It names config keys, never their values. odi never reboots by
 itself for anything on it. The metrics' label is the reason with
 underscores (`old_vlan`).
@@ -494,13 +494,13 @@ underscores (`old_vlan`).
 |---|---|---|
 | `config` (1) | pending | reboot-class keys in `odi.toml` differ from what this boot runs; the text names them |
 | `image` (2) | pending | a bank is armed (`sw_tryactive`): its version and what the next two boots do |
-| `oldVlan` (3) | advised | the OLT moved the LAN port to another VLAN; `pf_rg` leaves the port in the old one too ([The untag sets](ymod-vlan.md)) |
+| `oldVlan` (3) | advised | the OLT moved the LAN port to another VLAN; `pf_rg` leaves the port in the old one too ([The untag sets](models/dfp-34x-2iy3/patches.md#the-vlan-patches)) |
 | `vlan` (4) | required | `vlan.mode = "pvid"`: a VID was set, its rule did not appear, and odi changes nothing more this boot |
 | `init` (5) | required | a step of `odi init` failed; the text names it |
-| `mgmtTrap` (6) | required | RG lost the [management trap](ymod-management.md#rg-init-and-the-lan-interface) at 3 checks in a row |
+| `mgmtTrap` (6) | required | RG lost the [management trap](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface) at 3 checks in a row |
 | `safeMode` (7) | required, after `odi system safe-mode off` | [safe mode](odi-cli.md#system-safe-mode) (also `ymodSafeMode`) |
 | `trial` (16) | | the running bank is not committed: a reboot goes back to the other |
-| `trialFailed` (17) | | the last trial went back: its version, and the trial guard's reason if it gave one ([Reporting a failed trial](ymod-upgrade.md#reporting-a-failed-trial)); until the next install or `--commit` |
+| `trialFailed` (17) | | the last trial went back: its version, and the trial guard's reason if it gave one ([Reporting a failed trial](design/upgrade.md#reporting-a-failed-trial)); until the next install or `--commit` |
 | `unconfirmed` (18) | | a `config apply --confirm` waits for `odi config confirm` |
 | `configPartition` (19) | | it did not mount at boot: defaults, no identity, nothing is saved |
 | `configFile` (20) | | `odi.toml` could not be used at boot: defaults, no identity |
@@ -545,20 +545,9 @@ Notes:
 ## DOM to the host
 
 The host reads the stick's diagnostics (SFF-8472 A2h: temperature, voltage,
-bias, TX and RX power) over the SFP I²C bus. The kernel keeps them fresh:
-the stock image runs no userland program that writes them. `sfpapp` (4 KB)
-only registers a packet redirect for the host's in-band LOID set, `flash
-default cs` and LOID auth status query (its strings are the `flash set
-LOID`, `omcicli set loid`, `omcicli get loidauth` and `flash default`
-commands and nothing about DDM); the only scripted access to
-`/proc/lan_sds` is `runlansds.sh` writing `lan_sds_cfg` and `sfp_app`;
-`europa_drv.ko`, the one module with "Update DDMI A2" code, drives a laser
-chip the 2IY3 doesn't load. What is left is the `sfp_main` kernel thread
-(SFP DDM emulation), which runs without any of them. So the daemon writes
-nothing for the host. `odi init` still writes `sfp_app` 1, as stock does: no
-userland binary reads it, so what the kernel does with it is not in the
-dumps, and the image leaves it as stock leaves it. The check is in
-[ymod-stick-tests.md](ymod-stick-tests.md#snmp-traps-and-the-host-link-drop).
+bias, TX and RX power) over the SFP I²C bus. The kernel keeps them fresh: the
+daemon writes nothing for the host. The evidence, and what `odi init` writes,
+is in the model's page ([2IY3](models/dfp-34x-2iy3/serdes.md#sfp-emulation)).
 
 ## Time
 

@@ -1,4 +1,4 @@
-# The 2C3's ME 171 behaviour for vlan.mode = pvid (docs/ymod-vlan.md,
+# The 2C3's ME 171 behaviour for vlan.mode = pvid (docs/models/dfp-34x-2iy3/patches.md,
 # "The ME 171 attach"). Applied by fw/scripts/patch-bin.py when the image
 # is assembled; only these values are in the repo, never the library.
 #
