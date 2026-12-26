@@ -530,6 +530,9 @@ Notes:
   rogue-sd-cnt` counts them as `SD too long` and `SD mismatch`). They stay on
   the ONU: `omci_app` (`libomci_mib.so` `gpon_alarm_handler`) turns only the
   driver's SF and SD alarms into ANI-G alarms for the OLT and drops the rest.
+  With the default `omci.custom.me` it sends those neither: bit 0x1000 loads
+  `me_00001000.so`, whose `no_send_alarm` stops them. The OLT still sees bit
+  errors, from the REI PLOAM the driver sends.
   `rtk_gpon_alarmStatus_get` reads the driver's alarm state, which the driver
   raises and clears itself (it hands `omci_app` both events); reading does
   not clear it, and `librtk` has no call that does. Whether the driver
