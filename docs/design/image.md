@@ -41,6 +41,29 @@ patch passes four checks or the build fails:
    loader's relocations and stubbed calls, and does what the patch says; the
    same test fails on the stock file.
 
+## The dump is verified
+
+The build only accepts the model's own stock firmware. Before anything of ours
+is placed, `fw/scripts/assemble-rootfs.sh` checks the extracted keep set against
+the model's record, or fails:
+
+- the first word of the dump's `/etc/version` equals the model's
+  `MODEL_STOCK_VERSION` (`fw/models/<model>/model.conf`);
+- every kept file's sha256 equals the one recorded in
+  `fw/models/<model>/stock.sha256` — a changed, added or missing file fails the
+  build, naming the paths that differ.
+
+`stock.sha256` holds hashes and paths only, no vendor bytes (the same precedent
+as the `.patch` files' stock md5s). Regenerate it for a model from that model's
+stock dump, by the method the check uses — the keep set extracted, sorted,
+hashed:
+
+```
+grep -vE '^[[:space:]]*(#|$)' fw/models/<model>/keep > keep.list
+unsquashfs -n -d r -ef keep.list <dump>
+(cd r && find . -type f | LC_ALL=C sort | xargs -d '\n' sha256sum) > fw/models/<model>/stock.sha256
+```
+
 ## Building
 
 [fw/README.md](../../fw/README.md) describes the build: `fw/build.sh` builds
