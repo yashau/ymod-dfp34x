@@ -6,6 +6,7 @@
 #include "../src/apply.h"
 #include "../src/datapath.h"
 #include "../src/dp_rtk_calls.h"
+#include "../src/events.h"
 #include "../src/hw.h"
 #include "../src/util.h"
 #include "check.h"
@@ -14,6 +15,8 @@ int fails, checks;
 
 #define ACLS 96
 #define LEARN_MAX 1088
+
+static const unsigned char mac[6] = { 0x02, 0, 0, 0, 0, 0x01 };
 
 struct entry {
 	uint8_t e[256];
@@ -26,6 +29,7 @@ static struct {
 	uint32_t list;
 	uint32_t tmpl[7][8];
 	uint32_t aclon[4];
+	uint32_t off; /* the LAN port's enable, 0 */
 	uint32_t limit, limact;
 	uint32_t rate[16], mode[16];
 	uint32_t storm_on[4][4];
@@ -45,7 +49,6 @@ static void pf_rtk_load(void)
 
 	memcpy(sw.tmpl[2], t2, sizeof(t2));
 	memcpy(sw.tmpl[3], t3, sizeof(t3));
-	memset(sw.rate, 0, sizeof(sw.rate));
 	sw.rate[15] = 5000;
 }
 
@@ -53,6 +56,13 @@ static void pf_rtk_load(void)
 static void mib_reset(void)
 {
 	memset(sw.rate, 0, sizeof(sw.rate) - sizeof(sw.rate[0]));
+}
+
+/* Something the fake does not do. */
+static void bad(const char *what)
+{
+	fails++;
+	fprintf(stderr, "unit-rtk: %s\n", what);
 }
 
 static int tmpl_has(uint32_t t, uint32_t type)
@@ -94,7 +104,7 @@ static int acl_add(const uint8_t *e)
 static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 {
 	const uint8_t *b = vbuf;
-	uint8_t *back;
+	void *back;
 	uint32_t i;
 
 	(void)ctx;
@@ -119,8 +129,8 @@ static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 		}
 		memcpy(sw.add.f[sw.add.nf++], b + 0x130, 40);
 		/* the kernel writes the list back through the set's pointer */
-		memcpy(&back, &vbuf, sizeof(back));
-		rt_put32(back + 0x34, sw.list);
+		memcpy((void *)&back, (const void *)&vbuf, sizeof(back));
+		rt_put32((uint8_t *)back + 0x34, sw.list);
 		return 0;
 	case 10223: return acl_add(b + 0x30);
 	case 10224:
@@ -129,6 +139,7 @@ static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 		memset(&sw.acl[rt_be32(b + 0x158)], 0, sizeof(sw.acl[0]));
 		return 0;
 	case 10227: sw.aclon[rt_be32(b + 0x15c)] = rt_be32(b + 0x164); return 0;
+	case 11439: sw.off = !rt_be32(b + 0x18); return 0;
 	case 10827:
 		if (rt_be32(b + 0x34) || rt_be32(b + 0x2c) > LEARN_MAX)
 			return 1;
@@ -151,7 +162,7 @@ static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 	} else if (opt == rt_calls[RT_STORM_PORT_SET].opt) {
 		sw.storm_on[rt_be32(b)][rt_be32(b + 0x18)] = rt_be32(b + 0xc);
 	} else if (opt != rt_calls[RT_STORM_IDX_SET].opt) {
-		CHECK(!"a set the fake does not know");
+		bad("a set the fake does not know");
 		return -1;
 	}
 	return 0;
@@ -185,11 +196,13 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 	} else if (opt == 12119) {
 		rt_put32(b + 0x160, LEARN_MAX);
 		rt_put32(b + 0xb4, 16); /* share meters */
+	} else if (opt == 11442) {
+		rt_put32(b + 0x18, !sw.off);
 	} else if (opt == rt_calls[RT_METER_GET].opt) {
 		i = rt_be32(b + 0x1c);
 		rt_put32(b + 4, sw.mode[i] ? sw.rate[i] : sw.rate[i] & ~7u);
 	} else {
-		CHECK(!"a get the fake does not know");
+		bad("a get the fake does not know");
 		return -1;
 	}
 	return 0;
@@ -221,7 +234,6 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 
 /* ---- frames ---- */
 
-static const unsigned char mac[6] = { 0x02, 0, 0, 0, 0, 0x01 };
 static const unsigned char other[6] = { 0x02, 0, 0, 0, 0, 0x02 };
 static const unsigned char bcast[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
@@ -245,7 +257,7 @@ static int field_is(const uint8_t *fld, const uint8_t *f, int vid, int arp)
 	if (type == 0xa)
 		return !(((uint32_t)vid ^ rt_be32(fld + 0x14)) & rt_be32(fld + 0x18));
 	if (type < 0x49 || type > 0x4d) {
-		CHECK(!"a field the fake does not know");
+		bad("a field the fake does not know");
 		return 0;
 	}
 	v = type == 0x4d
@@ -324,6 +336,7 @@ static void reset(void)
 	unlink(odi_path(P_RGLAN));
 	cfg_init(&c);
 	br0_mac = "02:00:00:00:00:01";
+	ev_stat.link_dropped = 0;
 	hw.rt.ro.get = fk_get;
 	hw.rt.set = fk_set;
 	hw.insmod = fk_insmod;
@@ -338,7 +351,7 @@ static void set(struct cfg *cf, const char *key, const char *val)
 	argv[0] = a;
 	if (cfg_set_args(cf, K(key), 1, argv, err, sizeof(err))) {
 		fprintf(stderr, "%s = %s: %s\n", key, val, err);
-		CHECK(!"cfg_set");
+		bad("cfg_set_args");
 	}
 }
 
@@ -381,16 +394,24 @@ static int storm(void)
 #define IP(a, b, c, d) \
 	((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
+/* The internal priority an entry gives, or -1. */
+static int prio(unsigned i)
+{
+	const uint8_t *e = sw.acl[i].e;
+
+	return rt_be32(e + 0x90) && !rt_be32(e + 0xbc) ? e[0xc0] : -1;
+}
+
 static void test_start(void)
 {
 	FILE *o;
 
 	reset();
 	o = open_out();
-	CHECK(dp_start(&hw, &c, 0, mac, o) == 0);
+	CHECK(dp_engine_start(&hw, &c, mac, o) == 0 && !*sw.log);
+	CHECK(dp_modules_start(&hw, 0, o) == 0);
 	fclose(o);
 	CHECK_STR(sw.log, "omcidrv.ko pf_rtk.ko ");
-	/* set after pf_rtk.ko's init, and its own meter left alone */
 	CHECK(sw.rate[13] == 1000 && sw.mode[13] == 1 && sw.rate[15] == 5000);
 	CHECK(sw.storm_on[0][RT_STORM_BC] && sw.storm_on[2][RT_STORM_BC]);
 
@@ -398,29 +419,35 @@ static void test_start(void)
 	reset();
 	sw.noko = 1;
 	o = open_out();
-	CHECK(dp_start(&hw, &c, 1, NULL, o) == 2);
+	CHECK(dp_modules_start(&hw, 1, o) == 2);
+	sw.refuse = -1;
+	CHECK(dp_engine_start(&hw, &c, NULL, o) == 1);
 	fclose(o);
 	CHECK(strstr(out, "insmod omcidrv.ko failed") && strstr(out, "insmod pf_rtk.ko failed"));
-	CHECK(sw.rate[13] == 1000);
 }
 
 static void test_mgmt(void)
 {
-	/* one untagged address: ARP for it; br0's MAC is pf_rtk's */
+	/* one untagged address: ARP for it, and br0's MAC */
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
 	CHECK(start(0) == 0);
-	CHECK(acls() == 1);
+	CHECK(acls() == 2);
+	CHECK(trapped(0, mac, 0, 0) == 2 && trapped(0, mac, 100, 0) == 2);
+	CHECK(trapped(0, other, 0, 0) == -1 && trapped(2, mac, 0, 0) == -1);
 	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 1)) == 9);
 	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 2)) == -1);
 	CHECK(trapped(0, bcast, 0, IP(10, 1, 2, 1)) == -1);
 	CHECK(trapped(0, bcast, 100, IP(10, 0, 2, 1)) == -1);
 	CHECK(trapped(2, bcast, 0, IP(10, 0, 2, 1)) == -1);
 	CHECK(trapped_by(0, bcast, 0, IP(10, 0, 2, 1), 0) == -1);
+	/* the kernel's priorities */
+	CHECK(prio(2) == 2 && prio(9) == 0);
 	CHECK(strstr(out, "odi init:   switch ACL 9: LAN port, ARP for 10.0.2.1, to the CPU"));
+	CHECK(strstr(out, "odi init:   switch ACL 2: LAN port, 02:00:00:00:00:01, to the CPU"));
 	CHECK(check() == 0);
 
-	/* on a VLAN: ARP and br0's MAC there, and the extra addresses untagged */
+	/* on a VLAN: ARP there, and for the extra addresses untagged */
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
 	set(&c, "management.extra_addresses", "[\"192.0.2.1/24\", \"198.51.100.1/24\"]");
@@ -436,7 +463,7 @@ static void test_mgmt(void)
 	CHECK(trapped(0, bcast, 0, IP(192, 0, 2, 1)) == 10);
 	CHECK(trapped(0, bcast, 0, IP(198, 51, 100, 1)) == 11);
 	CHECK(trapped_by(0, bcast, 100, IP(10, 0, 2, 1), 0) == -1);
-	CHECK(strstr(out, "ARP for 10.0.2.1 on VLAN 100") && strstr(out, "02:00:00:00:00:01"));
+	CHECK(strstr(out, "ARP for 10.0.2.1 on VLAN 100"));
 	CHECK(check() == 0);
 
 	/* another rule in a slot: the next free one, and the check knows */
@@ -462,13 +489,14 @@ static void test_mgmt_change(void)
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
 	set(&c, "management.extra_addresses", "[\"192.0.2.1/24\"]");
-	CHECK(start(0) == 0 && acls() == 2);
+	CHECK(start(0) == 0 && acls() == 3);
 	set(&c, "management.extra_addresses", "[]");
-	CHECK(change(0) == 0 && acls() == 1);
+	CHECK(change(0) == 0 && acls() == 2);
+	CHECK(trapped(0, mac, 0, 0) == 2);
 	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 1)) == 9);
 	CHECK(trapped(0, bcast, 0, IP(192, 0, 2, 1)) == -1);
 
-	/* on the VLAN, br0's MAC read back from the kernel */
+	/* br0's MAC read back from the kernel */
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
 	CHECK(start(100) == 0);
@@ -479,6 +507,8 @@ static void test_mgmt_change(void)
 	CHECK(trapped(0, bcast, 100, IP(10, 0, 2, 1)) == -1);
 	br0_mac = NULL;
 	CHECK(change(100) == 1 && strstr(out, "br0's MAC unknown"));
+	br0_mac = "";
+	CHECK(change(100) == 1);
 	CHECK(trapped(0, bcast, 100, IP(10, 0, 2, 9)) == 9);
 
 	/* a rule of another's where odi's was is not deleted */
@@ -487,13 +517,13 @@ static void test_mgmt_change(void)
 	CHECK(start(0) == 0);
 	memset(&sw.acl[9], 0, sizeof(sw.acl[9]));
 	rt_put32(sw.acl[9].e + 0xfc, 1);
-	CHECK(change(0) == 0 && acls() == 2);
+	CHECK(change(0) == 0 && acls() == 3);
 	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 1)) == 10);
 
 	/* a delete that fails: counted, the new rules come, and the next
 	 * change deletes it */
 	sw.nset = 0;
-	sw.refuse = 1;
+	sw.refuse = 2;
 	set(&c, "management.address", "10.0.2.9/24");
 	CHECK(change(0) == 1 && strstr(out, "igrRuleEntry_del 10 failed"));
 	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 9)) == 11);
@@ -517,6 +547,22 @@ static void test_mgmt_check(void)
 #ifdef ODI_DEBUG
 	CHECK(dp_mgmt_present(&hw) == 1);
 #endif
+
+	/* the OLT locks the UNI: the port is on again, but not while odi's
+	 * own link drop has it down */
+	sw.off = 1;
+	CHECK(check() == 1 && !sw.off);
+	CHECK(strstr(out, "the LAN port was off (the OLT locked the UNI): on again"));
+	CHECK(check() == 0 && !*out);
+	sw.off = 1;
+	ev_stat.link_dropped = 1;
+	CHECK(check() == 0 && sw.off);
+	ev_stat.link_dropped = 0;
+	sw.nset = 0;
+	sw.refuse = 1;
+	CHECK(check() == -1 && sw.off && strstr(out, "the LAN port's state not checked"));
+	sw.refuse = 0;
+	CHECK(check() == 1 && !sw.off);
 
 	/* a rule gone comes back */
 	memset(&sw.acl[9], 0, sizeof(sw.acl[9]));

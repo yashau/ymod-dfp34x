@@ -6,27 +6,35 @@
 #include "boot.h"
 #include "datapath.h"
 #include "dp_rtk_calls.h"
+#include "events.h"
+#include "pin.h"
 #include "util.h"
 
 #ifndef ODI_MODDIR
 #define ODI_MODDIR "/lib/modules"
 #endif
 
+/* Before the modules only storm control, which stock does not set at boot:
+ * pf_rtk.ko's init writes no share meter but 15 and no storm control. */
+int dp_engine_start(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o)
+{
+	(void)macp;
+	init_step_start(o, "switch and OMCI driver");
+	return apply_storm(c, &h->rt, o) != 0;
+}
+
 /* Stock's insdrv.sh: omcidrv.ko, then pf_rtk.ko, whose init sets the switch
  * up (pf_rtl96xx_InitPlatform). There is no patched pf_rtk.ko, so safe mode
- * loads the same. Stock sets no storm control at boot. */
-int dp_start(const struct hw *h, const struct cfg *c, int safe, const unsigned char *macp, FILE *o)
+ * loads the same. */
+int dp_modules_start(const struct hw *h, int safe, FILE *o)
 {
 	int r, fails = 0;
 
 	(void)safe;
-	(void)macp;
-	init_step_start(o, "switch and OMCI driver");
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
 		fails += init_bad(o, "insmod omcidrv.ko", r);
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/pf_rtk.ko")))
 		fails += init_bad(o, "insmod pf_rtk.ko", r);
-	fails += apply_storm(c, &h->rt, o) != 0;
 	return fails;
 }
 
@@ -35,16 +43,19 @@ int dp_start(const struct hw *h, const struct cfg *c, int safe, const unsigned c
  * The CPU port is in no flood mask, so a frame for the stick needs a rule.
  * pf_rtk makes them for br0: a static L2 entry for its MAC (omci_device_event)
  * and, at each address br0 is given, ingress ACL 3, ARP for that address, and
- * 4, br0's MAC (omci_ipv4_event). That is all that one untagged address
- * takes. But ACL 3 holds only the address br0 was given last, also after that
- * one is removed, and pf_rtk looks at no device but br0 (and pon0). So odi
- * adds a rule of its own for ARP to each address, and with management.vlan,
- * where the first one has that tag, one for br0's MAC, tagged or not.
+ * 4, br0's MAC with priority 2 (omci_ipv4_event). odi adds its own, for:
+ * - ACL 3 holds only the address br0 was given last, also after that one is
+ *   removed;
+ * - ACL 4 traps nothing, so br0's frames reach the CPU by the L2 table: the
+ *   OLT's MAC filters drop them there (from a MAC they do not list:
+ *   omci_mac_filter_hw_proc's rtk_l2_newMacOp_set) or by an ACL;
+ * - with management.vlan they are tagged, and pf_rtk looks at no device but
+ *   br0 and pon0.
  *
  * The switch has 96 entries. The kernel writes 1 and 3..8; pf_rtk takes free
  * ones from 95 down to 9 and deletes only those it recorded, also on a MIB
- * reset. The MAC's rule goes to 2, ahead of the kernel's 4, which matches the
- * same frames and only sets their priority; the ARP rules from 9 up. */
+ * reset. The MAC's rule goes to 2, ahead of all of theirs, and the ARP rules
+ * from 9 up, away from the end pf_rtk starts at. */
 #define SLOT_MAC 2
 #define SLOT_ARP 9
 #define ACL_ENTRIES 96
@@ -171,6 +182,33 @@ static int lan_acl_on(const struct hw *h, const char *pfx, FILE *o)
 	return -1;
 }
 
+/* The LAN port's link: the OLT's lock of the UNI (the PPTP's Administrative
+ * State) forces it down (mib_EthUni.so, pf_rtl96xx_SetPortState), and the
+ * stick with it. pf_rg ignores that lock. 0 it was on, or odi itself has it
+ * down (pon.link_drop), 1 on again, -1 failed. */
+static int lan_port_on(const struct hw *h, const char *pfx, FILE *o)
+{
+	struct hw_ro ro = hw_readonly(h);
+	uint32_t en = 1;
+	char e[48];
+	int rc;
+
+	if (ev_stat.link_dropped)
+		return 0;
+	if (!(rc = ev_port_admin_get(&ro, &en))) {
+		if (en)
+			return 0;
+		if (!(rc = ev_port_admin(h, 1))) {
+			fprintf(o, "%sthe LAN port was off (the OLT locked the UNI): on again\n",
+				pfx);
+			return 1;
+		}
+	}
+	fprintf(o, "%sthe LAN port's state not checked: %s; failed\n", pfx,
+		rt_strerr(rc, e, sizeof(e)));
+	return -1;
+}
+
 static struct rtk_rule *slot_new(struct slots *s, uint32_t index, enum rtk_rule_kind kind)
 {
 	struct slot *n = &s->s[s->n++];
@@ -207,8 +245,7 @@ static int rules_set(const struct hw *h, const struct cfg *c, int vlan, const un
 	unsigned char mac[6];
 	int k = K("management.extra_addresses"), fails = 0, valid, rc;
 	unsigned x, kept;
-	char e[48], s[32];
-	long n;
+	char e[48];
 
 	memset(&now, 0, sizeof(now));
 	slots_load(&old);
@@ -224,21 +261,17 @@ static int rules_set(const struct hw *h, const struct cfg *c, int vlan, const un
 			now.s[now.n++] = old.s[x];
 	}
 	kept = now.n;
-	if (vlan) {
-		if (macp) {
-			memcpy(mac, macp, 6);
-			rc = 0;
-		} else {
-			n = h->read_file(h->ctx, "/sys/class/net/br0/address", s, sizeof(s) - 1);
-			s[n < 17 ? 0 : 17] = 0;
-			rc = parse_mac(s, mac);
-		}
-		if (rc) {
-			fprintf(o, "%sbr0's MAC unknown: its rule not added; failed\n", pfx);
-			fails++;
-		} else {
-			memcpy(slot_new(&now, SLOT_MAC, RTK_RULE_MAC)->mac, mac, 6);
-		}
+	if (macp) {
+		memcpy(mac, macp, 6);
+		rc = 0;
+	} else {
+		rc = pin_br0_mac(h->read_file, h->ctx, mac);
+	}
+	if (rc) {
+		fprintf(o, "%sbr0's MAC unknown: its rule not added; failed\n", pfx);
+		fails++;
+	} else {
+		memcpy(slot_new(&now, SLOT_MAC, RTK_RULE_MAC)->mac, mac, 6);
 	}
 	fails += want_arp(&now, SLOT_ARP, cfg_str(c, K("management.address")), vlan, pfx, o);
 	for (x = 0; x < cfg_list_n(c, k); x++)
@@ -264,7 +297,8 @@ int dp_mgmt_change(const struct hw *h, const struct cfg *c, int vlan, const char
 int dp_mgmt_check(const struct hw *h, FILE *o)
 {
 	static const char pfx[] = "odi daemon: ";
-	int r = lan_acl_on(h, pfx, o), changed = 0, bad = r < 0, valid;
+	int r = lan_acl_on(h, pfx, o), p = lan_port_on(h, pfx, o);
+	int changed = r > 0 || p > 0, saved = 0, bad = r < 0 || p < 0, valid;
 	struct slots s;
 	unsigned x;
 
@@ -277,11 +311,11 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 		if (there < 0 || slot_put(h, &s.s[x], pfx, o))
 			bad = 1;
 		else
-			changed = 1;
+			saved = 1;
 	}
-	if (changed)
+	if (saved)
 		bad |= slots_save(&s, pfx, o);
-	return bad ? -1 : r || changed;
+	return bad ? -1 : changed || saved;
 }
 
 #ifdef ODI_DEBUG
@@ -340,46 +374,14 @@ int dp_flood_start(const struct hw *h, FILE *o)
  * them: those are switch.enforce_storm_control's. */
 int dp_storm_check(const struct hw *h, const struct cfg *c, FILE *o)
 {
-	struct storm_plan s;
-	uint8_t buf[RT_BUF_MAX];
-	uint32_t meters, rate, ifg;
-	unsigned m, lost = 0;
-	char e[48];
-	int rc;
+	int n = storm_meters_back(c, &h->rt, "odi daemon: ", o);
 
-	if (rt_meters(&h->rt.ro, &meters) || storm_plan(c, meters, &s))
-		return -1;
-	for (m = 0; m < s.nmeter; m++) {
-		int idx = METER_STORM_TOP - (int)m;
-
-		/* in bit mode the switch holds a rate under 8 as 0 */
-		if (!s.mode && s.mrate[m] < 8)
-			continue;
-		rt_enc_meter_get(buf, idx);
-		if (rt_do_get(&h->rt.ro, RT_METER_GET, buf))
-			return -1;
-		rt_dec_meter(buf, &rate, &ifg);
-		if (rate)
-			continue;
-		/* the mode first: apply_storm */
-		rt_enc_meter_mode_set(buf, idx, s.mode);
-		if (!(rc = rt_do_set(&h->rt, RT_METER_MODE_SET, buf))) {
-			rt_enc_meter_set(buf, idx, s.mrate[m], 0);
-			rc = rt_do_set(&h->rt, RT_METER_SET, buf);
-		}
-		if (rc) {
-			fprintf(o, "odi daemon: storm control: share meter %d not written: %s\n",
-				idx, rt_strerr(rc, e, sizeof(e)));
-			return -1;
-		}
-		lost++;
-	}
-	if (lost)
+	if (n > 0)
 		fprintf(o,
-			"odi daemon: storm control: %u share meter%s read 0 (the OLT's MIB reset "
+			"odi daemon: storm control: %d share meter%s read 0 (the OLT's MIB reset "
 			"clears them); written again\n",
-			lost, lost == 1 ? "" : "s");
-	return lost != 0;
+			n, n == 1 ? "" : "s");
+	return n < 0 ? -1 : n > 0;
 }
 
 /* The count the switch gets for switch.learning_limit: at most what it can
@@ -392,7 +394,7 @@ static int learn_count(const struct rtio *ro, long long lim, uint32_t *count, ui
 	rt_enc(buf, RT_DEVINFO);
 	if ((rc = rt_do_get(ro, RT_DEVINFO, buf)))
 		return rc;
-	*max = rtk_dec_learn_max(buf);
+	*max = rt_dec_devinfo_learn_max(buf);
 	*count = !lim || lim > *max ? *max : (uint32_t)lim;
 	return 0;
 }

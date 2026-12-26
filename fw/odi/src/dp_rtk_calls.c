@@ -31,11 +31,6 @@ int rtk_do_set(const struct rtio_rw *io, enum rtk_call c, const uint8_t *buf)
 	return io->set(io->ro.ctx, rtk_calls[c].opt, buf, rtk_calls[c].len);
 }
 
-uint32_t rtk_dec_learn_max(const uint8_t *devinfo)
-{
-	return rt_be32(devinfo + 0x160);
-}
-
 void rtk_enc_l2_limit_set(uint8_t *buf, int port, uint32_t count)
 {
 	enc(buf, RTK_L2_LIMIT_SET);
@@ -73,7 +68,15 @@ void rtk_enc_mc_trap_set(uint8_t *buf, enum rtk_call c, int on)
  * first, with one tag and with none; and USER15 is bits the switch's parser
  * gives, 4 for ARP. The kernel's rules for ARP to br0's address (13..15)
  * and to pon0's, tagged (11, 12, 15), are made of these. */
-enum { F_DMAC = 1, F_CTAG = 0xa, F_USER11 = 0x49, F_USER12, F_USER13, F_USER14, F_USER15 };
+enum {
+	F_DMAC = 1,
+	F_CTAG = 0xa,
+	F_USER11 = 0x49,
+	F_USER12 = 0x4a,
+	F_USER13 = 0x4b,
+	F_USER14 = 0x4c,
+	F_USER15 = 0x4d
+};
 #define FRAME_ARP 4
 
 /* Templates 2 (the DMAC among others) and 3 (USER11..15) are
@@ -86,6 +89,9 @@ static const uint8_t tmpls[RTK_NRULE] = {
 	[RTK_RULE_VLAN] = TMPL_VLAN,
 	[RTK_RULE_ARP] = 3,
 };
+/* The internal priority the kernel's own rules for br0 give: 0 to ARP (its
+ * entry 3), 2 to br0's MAC (4). */
+static const uint8_t prios[RTK_NRULE] = { [RTK_RULE_MAC] = 2 };
 #define RULE_PORTS (1u << RT_PORT_LAN)
 #define ACT_TRAP 3 /* the forward action: to the CPU, and nowhere else */
 
@@ -151,6 +157,8 @@ int rtk_rule_add(const struct rtio_rw *io, uint32_t index, const struct rtk_rule
 	e[1] = (uint8_t)index;
 	e[0x49] = tmpls[r->kind];
 	rt_put32(e + 0x84, RULE_PORTS);
+	rt_put32(e + 0x90, 1); /* the priority: type 0 @0xbc, value @0xc0 */
+	e[0xc0] = prios[r->kind];
 	rt_put32(e + 0x98, 1);
 	rt_put32(e + 0xd0, ACT_TRAP);
 	rt_put32(e + 0xfc, 1);

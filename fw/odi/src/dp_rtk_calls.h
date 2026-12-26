@@ -18,10 +18,7 @@ enum rtk_call {
 extern const struct rtcall rtk_calls[RTK_NCALLS];
 int rtk_do_set(const struct rtio_rw *io, enum rtk_call c, const uint8_t *buf);
 
-/* The most MACs the switch learns on a port, from
- * rtk_switch_deviceInfo_get; a larger count is refused. */
-uint32_t rtk_dec_learn_max(const uint8_t *devinfo);
-/* The count, and what happens to a frame from a MAC beyond it. */
+/* The count (more than rt_dec_devinfo_learn_max is refused), and what happens to a frame from a MAC beyond it. */
 enum { RTK_LEARN_FORWARD, RTK_LEARN_DROP };
 void rtk_enc_l2_limit_set(uint8_t *buf, int port, uint32_t count);
 void rtk_enc_l2_limact_set(uint8_t *buf, int port, uint32_t action);

@@ -59,7 +59,7 @@ ifeq ($(filter $(MODEL),$(KNOWN_MODELS)),)
 $(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
 endif
 include $(MODELS)/$(MODEL)/model.conf
-# src/board.h and src/datapath.h for this model
+# src/board.h and src/datapath.h (dp_<name>.c and dp_<name>_*.c) for this model
 BOARD_SRC = src/board_$(MODEL_BOARD).c
 DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
 # pf_rtk clears odi's storm meters (dp_storm_check)
@@ -176,7 +176,7 @@ RTK_SRC = src/dp_rtk.c $(sort $(wildcard src/dp_rtk_*.c))
 UNIT_RTK_SRC = $(filter-out $(DATAPATH_SRC),$(LIB)) $(RTK_SRC) src/hw_linux.c tests/unit_rtk.c
 RTK_DEF = $(filter-out $(DP_DEF),-DODI_DP_STORM_CHECK)
 # what the analysers do not see in this model's build
-RTK_C = $(RTK_SRC) src/daemon.c tests/unit_rtk.c
+RTK_C = $(RTK_SRC) src/apply.c src/daemon.c tests/unit_rtk.c
 unit-rtk: $(UNIT_RTK_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 	$(HOSTCC) $(ASAN) $(call warn,$(HOSTCC)) $(RTK_DEF) -o $@ $(UNIT_RTK_SRC) -lm
 

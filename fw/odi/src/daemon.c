@@ -719,10 +719,12 @@ static void pass_storm(const struct hw *h, FILE *o)
 {
 	int n;
 
+#ifdef ODI_DP_STORM_CHECK
 	if (dp_storm_check(h, &ca, o) > 0)
 		DNOTE(DN_STORM, DN_ACTION,
 		      "storm control: the engine cleared share meters; "
 		      "written again");
+#endif
 	if (!cfg_int(&ca, K("switch.enforce_storm_control"))) {
 		DNOTE(DN_STORM, DN_QUIET,
 		      "check: storm control not enforced (switch.enforce_storm_control off)");
