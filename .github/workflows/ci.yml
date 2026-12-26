@@ -8,8 +8,11 @@ on:
 permissions:
   contents: read
 
+# A pull request's new push cancels its old run. Each push to main has a group
+# of its own: GitHub keeps one waiting run per group and drops the others,
+# whose changes no later run would check (`changes` compares with the push before).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
