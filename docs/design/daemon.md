@@ -6,21 +6,21 @@ One process, one thread, a `poll()` loop with a 1-second pass:
 |---|---|
 | always | log lines in from `/dev/log`, `/proc/kmsg` and `omci_app`'s FIFO, out to `log.targets`; DNS and NTP replies |
 | 1 s | an NTP query that is due, DNS timeouts |
-| 1 s | eth0.2 not a port of br0 (OMCI's `brctl delif`) → added back, with br0's MAC ([br0's port](ymod-management.md#br0s-port)) |
-| 1 s | the host's commands to user app 5 (stock `sfpapp`'s, [boot step 6](ymod-boot.md#new-boot-sequence)) read and dropped, counted for `show status`; if app 5 cannot be taken, retried every 60 s |
+| 1 s | eth0.2 not a port of br0 (OMCI's `brctl delif`) → added back, with br0's MAC ([br0's port](management.md#br0s-port)) |
+| 1 s | the host's commands to user app 5 (stock `sfpapp`'s, [boot step 6](boot.md#new-boot-sequence)) read and dropped, counted for `show status`; if app 5 cannot be taken, retried every 60 s |
 | 2 s | PON link: signal without sync → reset the SerDes CDR (`pon.cdr_reset`; stock `pondetect`), logged once per episode; a PON state change is logged with `[gpon@1187710599 state=... prev=...]` |
 | 2 s | `host.sds_mode = "auto"`: the host SerDes search, below |
 | 5 s | a pending `config apply --confirm`: the deadline and the MAC trial check (the timer child of `config apply` is not forked while the daemon runs) |
 | 5 s | `omci_app` gone at two checks in a row → started again, at most once a minute; not during a MAC trial (there its exit means `mac_check` failed and the confirm rolls back), not while `identity.gpon_sn` is empty |
 | 5 s | the ONU stuck in O2..O4 with `omci_app` running → [PON stall recovery](#pon-stall-recovery) |
-| 5 s | once, from 120 s after start: SSH listening → the boot is healthy and `odi.boots` is cleared, except in safe mode ([safe mode](odi-cli.md#system-safe-mode)) |
-| 10 s | the [management trap](ymod-management.md#rg-init-and-the-lan-interface) missing from RG's ACL table → added again; after 3 checks in a row without it, no longer checked |
-| O5 +15, +45, +120 s, then 600 s | the OLT's upstream VLAN rules for the LAN port read and kept for `show status` and `probe`; a change is logged, looked at again after 60 s, and then an event ([The LAN port's VLAN](ymod-vlan.md)) |
+| 5 s | once, from 120 s after start: SSH listening → the boot is healthy and `odi.boots` is cleared, except in safe mode ([safe mode](../odi-cli.md#system-safe-mode)) |
+| 10 s | the [management trap](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface) (2IY3) missing from RG's ACL table → added again; after 3 checks in a row without it, no longer checked |
+| O5 +15, +45, +120 s, then 600 s | the OLT's upstream VLAN rules for the LAN port read and kept for `show status` and `probe`; a change is logged, looked at again after 60 s, and then an event ([The LAN port's VLAN](vlan.md)) |
 | 10 s | storm control differs from the config → re-asserted (`switch.enforce_storm_control`). It compares each port/type enable, the meter index of each enabled one, and each meter's rate (in kbps to the 8 kbps the switch holds) and mode. The OLT's `Dot1RateLimiter` can change any of these (a Calix line binds the LAN port to its own 16 kbps meters); off by default |
-| 10 s | RG's learning limit on the LAN port differs from `switch.learning_limit` → re-asserted (`switch.enforce_mac_table`; `pf_rg.ko` sends the OLT's MAC learning depth to RG) |
-| 60 s | the fake-hwclock: the clock saved if a day has passed ([No RTC](monitoring.md#no-rtc-what-the-clock-says)) |
-| 1 s | the status snapshot (ONU state, alarms, PON link; optics every 5 s), [events](monitoring.md) to the log and SNMP traps, the [host link drop](#host-link-drop); outside the lock, so events keep coming while a command runs |
-| always | the SNMP agent and [`/metrics`](monitoring.md#prometheus-metrics): their sockets are in the same `poll`, requests are answered from the snapshot |
+| 10 s | the learning limit on the LAN port (RG's on the 2IY3) differs from `switch.learning_limit` → re-asserted (`switch.enforce_mac_table`; `pf_rg.ko` sends the OLT's MAC learning depth to RG) |
+| 60 s | the fake-hwclock: the clock saved if a day has passed ([No RTC](../monitoring.md#no-rtc-what-the-clock-says)) |
+| 1 s | the status snapshot (ONU state, alarms, PON link; optics every 5 s), [events](../monitoring.md) to the log and SNMP traps, the [host link drop](#host-link-drop); outside the lock, so events keep coming while a command runs |
+| always | the SNMP agent and [`/metrics`](../monitoring.md#prometheus-metrics): their sockets are in the same `poll`, requests are answered from the snapshot |
 
 **The host SerDes search** (`host.sds_mode = "auto"`) finds the
 `LAN_SDS_MODE` the host links with. `odi init` writes the first mode, the
@@ -61,12 +61,10 @@ Linked:
   when it changes, in safe mode too, and not without the config partition.
   Anything but the name of a mode of the search in that file is ignored.
 
-The kernel's 1 and 3 do not undo what 4, 6 and 7 set, so the search does
-after writing them: port 0's MAC force (`rtk_port_macForceAbilityState_set` 0),
-the 2.5G line rate (`0x2d8b8` bit 19) and `0x021808` (`0x70e0`, what `boa`
-writes with 1; stock's 3 follows its 1, so it runs with that too).
-A `host.*` key that forces the MAC is applied again after each mode; a 2.5G
-mode keeps its speed.
+What one mode leaves behind is undone after the next is written
+([2IY3](../models/dfp-34x-2iy3/serdes.md#serdes-modes-lan_sds_mode)). A
+`host.*` key that forces the MAC is applied again after each mode; a 2.5G mode
+keeps its speed.
 
 A failed read counts as no link; failures are logged, the first and then
 every 30th in a row. The search stands still while the
@@ -75,7 +73,7 @@ is written again and has to show frames again. A daemon started again gives
 the running mode 21 s.
 
 Every step, new link state, failure and flap goes to the log, and in the
-debug image to `boot-<n>.log` ([first-flash.md](first-flash.md#debug-image)).
+debug image to `boot-<n>.log` ([first-flash.md](../models/dfp-34x-2iy3/first-flash.md#debug-image)).
 The register calls are `diag`'s: `register get/set <address>` goes through
 `ioal_mem32_read/write`, which add the switch core base `0xbb000000`, to
 `rtusr_reg_address_get` (get 12822) and `rtusr_reg_address_set` (set
@@ -93,7 +91,7 @@ NTP and DNS, next to its text; the log ring adds its
 `log.ring_kb` (16 KB) of RAM-file pages, counted once for the daemon and any
 `odi log`. Expect about 130 KB of private memory on the stick plus the ring
 and the text pages in use, which are shared with the page cache. `VmRSS` on
-a stick is the real figure ([Verify](ymod-stick-tests.md#verify-on-a-stick)).
+a stick is the real figure ([Verify](stick-tests.md#verify-on-a-stick)).
 
 ## Host link drop
 
@@ -109,7 +107,7 @@ host link.
   `/proc/lan_sds/lan_sds_cfg` was not used: the mode is applied at boot
   and a wrong mode is a lockout trap. **Unverified**: that the host sees
   the link go down (and not only traffic stop) on a SerDes port; see
-  [Testing on a stick](ymod-stick-tests.md#snmp-traps-and-the-host-link-drop).
+  [Testing on a stick](stick-tests.md#snmp-traps-and-the-host-link-drop).
 - The management address is reached over the same link, so management is
   gone while the link is down, by design. The drop only happens once O5
   was reached since the daemon started: a stick that never gets to O5 (a
@@ -156,7 +154,7 @@ actions carries on. Each action is a `ymodPonRecovery` trap and an event in the 
 
 Nothing is done while a recovery could hurt: not while `identity.gpon_sn`
 is empty, not during a MAC trial (`config apply --confirm`), not while the
-[trial guard](ymod-upgrade.md#the-trial-guard) is armed (a trial boot proves itself with
+[trial guard](upgrade.md#the-trial-guard) is armed (a trial boot proves itself with
 an untouched PON), and not when `omci_app` isn't running (the plain restart
 handles that). `odi show pon` shows the state on its `recovery` line:
 `idle`, `stalled` (counting towards `stall`), `recovering` (actions taken,
@@ -170,4 +168,4 @@ an OLT that is ranging many ONUs at once can take longer, so 5 minutes in
 O2..O4 is well past a normal start. **Unverified**: that the PON reset
 gets a stuck ONU going again (the sequence is the vendor's, from `boa`;
 no stuck ONU was available to try it), hence off by default; see
-[Testing on a stick](ymod-stick-tests.md#pon-stall-recovery-and-metrics).
+[Testing on a stick](stick-tests.md#pon-stall-recovery-and-metrics).

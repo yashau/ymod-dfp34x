@@ -1,6 +1,6 @@
 # omci_app's libomci_mib.so: the OLT's Dot1RateLimiter (ME 298) rates when
 # a UNI joins the bridge, and the downstream untag of vlan.mode pvid
-# (docs/ymod-patches.md "The second rate writer", docs/ymod-vlan.md "pvid downstream").
+# (docs/models/dfp-34x-2iy3/patches.md, "The second rate writer" and "pvid downstream").
 # Applied by fw/scripts/patch-bin.py when the image is assembled; only
 # these values are in the repo, never the library.
 #

@@ -1,4 +1,4 @@
-/* The debug build's management ladder (docs/first-flash.md, "Debug
+/* The debug build's management ladder (docs/models/dfp-34x-2iy3/first-flash.md, "Debug
  * image"): when management is lost after the PON reaches O5, odi daemon
  * tries one change to the LAN side of the switch at a time and logs
  * which one brings it back. Only in a debug build (make DEBUG=1), like

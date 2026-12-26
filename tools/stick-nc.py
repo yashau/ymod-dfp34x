@@ -6,7 +6,7 @@
 
 `dump` reads /dev/mtdblockN (sizes from /proc/mtd) and compares the md5 with
 md5sum on the stick. `pull` copies files off the stick the same way (binary
-safe: the debug image's gzipped logs, docs/first-flash.md). `push` copies files into /var/tmp (a RAM disk: the stick
+safe: the debug image's gzipped logs, docs/models/dfp-34x-2iy3/first-flash.md). `push` copies files into /var/tmp (a RAM disk: the stick
 has only ~2 MB free) and checks the md5. Needs tools/stick-telnet-bridge.py
 serving. STICK (default 10.0.2.1) selects the target. Example, full backup:
 

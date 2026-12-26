@@ -1,5 +1,5 @@
 #!/bin/sh
-# The debug image's boot snapshots and breadcrumbs (docs/first-flash.md,
+# The debug image's boot snapshots and breadcrumbs (docs/models/dfp-34x-2iy3/first-flash.md,
 # "Debug image"); only in an image built with ODI_DEBUG=1, which also
 # puts in the rcS and inittab that call it. odi init numbers the boot and
 # writes boot-<n>.log itself (fw/odi/src/dbg.h); this adds the rest:

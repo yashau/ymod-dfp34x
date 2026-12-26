@@ -51,7 +51,7 @@ ensure_image() {
 # 0.1.0+unknown outside a git checkout. ODI_VERSION_FROM tells the tests
 # which form to expect (env: given by the caller, any form).
 #
-# ODI_DEBUG=1 builds the debug flavour (docs/first-flash.md, "Debug
+# ODI_DEBUG=1 builds the debug flavour (docs/models/dfp-34x-2iy3/first-flash.md, "Debug
 # image"): odi with its persistent boot log (make DEBUG=1), versioned
 # <fw/VERSION>-debug+g<commit>, and an image with fw/image/debug over
 # fw/image/root. Without it the build is the normal one, byte for byte.

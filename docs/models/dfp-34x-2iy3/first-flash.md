@@ -1,7 +1,6 @@
 # First flash of yMod (2IY3)
 
-A runbook for putting yMod ([README](../README.md), design in
-[custom-firmware.md](custom-firmware.md))
+A runbook for putting yMod ([README](../../../README.md), [docs](../../README.md))
 on a DFP-34X-2IY3 for the first time, testing it, and keeping it or going
 back. It is written for someone with the stick, this repository and no other
 context. Work through it in order; each step says what you should see. When
@@ -23,7 +22,7 @@ The order goes from no risk to some:
 
 ## Rules
 
-Read [AGENTS.md](../AGENTS.md) first. What matters most here:
+Read [AGENTS.md](../../../AGENTS.md) first. What matters most here:
 
 - **One telnet session.** Stock has telnet only, and allows one session. A
   connection dropped without a clean login (a port scan, a TCP probe) holds
@@ -57,7 +56,7 @@ there is no test OLT. So:
 - **Each trial boot drops the WAN for minutes**, and the ISP's BNG may
   refuse a new PPPoE or DHCP session until the stale one times out, which can
   stretch the outage past the boot itself. Log PPPoE off before the reboot
-  ([Planned reboots](mikrotik.md#wan)).
+  ([Planned reboots](../../routers/mikrotik.md#wan)).
 - **Never reboot in a loop.** Repeated reboots, `omci_app` restarts or fibre
   pulls make the ONU flap on the OLT, and some ISPs flag or disable a
   flapping ONU: one trial, its checks, then a decision.
@@ -71,10 +70,10 @@ there is no test OLT. So:
 always a bridge, and the identity goes into `odi.toml`. Run the trial with the
 fibre out, so the factory serial never reaches the OLT, and skip the checks
 that need the PON. After the commit, set
-[`[identity]`](odi-toml.md#identity) (the ONT's serial and password; `mac` and
-`mac_key` stay on `auto`), [`[omci]`](odi-toml.md#omci) and
-[`[vlan]`](odi-toml.md#vlan), for example as for [Calix](calix-axos.md) or
-[Huawei](huawei.md), reboot, put the fibre in and check that the PON reaches
+[`[identity]`](../../odi-toml.md#identity) (the ONT's serial and password; `mac` and
+`mac_key` stay on `auto`), [`[omci]`](../../odi-toml.md#omci) and
+[`[vlan]`](../../odi-toml.md#vlan), for example as for [Calix](../../olts/calix-axos.md) or
+[Huawei](../../olts/huawei.md), reboot, put the fibre in and check that the PON reaches
 O5 (stage 7, check 3).
 
 ## Prerequisites
@@ -82,13 +81,13 @@ O5 (stage 7, check 3).
 - The stick in its host (router SFP cage), reachable at its management
   address. Below it is `$STICK`; the examples use `10.0.2.1`. As shipped it is
   `192.168.1.1/24`, login `admin` / `admin`; give the router an address in that
-  subnet ([mikrotik.md](mikrotik.md#stick-management)).
+  subnet ([mikrotik.md](../../routers/mikrotik.md#stick-management)).
 - A Linux or macOS machine (or WSL) on the same network with Docker, git,
   Python 3, an OpenSSH client and about 5 GB free. The first build compiles a
   cross toolchain: 15 to 25 minutes.
 - This repository at the commit you were asked to test (`git status` clean).
 - An ssh-ed25519 key pair ([making one, several
-  keys](odi-toml.md#adding-ssh-keys)); its public key goes into the image. It
+  keys](../../odi-toml.md#adding-ssh-keys)); its public key goes into the image. It
   is the only way into the new firmware besides the serial console (no
   passwords).
 - Optional but useful: a serial console on the stick's `ttyS0` pins. The
@@ -227,14 +226,14 @@ old '/var/tmp/odi probe' > probe.txt
 old '/var/tmp/odi probe -v' > probe-v.txt
 ```
 
-Expected: `odi <fw/VERSION>+g<commit>` (for example
-`odi 0.1.0+g411080a1b2c3`: the first 12 hex digits of the commit you built,
-`.dirty` after it if the tree had changes), then `probe.txt` with one
-block per call. Compare each block with its `diag` command exactly as the
-table in [Testing on a stick](ymod-stick-tests.md#testing-on-a-stick)
-says (one `diag` call at a time through `old`, full command lines only: bare
-`diag` is interactive and holds the session), and fill in a
-match/mismatch line per block. Then:
+Expected: `odi <fw/VERSION>+g<commit>` (for example `odi 0.1.0+g411080a1b2c3`:
+the first 12 hex digits of the commit you built, `.dirty` after it if the tree
+had changes), then `probe.txt` with one block per call. Compare each block with
+its `diag` command exactly as the table in [Testing on a
+stick](../../design/stick-tests.md#testing-on-a-stick) says (the `rg_*` blocks
+in [its RG part](stick-tests.md#the-rg-blocks-of-odi-probe); one `diag` call at
+a time through `old`, full command lines only: bare `diag` is interactive and
+holds the session), and fill in a match/mismatch line per block. Then:
 
 ```sh
 old '/var/tmp/odi show; /var/tmp/odi show pon; /var/tmp/odi show optics' > show-old.txt
@@ -354,7 +353,7 @@ the trial bank (the one written) and the committed bank (the running one).
 **On a Calix line** the router needs no static ARP entry for the stick: the
 rate-limiter patch turns Calix's 0-kbps broadcast meter into a 16-kbps one,
 which lets the router's ARP through
-([calix-axos.md](calix-axos.md#management)).
+([calix-axos.md](../../olts/calix-axos.md#management)).
 
 ```sh
 old reboot
@@ -403,7 +402,7 @@ new() { timeout "${T:-30}" ssh -o ConnectTimeout=8 -o BatchMode=yes -o StrictHos
 Root's login shell is yash, so the commands below run in `yash -c`; an
 interactive `ssh root@$STICK` gets yash with Tab completion, and the serial
 console (and SSH in safe mode) BusyBox ash
-([Login shell](ymod-ssh.md)). Files go both ways with
+([Login shell](../../design/ssh.md)). Files go both ways with
 `scp` and `sftp` (and SFTP clients such as WinSCP, FileZilla, Termius), for
 example `scp probe.txt root@$STICK:/var/tmp/`. Stock has
 neither: there, files go through `tools/stick-nc.py`.
@@ -466,7 +465,7 @@ output to a file (names in brackets). Mask identities before sending.
    steps show no `failed` line, and the management step names `RG LAN
    interface 0:` with the management address and has a `management trap:
    LAN port -> <br0's MAC> to the CPU (action 4)` line. The `odi init: laser pins`
-   step has no `CRIT:` line under it ([decision 17](ymod-decisions.md)).
+   step has no `CRIT:` line under it ([decision 17](../../design/decisions.md)).
 
 2. Status [`status.txt`]:
 
@@ -491,7 +490,7 @@ output to a file (names in brackets). Mask identities before sending.
    LAN side. With `vlan.mode = "auto"` the router tags that VLAN. For an
    untagged router on a single-VLAN service, set `vlan.mode = "pvid"` and
    `vlan.vid` to the PON-side VID the line names (`-> PON 66`), never the
-   LAN-side one ([odi-toml.md](odi-toml.md#vlan)).
+   LAN-side one ([odi-toml.md](../../odi-toml.md#vlan)).
 
    **The PON must reach O5.** It is the check that `odi init` clears the
    laser's TX-disable and TX-power pins as stock does (decision 17). If
@@ -557,7 +556,7 @@ Expected: `committed: bank N boots from now on` and then `trial       no
 (bank N is committed)`. From now on the old firmware stays in the other bank
 untouched, and later images go in with `odi system firmware install
 --manifest <rootfs.bin.manifest>`
-([odi-cli.md, system firmware](odi-cli.md#system-firmware)),
+([odi-cli.md, system firmware](../../odi-cli.md#system-firmware)),
 not with `tools/flash-inactive-bank.sh`.
 
 If the owner agrees to one more reboot, check that it comes back on the same
@@ -801,7 +800,7 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
   VLAN ingress and ACL state (`port lan accept=0 igr-filter=1 acl=1`: which
   frames it accepts, 0 being all; whether it drops frames of VLANs it isn't
   a member of; whether its switch ACLs apply); and
-  [br0's port](ymod-management.md#br0s-port) (`pin br0 port eth0.2: ok
+  [br0's port](../../design/management.md#br0s-port) (`pin br0 port eth0.2: ok
   (brport=yes promisc=yes flags=0x1103, re-added 0 times)`).
 - The [management ladder](#the-management-ladder) is off unless
   `/var/config/odi-debug/ladder` exists.
@@ -869,7 +868,7 @@ blocks, under one per block per trial boot.
 From the old firmware, remove what an earlier trial left on the config
 partition, so that this boot starts like a first one: `odi.toml` is imported
 again from the stock settings, and the unhealthy-boot count
-(`odi.boots`, [safe mode](odi-cli.md#system-safe-mode)) starts at 0:
+(`odi.boots`, [safe mode](../../odi-cli.md#system-safe-mode)) starts at 0:
 
 ```sh
 old 'rm -f /var/config/odi.boots /var/config/odi.toml; ls /var/config'
@@ -899,7 +898,7 @@ Two settings change what a fibre trial tests. Choose them before each
 trial and send them with its logs.
 
 - **`/var/config/odi-debug/trap-action`**: the action of the [management
-  trap](ymod-management.md#rg-init-and-the-lan-interface).
+  trap](management.md#rg-init-and-the-lan-interface).
   - What it holds: `4` (trap to the protocol stack), `2` (the plain trap)
     or `off`.
   - What `off` does: no rule is added, and `odi daemon` doesn't check for
@@ -916,7 +915,7 @@ trial and send them with its logs.
 
   - Interaction with skip-rg: with `skip-rg` there is no trap at all.
 - **`switch.enforce_storm_control`**: re-asserts storm control every 10 s
-  after OMCI changes it ([calix-axos.md](calix-axos.md#storm-control)).
+  after OMCI changes it ([calix-axos.md](../../olts/calix-axos.md#storm-control)).
   - Default: off.
   - When to set it: the trial boot imports `odi.toml` afresh, so set it on
     the trial boot, before the fibre goes in (step 3 below):
@@ -982,7 +981,7 @@ that index still holds the ladder's rule.
 
 | Step | Name | What it does |
 |---|---|---|
-| 1 | `rg-trap` | adds the RG [management trap](ymod-management.md#rg-init-and-the-lan-interface) again if it is gone |
+| 1 | `rg-trap` | adds the RG [management trap](management.md#rg-init-and-the-lan-interface) again if it is gone |
 | 2 | `acl-trap` | adds an RG ACL at weight 1000, above every other rule `odi` adds: from port 0 to br0's MAC, trap to the CPU (action 2, where the management trap has 4). Not a raw switch ACL: RG owns that table |
 | 3 | `vlan-off` | turns the VLAN function off, with PVID 0 on ports 0 and 3, as the 2C3's stock firmware runs. The switch refuses PVID 0 while there is no VLAN 0, and RG makes none: expect `step 3 vlan-off failed`, with nothing changed |
 | 4 | `vlan-4009` | makes port 0 an untagged member of VLAN 4009, with the CPU port a member (diagnostic) |
@@ -1069,7 +1068,7 @@ owner first: it drops their internet.
    when it stopped and when, if ever, it came back. A gap of a second or
    two a few seconds after O5 is expected: OMCI takes `eth0.2` out of
    `br0` and `odi daemon` puts it back within a second ([br0's
-   port](ymod-management.md#br0s-port)). If management stays or
+   port](../../design/management.md#br0s-port)). If management stays or
    comes back, record `new 'odi show pon; odi show status; odi log | grep
    "ladder\|br0"'`: the `br0 port` line says `br0 port    eth0.2 ok
    (re-added <n> times)`, and `odi log` has `odi daemon: uptime <s> s:
@@ -1143,5 +1142,5 @@ One message (or archive) with, identities masked:
 
 The trial guard's own tests (a healthy and a
 deliberately broken trial) need a second, broken test image and several
-reboots; they are in [Trial guard and watchdog](ymod-stick-tests.md#trial-guard-and-watchdog)
+reboots; they are in [Trial guard and watchdog](../../design/stick-tests.md#trial-guard-and-watchdog)
 and are a separate run.

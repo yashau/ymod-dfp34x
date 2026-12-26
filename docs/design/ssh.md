@@ -12,8 +12,8 @@ keeps BusyBox ash as `/bin/sh`: `rcS`, `odi`'s own commands, and the
 | yash, static | `/bin/yash` | `/etc/passwd` names it for root; listed in `/etc/shells`, or dropbear refuses the login |
 | completion scripts | `/usr/share/yash/completion/` (yash's load path) | yash's `INIT` and its scripts for `cd`, `set` and the job-control built-ins (`fw/yash/completion.list`); ours for `odi` (`fw/yash/completion/odi`). yash's scripts for external commands describe GNU and BSD tools, not BusyBox's applets, so they stay out |
 | login profile | `/.yash_profile` (root's home is `/`) | yash reads it instead of `/etc/profile`; it sources `/etc/profile`, so `PATH`, `HOME` and `TERM` match the console's |
-| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#` (the host name is [`system.hostname`](odi-toml.md#system), `ymod` by default), emacs keys, history (a command typed after a space stays out of it) |
-| safe mode's passwd | `/etc/odi/passwd.safe` | root with `/bin/sh` ([Safe mode](odi-cli.md#system-safe-mode)) |
+| interactive rc | `/.yashrc` | prompt `<hostname>:<dir>#` (the host name is [`system.hostname`](../odi-toml.md#system), `ymod` by default), emacs keys, history (a command typed after a space stays out of it) |
+| safe mode's passwd | `/etc/odi/passwd.safe` | root with `/bin/sh` ([Safe mode](../odi-cli.md#system-safe-mode)) |
 
 `ssh stick 'cmd'` runs `yash -c 'cmd'` (no profile, no rc). yash is a
 POSIX shell, but its `echo` follows `ECHO_STYLE`, which is unset:
@@ -57,7 +57,7 @@ the config partition: yash rewrites the file as commands are entered, and
 that would wear the flash for no gain on a box that is rebuilt from its
 config.
 
-**Safe mode logs in with ash.** In [safe mode](odi-cli.md#system-safe-mode) `odi init`
+**Safe mode logs in with ash.** In [safe mode](../odi-cli.md#system-safe-mode) `odi init`
 bind-mounts `/etc/odi/passwd.safe` (root's shell `/bin/sh`) over
 `/etc/passwd`, so an SSH login gets the same BusyBox ash as the console:
 the fewest programs between a broken boot and a shell. A mount that fails
@@ -82,7 +82,7 @@ completion); all four `TERM`s edit without a single NUL byte.
 ## Login message
 
 An interactive SSH login starts with who the stick is and what is not fine,
-from `odi daemon`'s [list](monitoring.md#what-is-not-fine), most urgent
+from `odi daemon`'s [list](../monitoring.md#what-is-not-fine), most urgent
 first; with nothing wrong, the logo and the identity are all of it:
 
 ```
@@ -123,4 +123,4 @@ apply. dropbear runs both through root's login shell
 shell `/etc/passwd` names, ash in safe mode included; `-c` reads no
 profile, so the [login message](#login-message) never gets into the transfer. `/var/tmp` is
 RAM: a firmware image goes into `odi system firmware install` through stdin
-([Firmware upgrade](ymod-upgrade.md)), not as a copy.
+([Firmware upgrade](upgrade.md)), not as a copy.

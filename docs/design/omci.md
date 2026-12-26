@@ -52,7 +52,7 @@ ZTE OLT, Customized). This is all the mode changes, in stock and in `odi`
 
 | Mode | `OMCI_SW_VER1`, `OMCI_SW_VER2` | `OMCC_VER` |
 |---|---|---|
-| `generic` (0) | U-Boot `sw_version0`, `sw_version1`; a `0` or unset one is stock 2IY3's `V1.1.4-250620` (what `chk_swver.sh` fills in), never `0` and never odi's version ([decision 30](ymod-decisions.md)) | 0x80 |
+| `generic` (0) | U-Boot `sw_version0`, `sw_version1`; a `0` or unset one is the model's stock version (2IY3: `V1.1.4-250620`, what `chk_swver.sh` fills in), never `0` and never odi's version ([decision 30](decisions.md)) | 0x80 |
 | `huawei` (1) | `V1R007C00S001` both | 0x86 |
 | `zte` (2) | `V1.7.1` both | 0xa0 |
 | `custom` (3) | `V1.7.1` both (stock's web UI edits them, but every boot rewrites them) | 0x80 |
@@ -89,11 +89,11 @@ What bypassing loses, and how it's covered:
 | Stock behaviour lost | Covered by |
 |---|---|
 | `checkomci`'s `OMCI_OLT_MODE` → `OMCI_SW_VER1/2` table | `odi` renders the same table (`omci.olt_mode`), overridable per key ([What the OLT mode changes](#what-omciolt_mode-changes)) |
-| `Init_rg_api`: RG init params | `odi init` sets stock's factory values ([RG init](ymod-management.md#rg-init-and-the-lan-interface)) |
+| `Init_rg_api`: RG init params (2IY3) | `odi init` sets stock's factory values ([RG init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)) |
 | `Init_rg_api`: storm control (last shared meter at 1000 pps, packet mode, unknown unicast, unknown multicast and broadcast on ports 0–2) | `switch.storm_control` |
-| `Init_RG_ELan`: RG LAN interface | `odi init`, one interface per management address ([RG init](ymod-management.md#rg-init-and-the-lan-interface)) |
+| `Init_RG_ELan`: RG LAN interface (2IY3) | `odi init`, one interface per management address ([RG init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)) |
 | `startup`'s gateway service ports (53, 123, 5060, 67) | `odi init`: 53 and 123, the two `odi` uses |
-| `startup`'s bridge, port mapping, `/proc` writes | `odi init` ([ymod-boot.md](ymod-boot.md#new-boot-sequence)) |
+| `startup`'s bridge, port mapping, `/proc` writes | `odi init` ([boot.md](boot.md#new-boot-sequence)) |
 | `pondetect`'s CDR reset | `odi` daemon |
 | Fiber Reset (replug 5–6 times → factory defaults) | gone, deliberately |
 
@@ -106,9 +106,9 @@ as loaded at 0, `boa`'s at its link address, `omci_app`'s and `bin/mib`'s
 as file offsets.
 
 - **Nothing in the OMCI stack reads it** (verified). `runomci.sh` gives
-  `omci_app` no mode argument (its command line is
-  [in ymod-boot.md](ymod-boot.md#how-the-stock-firmware-boots)). No file of `omci_app`,
-  `libomci_{gos,fal,mib,api}.so`, `libpr.so`, `lib/omci/`, `lib/features/`
+  `omci_app` no mode argument (its command line is [in
+  stock-boot.md](../models/dfp-34x-2iy3/stock-boot.md#how-the-stock-firmware-boots)).
+  No file of `omci_app`, `libomci_{gos,fal,mib,api}.so`, `libpr.so`, `lib/omci/`, `lib/features/`
   or `lib/modules/` holds the string `OMCI_OLT_MODE` (none links
   `libmib`). A scan of every stock ELF for its MIB id as `mib_get`'s or
   `mib_set`'s first argument (`li a0, 286`; id 286 from the key table in
@@ -159,7 +159,7 @@ of each version against it shows that.
 - **Software download**: it writes the image to `/tmp/img.tar` and runs
   `/etc/scripts/fwu_starter.sh`, which runs the `fwu.sh` inside it. The new
   image ships a `fwu_starter.sh` that logs and fails, so the OLT always sees a
-  failed download. There is no setting to allow it ([decision 1](ymod-decisions.md)).
+  failed download. There is no setting to allow it ([decision 1](decisions.md)).
 - **Activate / commit image**: it runs `/bin/nv setenv` on `sw_active`,
   `sw_commit`, `sw_tryactive` and reboots. An OLT commit would make the stock
   bank permanent. The real `nv` moves to `/bin/nv.real`; `/bin/nv` is `odi`,
@@ -171,8 +171,8 @@ of each version against it shows that.
 - **UNI set to bridged**: the PPTP UNI handler runs `brctl delif br0
   eth0.2` and writes `/proc/rg/hybrid_pptp_portmask`, which cuts
   management; `odi daemon` adds the port back within a second
-  ([br0's port](ymod-management.md#br0s-port)).
+  ([br0's port](management.md#br0s-port)).
 - **Reboot**: `omci_app` reboots on the OLT's request and writes
   `/proc/load_reboot`. That's legitimate and stays.
 - **Synchronize time**: stock sets the system clock from the OLT's time,
-  read as UTC; the image's copy never does ([The OLT's time](ymod-patches.md)).
+  read as UTC; the image's copy never does ([The OLT's time](../models/dfp-34x-2iy3/patches.md)).

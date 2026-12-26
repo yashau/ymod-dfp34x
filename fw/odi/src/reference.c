@@ -72,7 +72,7 @@ int odi_reference(const char *usage, FILE *o)
 	      "Every command and config key of the stick's `odi`, straight from its source.\n"
 	      "[odi-cli.md](odi-cli.md) explains the commands, [odi-toml.md](odi-toml.md)\n"
 	      "the config file, [monitoring.md](monitoring.md) SNMP, /metrics and syslog, and\n"
-	      "[custom-firmware.md](custom-firmware.md) the design.\n\n"
+	      "[README.md](README.md) lists the design docs.\n\n"
 	      "## Commands\n\n```\n",
 	      o);
 	if (!strncmp(p, "usage:\n", 7))

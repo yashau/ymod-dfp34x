@@ -1,0 +1,90 @@
+{
+ "resultsPerPage": 3,
+ "startIndex": 0,
+ "totalResults": 3,
+ "format": "NVD_CVE",
+ "version": "2.0",
+ "timestamp": "2026-12-26T15:19:38.890",
+ "vulnerabilities": [
+  {
+   "cve": {
+    "id": "CVE-2023-39810",
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "An issue in the CPIO command of Busybox v1.33.2 allows attackers to execute a directory traversal."
+     }
+    ],
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "type": "Primary",
+       "cvssData": {
+        "baseScore": 7.8,
+        "baseSeverity": "HIGH"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-38754",
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "A heap overflow in the ifsbreakup() function (shell/ash.c) of Busybox v1.38.0 allows attackers to cause a Denial of Service (DoS) via supplying a crafted input."
+     }
+    ],
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "baseScore": 5.1,
+        "baseSeverity": "MEDIUM"
+       }
+      },
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "baseScore": 7.5,
+        "baseSeverity": "HIGH"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-38755",
+    "descriptions": [
+     {
+      "lang": "en",
+      "value": "A heap overflow in the evalcommand() function (shell/ash.c) of Busybox v1.38.0 allows attackers to cause a Denial of Service (DoS) via supplying a crafted input."
+     }
+    ],
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "baseScore": 2.9,
+        "baseSeverity": "LOW"
+       }
+      },
+      {
+       "type": "Secondary",
+       "cvssData": {
+        "baseScore": 7.5,
+        "baseSeverity": "HIGH"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

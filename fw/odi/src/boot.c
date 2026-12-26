@@ -1,5 +1,5 @@
 /* `odi init` and `odi sshd`; see boot.h. The order follows
- * docs/ymod-boot.md, "New boot sequence". Everything here runs
+ * docs/design/boot.md, "New boot sequence". Everything here runs
  * once per boot, in one process: no shell, no busybox applet per step. */
 #include "boot.h"
 

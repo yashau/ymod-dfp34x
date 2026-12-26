@@ -553,7 +553,7 @@ const char *rt_rg_vlan_use(long long vid)
 /* RG (the Realtek "Rome Gateway" engine in this kernel) decides what
  * reaches the CPU: with no LAN interface it answers ARP for br0's
  * address and drops the IP traffic. These three steps are stock's
- * (docs/ymod-management.md, "RG init and the LAN interface"); every
+ * (docs/models/dfp-34x-2iy3/management.md, "RG init and the LAN interface"); every
  * value is stock's factory default (configd's key table, PON_MODE from
  * config_default_hs.xml), or comes from the config where stock takes
  * it from the MIB. */
@@ -607,7 +607,7 @@ static int dev_mac(const struct hw *h, const unsigned char *set, const char *pat
  * (metered, then priority), the IPv6 solicited-node and all-nodes
  * multicast from the PON, PPPoE discovery and session from the LAN and
  * PON ports, and ARP the CPU sends. The rest match packets nothing here
- * sends or receives; docs/ymod-management.md ("Control-packet ACLs")
+ * sends or receives; docs/models/dfp-34x-2iy3/management.md ("Control-packet ACLs")
  * lists each with the reason. */
 #define RG_ACL_LAN (1u << RT_PORT_LAN)
 #define RG_ACL_PON (1u << RT_PORT_PON) /* RG_get_wan_phyPortMask */
@@ -1020,7 +1020,7 @@ static int step_rg_gwsvc(const struct hw *h, FILE *o)
  * no static ARP entry. Only a boot whose odi init says one of those
  * patches is not mounted runs the stock limiter; on a Calix line that
  * leaves a 0-kbps broadcast meter that drops the router's ARP, and
- * only then does a static entry matter (docs/calix-axos.md). */
+ * only then does a static entry matter (docs/olts/calix-axos.md). */
 #define MGMT_TRAP_WEIGHT 500
 
 int mgmt_trap_action(const char *path)
@@ -1291,7 +1291,7 @@ int board_pon_led(const struct hw *h, FILE *o)
 }
 
 /* Stock startup's two laser pin writes, made the same way, at the same
- * point, on both sticks (docs/ymod-decisions.md, decision 17). After
+ * point, on both sticks (docs/design/decisions.md, decision 17). After
  * startELan succeeds, /bin/startup (run from rc32, once omci_app is up)
  * does system("diag debug gpio set pin %d databit 0") for pin 0, then
  * pin 13: 2IY3 402cb8 (a2 = 0) and 402cdc (a2 = 13), 2C3 402fa0 and

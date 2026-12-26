@@ -7,7 +7,7 @@
 #   sh /var/tmp/flash-inactive-bank.sh <expected-padded-md5>      (on the stick)
 #
 # It outlasts the telnet bridge's 60 s limit: run it in the background, as
-# docs/first-flash.md does. <expected-padded-md5> is printed by
+# docs/models/dfp-34x-2iy3/first-flash.md does. <expected-padded-md5> is printed by
 # fw/build-image.sh (or tools/padded-md5.py).
 # It writes nothing unless the running kernel is the one yMod is built for: the
 # image's kernel modules fit no other, and another model has another kernel.

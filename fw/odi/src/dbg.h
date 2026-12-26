@@ -1,5 +1,5 @@
 /* The debug build's persistent boot log (make DEBUG=1, ODI_DEBUG=1
- * fw/build-image.sh; docs/first-flash.md, "Debug image"). Nothing here is
+ * fw/build-image.sh; docs/models/dfp-34x-2iy3/first-flash.md, "Debug image"). Nothing here is
  * compiled into a normal build: callers wrap every use in
  * #ifdef ODI_DEBUG, so a normal odi is byte-identical with or without
  * this file.

@@ -1,0 +1,44 @@
+name: CVEs
+
+# The third-party C programs yMod ships against NVD (fw/README.md, "Known
+# CVEs"), weekly, on demand and when a file that decides the result changes.
+# Apart from ci.yml, so that a new CVE doesn't block unrelated pull requests.
+on:
+  schedule:
+    - cron: "41 20 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: &paths
+      - fw/sources
+      - fw/build/toolchain.sources
+      - fw/busybox/*.patch
+      - fw/cve/**
+      - tools/check-cves.py
+      - .github/workflows/cves.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cves-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cves:
+    runs-on: ubuntu-24.04
+    # about 90 s; with a service down, 4 minutes of retries for each request
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.11.14
+          install_args: python
+      - name: Known CVEs (exit 1 found, 3 could not check)
+        env:
+          # sent to api.github.com only (tools/check-cves.py)
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/check-cves.py

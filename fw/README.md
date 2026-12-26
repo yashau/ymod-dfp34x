@@ -19,7 +19,8 @@ This:
    is tagged `dfp34x-builder:<hash of fw/build/>` and reused until a file in
    `fw/build/` changes;
 2. builds static BusyBox (`fw/busybox/config`, with the patches in
-   `fw/busybox/*.patch`: ash's Tab completion of odi's words), dropbear
+   `fw/busybox/*.patch`: ash's Tab completion of odi's words, and upstream
+   fixes newer than the release), dropbear
    (`fw/dropbear/localoptions.h`; server, `dropbearkey` and `scp`),
    OpenSSH's `sftp-server` ([SFTP and scp](#sftp-and-scp)) and yash (below)
    into `fw/out/`; runs odi's host tests (`make -C fw/odi test`, under ASan
@@ -42,7 +43,7 @@ This:
 ### yash
 
 Root's SSH login shell ([Login
-shell](../docs/ymod-ssh.md)), built by
+shell](../docs/design/ssh.md)), built by
 `fw/scripts/build-yash.sh`:
 
 - ncurses' `libtinfo` alone, static, narrow characters, with no terminfo
@@ -70,7 +71,7 @@ shell](../docs/ymod-ssh.md)), built by
 the debug flavour instead: odi built with `make DEBUG=1`, versioned
 `<VERSION>-debug+g<commit>`, and an image with `fw/image/debug` laid over
 `fw/image/root` (a persistent boot log for trial boots; see
-[first-flash.md, Debug image](../docs/first-flash.md#debug-image)). Without
+[first-flash.md, Debug image](../docs/models/dfp-34x-2iy3/first-flash.md#debug-image)). Without
 it the build is the normal one, byte for byte. Step 2 also runs
 `fw/scripts/test-debug.sh`, the debug image's script against odi's debug
 host build, in either flavour.
@@ -149,7 +150,7 @@ directory's name is its device id:
 | --- | --- |
 | `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build, odi's board. `KEY=value`, read by sh and make |
 | `keep` | the files taken from the stock rootfs dump |
-| `patches/` | byte patches for kept files, each with its `.proof` ([Patched stock binaries](../docs/ymod-patches.md)) |
+| `patches/` | byte patches for kept files, each with its `.proof` ([how they are applied and checked](../docs/design/image.md#patched-stock-binaries)) |
 
 `MODEL=<model>` selects it for `fw/build.sh`, `fw/build-image.sh`,
 `fw/lint.sh` and `make -C fw/odi`; without it `fw/models/default` names the
@@ -159,11 +160,14 @@ A new model needs:
 
 - the three above, read from that stick's own dump: sticks sold under similar
   names differ in hardware, kernel modules and libraries
-  ([The two sticks](../docs/odi-coverage.md#the-two-sticks));
+  ([What differs between models](../docs/design/models.md));
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
 - its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares.
   The rest of `fw/odi/src` is shared and calls no other hardware code of a
   model's own;
+- its docs, `docs/models/<model>/`, with a `README.md`: status, stock base, how to
+  tell the stick, what is its own; and its line in the index
+  ([docs/README.md](../docs/README.md)) and in the top README's hardware table;
 - tests for it: `tests/fake_hw.c`, `tests/unit.c` and the boot suites expect the
   2IY3's.
 
@@ -246,7 +250,7 @@ the fuzz logs are uploaded as artifacts.
 fw/build-image.sh <stock-rootfs-dump.bin> <authorized_keys> <rootfs.bin>
 ```
 
-builds `fw/out/` and then the rootfs ([docs/ymod-image.md](../docs/ymod-image.md)): it takes
+builds `fw/out/` and then the rootfs ([docs/design/image.md](../docs/design/image.md)): it takes
 exactly the files listed in the [model](#models)'s `keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear (with
@@ -326,6 +330,38 @@ tree, review the new options, and copy `.config` back. For yash, check that
 every name in `fw/yash/completion.list` is still in its `share/completion/`
 (the build fails otherwise).
 
+## Known CVEs
+
+`python3 tools/check-cves.py` asks NVD for the CVEs of every program in
+`fw/sources`, and of musl, which is linked into each of them, at the pinned
+version. For a program on GitHub (yash) it also reads the repo's published
+security advisories. `.github/workflows/cves.yml` runs it weekly, by hand, and
+when a file that decides the result changes. It fails on:
+
+- a CVE that is neither accepted nor patched, with its severity and link;
+- an entry in `fw/cve/accepted` that is past its date or matches nothing any
+  more, and a program in `fw/sources` without a line in `fw/cve/components`;
+- a service that is down or answers oddly, after retries: "could not check",
+  exit status 3 instead of 1.
+
+A newer upstream release is a warning with its link.
+
+For a CVE it finds, in this order:
+
+1. update the program;
+2. carry upstream's fix as `fw/busybox/<name>.patch`, with the CVE id in the
+   first line: the check then counts it as patched;
+3. accept it in `fw/cve/accepted`, with a last day and a reason that is true of
+   yMod's build. A reason that says something is not built has to be read again
+   when that program's build options change.
+
+It can't see:
+
+- the stock kernel and the vendor's binaries, whose sources aren't published;
+- a CVE NVD hasn't yet assigned to a product, which can take weeks;
+- anything about yash beyond its own advisories: NVD doesn't list it;
+- the build-only toolchain, left out on purpose.
+
 ## Licences
 
 The repo is MIT ([LICENSE](../LICENSE)). The programs the image is built
@@ -344,4 +380,4 @@ patches in `fw/build/` and `fw/busybox/`:
 | GCC's `libgcc` (linked statically) | GPL-3.0 with the GCC Runtime Library Exception |
 
 Images are built by their owner from their own stock dump and are never
-published ([Decisions](../docs/ymod-decisions.md)).
+published ([Decisions](../docs/design/decisions.md)).

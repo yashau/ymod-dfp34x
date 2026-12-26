@@ -1,4 +1,4 @@
-/* br0's port (docs/ymod-management.md, "br0's port"): eth0.2 kept in
+/* br0's port (docs/design/management.md, "br0's port"): eth0.2 kept in
  * br0. Stock omci_app's PPTP Ethernet UNI handler
  * (lib/omci/mib_EthUni.so, pptp_eth_uni_set_briIpInd) runs `brctl delif
  * br0 eth0.2` when the OLT sets the UNI's "Bridged or IP ind" to 0
@@ -9,7 +9,7 @@
  * odi adds nothing to the switch's L2 table and no ARP rule to RG for
  * management: RG already keeps br0's MAC as a static SVL entry in the
  * one FID all of its VLANs share, and hands ARP for a LAN interface
- * address to the protocol stack itself (ymod-management.md, "What RG
+ * address to the protocol stack itself (docs/models/dfp-34x-2iy3/management.md, "What RG
  * does for management"). An RG ACL that trapped every ARP from the LAN
  * port would keep the router's ARP from the PON. */
 #ifndef ODI_PIN_H

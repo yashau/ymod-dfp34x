@@ -42,7 +42,7 @@ unsquashfs -lls "$IMG" | sed -n 's|^\([^ ]*\) .* squashfs-root\(/.*\)$|\1 \2|p' 
 echo "check-image: $(wc -l < "$IMG.tree") entries, tree in $IMG.tree"
 
 # Not shipped: the web UI, telnet/login, diag, the vendor settings stack and
-# router daemons (docs/ymod-image.md, "What is dropped"). A pattern is a
+# router daemons (docs/models/dfp-34x-2iy3/image.md, "What is dropped"). A pattern is a
 # path component, with or without an extension (/libmib matches libmib.so).
 for pat in /home/httpd /boa /telnetd /inetd /login /diag /configd /xmlconfig /libmib \
 	/startup /systemd /mib /dnsmasq /udhcpd /dhcpd /spppd /pondetect /sfpapp /europacli; do
