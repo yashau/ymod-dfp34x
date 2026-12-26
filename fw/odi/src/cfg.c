@@ -8,7 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "rtdrv.h"
+#include "board.h"
 #include "util.h"
 
 typedef char reg_fits[(REG_MAX >= 48) ? 1 : -1];

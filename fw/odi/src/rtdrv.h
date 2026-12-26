@@ -300,7 +300,7 @@ struct rt_rg_init {
 void rt_enc_rg_init(uint8_t *buf, const struct rt_rg_init *p);
 void rt_dec_rg_init(const uint8_t *buf, struct rt_rg_init *p);
 
-/* The VLANs odi init gives RG (stock's MIB defaults, boot.c), and the
+/* The VLANs odi init gives RG (stock's MIB defaults, board_2iy3.c), and the
  * one stock's LAN interface sits on. With MAC-based tag decision on,
  * rtk_rg_lanInterface_add refuses (RT_ERR_RG_VLAN_USED_BY_SYSTEM) the
  * CPU, CPU SVLAN, protocol-block and bind-internet VLANs and the bind
@@ -316,9 +316,6 @@ enum {
 	RT_RG_VLAN_BIND_OTHER = 4012,
 	RT_RG_BIND_LAN_OFFSET = 5
 };
-/* What holds vid in RG ("RG's CPU VLAN", ...), or NULL if it is free
- * for management.vlan. */
-const char *rt_rg_vlan_use(long long vid);
 
 /* rtk_rg_lanIntfConf_t, 72 bytes (libmib Init_RG_ELan, 2IY3 36778..),
  * then the interface index in and out @0x48: 76 on the wire. */

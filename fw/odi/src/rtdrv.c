@@ -179,14 +179,14 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	[RT_RG_SALIMIT_SET] = { "rtk_rg_softwareSourceAddrLearningLimit_set", 's', 13239, 12, 1 },
 	[RT_MACFORCE_SET] = { "rtk_port_macForceAbility_set", 's', 11445, 260, 1 },
 	[RT_MACFORCE_ST_SET] = { "rtk_port_macForceAbilityState_set", 's', 11446, 260, 1 },
-	/* only the two laser pin writes stock startup makes (boot.c) */
+	/* only the two laser pin writes stock startup makes (board_2iy3.c) */
 	/* kernel 80174fa8: the pin's bit of the GPIO data register (b800330c) */
 	[RT_GPIO_DATA_SET] = { "rtk_gpio_databit_set", 's', 12920, 20, 1 },
-	/* stock startup's IPv4 multicast lookup-miss writes (boot.c).
+	/* stock startup's IPv4 multicast lookup-miss writes (board_2iy3.c).
 	 * Verified: both sticks' librtk.so agree, and both sticks' stock
 	 * binaries issue it (2IY3 diag via startup, 2C3 startup itself). */
 	[RT_L2_LMISS_SET] = { "rtk_l2_portLookupMissAction_set", 's', 10832, 516, 1 },
-	/* stock startup's PON LED spec write (boot.c). Verified: both
+	/* stock startup's PON LED spec write (board_2iy3.c). Verified: both
 	 * sticks' librtk.so agree, and both sticks' startup call it. */
 	[RT_PON_LED_SET] = { "rtk_pon_led_SpecType_set", 's', 13719, 12, 1 },
 	/* diag's `register set` (cparser_cmd_register_set_address_value,
@@ -220,7 +220,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	/* kernel 80172e6c: the VLAN function's enable bit */
 	[RT_VLAN_EN_SET] = { "rtk_vlan_vlanFunctionEnable_set", 's', 12433, 132, 1 },
 	/* stock Init_rg_api and Init_RG_ELan, and startup's gateway service
-	 * ports (boot.c). The librtk wrappers (2IY3 d38a8, d3448, cd348)
+	 * ports (board_2iy3.c). The librtk wrappers (2IY3 d38a8, d3448, cd348)
 	 * copy the caller's struct in whole, getsockopt, and copy it back. */
 	/* kernel 80179c8c: the get returns it; the kernel prints word 0's flags and
 	 * the five VLANs by name (8024ca60..8024cb04) */
@@ -231,7 +231,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	/* kernel 8017bc20: type 0 traps the port as a frame's destination, 1 as its
 	 * source (8020faac) */
 	[RT_RG_GWSVC_ADD] = { "rtk_rg_gatewayServicePortRegister_add", 'r', 13308, 16, 1 },
-	/* Init_rg_api's control-packet ACLs (boot.c): the wrapper (2IY3
+	/* Init_rg_api's control-packet ACLs (board_2iy3.c): the wrapper (2IY3
 	 * d1570) copies the 416-byte rule in with the index @0x1a0,
 	 * getsockopt 13250 with length 424, and copies both back */
 	/* kernel 8017a7a0: each field changed in turn changes that part of the
@@ -1117,21 +1117,6 @@ void rt_dec_rg_init(const uint8_t *buf, struct rt_rg_init *p)
 	p->fwd_vlan_proto_block = rt_be32(buf + 0x0c);
 	p->fwd_vlan_bind_internet = rt_be32(buf + 0x10);
 	p->fwd_vlan_bind_other = rt_be32(buf + 0x14);
-}
-
-const char *rt_rg_vlan_use(long long vid)
-{
-	switch (vid) {
-	case RT_RG_VLAN_PROTO_BLOCK: return "RG's protocol-block VLAN";
-	case RT_RG_VLAN_CPU: return "RG's CPU VLAN";
-	case RT_RG_VLAN_CPU_SVLAN: return "RG's CPU SVLAN";
-	case RT_RG_VLAN_BIND_INTERNET: return "RG's bind-internet VLAN";
-	case RT_RG_LAN_VLAN: return "the untagged LAN interface's VLAN";
-	default: break;
-	}
-	if (vid >= RT_RG_VLAN_BIND_OTHER && vid <= RT_RG_VLAN_BIND_OTHER + RT_RG_BIND_LAN_OFFSET)
-		return "in RG's bind range";
-	return NULL;
 }
 
 /* lanInterface_add: libmib Init_RG_ELan (2IY3) memsets 72 bytes at

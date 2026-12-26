@@ -59,6 +59,8 @@ ifeq ($(filter $(MODEL),$(KNOWN_MODELS)),)
 $(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
 endif
 include $(MODELS)/$(MODEL)/model.conf
+# The board: src/board.h for this model
+BOARD_SRC = src/board_$(MODEL_BOARD).c
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
 	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
 
@@ -97,7 +99,7 @@ warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DB
 DEBUG ?=
 DBG_DEF = $(if $(filter 1,$(DEBUG)),-DODI_DEBUG)
 DBG_SRC = $(if $(filter 1,$(DEBUG)),src/dbg.c src/ladder.c)
-FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION)
+FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD)
 FLAVOUR_STAMP ?= build/flavour
 ifneq ($(FLAVOUR_STAMP),)
 $(shell mkdir -p $(dir $(FLAVOUR_STAMP)) && { [ "$$(cat $(FLAVOUR_STAMP) 2>/dev/null)" = "$(FLAVOUR)" ] || \
@@ -126,7 +128,7 @@ LIB = src/toml.c src/reg.c src/cfg.c src/rtdrv.c src/omci.c src/ubootenv.c src/c
       src/md5.c src/fw.c src/image.c src/boot.c src/daemon.c src/guard.c src/clock.c src/log.c \
       src/logd.c src/dns.c src/sntp.c src/safe.c src/backup.c src/snmp_ber.c src/snmp_mib.c \
       src/snmp_agent.c src/events.c src/metrics.c src/reference.c src/pin.c \
-      src/attn.c src/attnd.c src/extvlan.c src/l2hint.c src/pvid.c src/sds.c src/cli.c src/res.c $(DBG_SRC)
+      src/attn.c src/attnd.c src/l2hint.c src/pvid.c src/sds.c src/cli.c src/res.c $(BOARD_SRC) $(DBG_SRC)
 HDR = $(wildcard src/*.h)
 ODI_SRC = $(LIB) src/main.c src/hw_linux.c
 HOST_SRC = $(ODI_SRC) tests/fake_hw.c

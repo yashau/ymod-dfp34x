@@ -95,7 +95,7 @@
 # grow from 0x39a84 to 0x39ae0 so the segment covers the code.
 #
 # The copy goes to "out"; odi bind-mounts it over "in" before omci_app
-# starts, in every vlan.mode (fw/odi/src/extvlan.h).
+# starts, in every vlan.mode (fw/odi/src/board_2iy3.c).
 in      lib/libomci_mib.so
 out     lib/odi/libomci_mib.so
 md5     09e9ce8de4b56c6386476e57f5e41d3b

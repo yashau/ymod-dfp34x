@@ -1,4 +1,4 @@
-/* br0's port and RG's ACL walk; see pin.h. */
+/* br0's port; see pin.h. */
 #include "pin.h"
 
 #include <errno.h>
@@ -22,31 +22,6 @@ int pin_br0_mac(long (*read_file)(void *, const char *, char *, unsigned long), 
 		return -1;
 	s[17] = 0;
 	return parse_mac(s, mac) ? -1 : 0;
-}
-
-int32_t pin_rg_find(const struct rtio *rt, const struct rt_rg_acl *want)
-{
-	uint8_t buf[RT_BUF_MAX];
-	struct rt_rg_acl a;
-	int32_t idx = 0, got;
-	int n;
-
-	for (n = 0; n < PIN_RG_WALK; n++) {
-		rt_enc_rg_acl_find(buf, idx);
-		if (rt_do_get(rt, RT_RG_ACL_FIND, buf))
-			return -1;
-		if ((got = rt_dec_rg_acl_idx(buf)) < idx)
-			return -1;
-		rt_dec_rg_acl(buf, &a);
-		if ((a.fields_lo & want->fields_lo) == want->fields_lo &&
-		    a.port_mask == want->port_mask && a.action == want->action &&
-		    (!(want->fields_lo & RT_ACL_F_ETHERTYPE) || a.ethertype == want->ethertype) &&
-		    (!(want->fields_lo & RT_ACL_F_DMAC) || !memcmp(a.dmac, want->dmac, 6)))
-			return got;
-		if (!rt_walk_next(got, &idx))
-			return -1;
-	}
-	return -1;
 }
 
 /* A count kept in a run directory file (which: P_BRREADD). */

@@ -32,7 +32,7 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
  * - 15, METER_OMCI: pf_rg's own (platform_db_init: (cpu port % UTP
  *   ports) * 8 + 7); OMCI hands out the others from 0 upward (the OLT's
  *   rate limiters, Dot1RateLimiter's storm meters);
- * - 14, METER_ACL: the DHCPv6 control-packet ACLs' meter (boot.c);
+ * - 14, METER_ACL: the DHCPv6 control-packet ACLs' meter (board_2iy3.c);
  * - 13 down to 10, METER_STORM_TOP - n: odi's storm control, one per
  *   distinct rate (at most NSTORM).
  * So odi's meters stay clear of each other and of OMCI's while OMCI uses
@@ -43,10 +43,6 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 
 int apply_storm(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
 int apply_maxframe(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
-/* switch.learning_limit, as RG's software learning limit on the LAN
- * port. from NULL (boot): set only a limit; otherwise only when it
- * differs from `from`, and back at 0 it is RG's "none". */
-int apply_l2(const struct cfg *from, const struct cfg *to, const struct rtio_rw *rt, FILE *out);
 /* host.speed/duplex/flow_control. All auto means the host MAC as odi
  * init found it, which may be forced: a 2IY3 running yMod with every
  * host key auto read state 1, 1000 full, link up. odi init saves that
@@ -83,11 +79,5 @@ int apply_omci_files(const struct cfg *c, const struct hw *hw, FILE *out);
 /* Port/type storm enables that differ from what c asks for (OMCI
  * provisioning can change them); -1 if they can't be read. */
 int storm_drift(const struct cfg *c, const struct rtio *ro);
-
-/* 1 if c sets switch.learning_limit and RG's limit on the LAN port is
- * not it (pf_rg sends the OLT's MAC learning depth to the same call),
- * else 0; -1 if it can't be read. apply_l2(cfg_defaults(), c, ...) sets
- * it again. */
-int l2_drift(const struct cfg *c, const struct rtio *ro);
 
 #endif

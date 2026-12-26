@@ -78,7 +78,7 @@ frames() {
 
 mkdir -p "$R/proc/net" "$R/etc" "$T/cfg"
 # the image's patched rate limiter, libomci_mib, pf_rg and omci_app
-# (extvlan.h): odi init mounts them
+# (board_2iy3.c): odi init mounts them
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" &&
 	echo patched >"$R/lib/odi/pf_rg.ko" && echo patched >"$R/lib/odi/libomci_mib.so" &&
 	echo patched >"$R/lib/odi/omci_app"

@@ -91,7 +91,6 @@ extern const char *const en_olt_mode[];
 extern const char *const en_omci_log[];
 extern const char *const en_omci_debug[];
 extern const char *const en_vlan_mode[];
-extern const char *const en_sds_mode[];
 extern const char *const en_storm_unit[];
 extern const char *const en_log_format[];
 extern const char *const en_log_level[];

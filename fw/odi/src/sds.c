@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "board.h"
 #include "reg.h"
 #include "util.h"
 
@@ -14,11 +15,6 @@ const int sds_list[SDS_LIST_N] = { 6, 1, 3, 4, 7 };
 
 const char *const sds_from[SF_N] = { "the 2.5G try", "the mode an earlier boot kept", "the search",
 				     "the mode that was linked", "the best of the search" };
-
-int sds_forced(int mode)
-{
-	return mode >= 4 && mode <= 7;
-}
 
 int sds_auto_mode(int mode)
 {

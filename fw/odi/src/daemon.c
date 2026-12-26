@@ -22,7 +22,7 @@
  *   every 5 s   PON stall recovery: the ONU stuck in O2..O4 while
  *               omci_app runs -> restart omci_app, then re-activate the
  *               PON, the wait doubling (pon.recovery; events.h)
- *   every 10 s  the management trap (boot.c) added again if RG's ACL
+ *   every 10 s  the management trap (board.h) added again if RG's ACL
  *               table lost it; after 3 checks in a row that do not
  *               find it, the daemon stops and says so
  *   O5 +15, +45, +120 s, then every 600 s  the OLT's upstream VLAN
@@ -69,6 +69,7 @@
 #include "apply.h"
 #include "attn.h"
 #include "attnd.h"
+#include "board.h"
 #include "clock.h"
 #include "ctl.h"
 #include "dns.h"
@@ -658,7 +659,7 @@ static void pass_trap(const struct hw *h, FILE *o)
 		return;
 	}
 #ifdef ODI_DEBUG
-	/* skip-rg: odi init added no trap (boot.c) */
+	/* skip-rg: odi init added no trap (board_2iy3.c) */
 	if (dbg_skip_rg())
 		return;
 #endif

@@ -36,7 +36,7 @@ reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 # The 2IY3 flash layout (sizes scaled down: 16 KiB kernels, 64 KiB rootfs).
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$T/cfg"
 # the image's patched ME 171, rate-limiter and libomci_mib libraries,
-# pf_rg and omci_app (extvlan.h)
+# pf_rg and omci_app (board_2iy3.c)
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_ExtVlanTagOperCfgData.so" &&
 	echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" && echo patched >"$R/lib/odi/pf_rg.ko" &&
 	echo patched >"$R/lib/odi/libomci_mib.so" && echo patched >"$R/lib/odi/omci_app"
@@ -155,7 +155,7 @@ has "eth0.2's MAC 02:aa:bb:cc:dd:01 (br0's, so the bridge receives unicast to it
 order=$(grep -E '^(setmac|bridge) ' "$T/log" | tr '\n' ,)
 if [ "$order" = "setmac eth0.2 02:aa:bb:cc:dd:01,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01," ]; then ok; else bad "port MAC order: $order"; fi
 # RG, byte for byte as stock's Init_rg_api, Init_RG_ELan and
-# RTK_RG_gatewayService_add build them (boot.c), for the factory-default
+# RTK_RG_gatewayService_add build them (board_2iy3.c), for the factory-default
 # management address: word 0 0x70000000, VLANs 4001 4002 4000 4005 4012;
 # a v4+v6 interface with br0's MAC, 192.168.1.1/24, ports 0x19 (port 0
 # and the CPU port 3 untagged), VLAN 4009, priority -1, MTU 1500, index -1 in; DNS and NTP
@@ -163,7 +163,7 @@ rg_init='rg rtk_rg_initParam_set @0=70000000 @4=00000fa1 @8=00000fa2 @c=00000fa0
 rg_lan='rg rtk_rg_lanInterface_add @0=00000002 @4=02aabbcc @8=dd010000 @c=c0a80101 @10=ffffff00 @28=00000019 @2c=00000009 @30=00000fa9 @38=ffffffff @3c=000005dc @48=ffffffff'
 rg_dns='rg rtk_rg_gatewayServicePortRegister_add @0=00000001 @4=00350000 @8=00000001'
 rg_ntp='rg rtk_rg_gatewayServicePortRegister_add @0=00000001 @4=007b0000 @8=00000001'
-# Init_rg_api's control-packet ACLs that odi adds (boot.c), each
+# Init_rg_api's control-packet ACLs that odi adds (board_2iy3.c), each
 # action QoS (3), weight 400: priority 7 (qos 0x80) or share meter 14
 # (qos 0x20); ports 0x1 LAN, 0x4 PON, 0x8 CPU
 a='rg rtk_rg_aclFilterAndQos_add'
@@ -208,7 +208,7 @@ has 'omci_restart /bin/omci_app -s WXYZ00000001 .* -p 0a1b2c00000000000000 -l us
 has 'omci_app started' "$T/out"
 has 'done, 0 failures' "$T/out"
 # stock startup's laser pin writes: TX power (0), then TX disable (13),
-# both cleared, after omci_app starts (boot.c)
+# both cleared, after omci_app starts (board_2iy3.c)
 order=$(grep -n 'omci_restart\|gpio pin' "$T/log" | cut -d: -f2- | sed 's/^omci_restart .*/omci/' | tr '\n' ,)
 if [ "$order" = "omci,gpio pin 0 databit 0,gpio pin 13 databit 0," ]; then ok; else bad "laser pins: $order"; fi
 # stock startup's PON LED spec (startPON): once, stock's value 0 in the
@@ -519,13 +519,13 @@ lacks 'management pin\|ARP copy\|PVID changed\|eth0.2' "$T/out"
 rm -f "$R/fake/lan_pvid"
 reboot
 run 0 init
-# -- vlan.mode pvid (extvlan.h): the patched ME 171 library is
+# -- vlan.mode pvid (board_2iy3.c): the patched ME 171 library is
 # bind-mounted over the stock one before omci_app starts, in pvid mode
 # only; any other mode unmounts it. vlan.* applies at the next boot:
 # apply restarts nothing and mounts nothing
 EV=/lib/omci/mib_ExtVlanTagOperCfgData.so EVP=/lib/odi/mib_ExtVlanTagOperCfgData.so
 evorder() { grep "^bind $EVP \|^umount $EV\$\|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
-# the patched rate limiter (extvlan.h), in every mode: before omci_app
+# the patched rate limiter (board_2iy3.c), in every mode: before omci_app
 RL=/lib/omci/mib_Dot1RateLimiter.so RLP=/lib/odi/mib_Dot1RateLimiter.so
 rlorder() { grep "^bind $RLP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
 run 0 set vlan.mode auto
@@ -558,7 +558,7 @@ mv "$T/rlp" "$R$RLP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   omci rate limiter: mounting $RLP over $RL: " "$T/out"
-# the patched libomci_mib.so (extvlan.h), in every mode: before omci_app
+# the patched libomci_mib.so (board_2iy3.c), in every mode: before omci_app
 LM=/lib/libomci_mib.so LMP=/lib/odi/libomci_mib.so
 lmorder() { grep "^bind $LMP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
 reboot
@@ -584,7 +584,7 @@ mv "$T/lmp" "$R$LMP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   libomci_mib: mounting $LMP over $LM: " "$T/out"
-# the patched omci_app (extvlan.h), in every mode: before it starts
+# the patched omci_app (board_2iy3.c), in every mode: before it starts
 OA=/bin/omci_app OAP=/lib/odi/omci_app
 oaorder() { grep "^bind $OAP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
 reboot
@@ -610,7 +610,7 @@ mv "$T/oap" "$R$OAP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   omci_app: mounting $OAP over $OA: " "$T/out"
-# the patched pf_rg.ko (extvlan.h), in every mode: mounted over the stock
+# the patched pf_rg.ko (board_2iy3.c), in every mode: mounted over the stock
 # module before its insmod, which then loads the patched copy
 RG=/lib/modules/pf_rg.ko RGP=/lib/odi/pf_rg.ko
 rgorder() { grep "^bind $RGP \|^insmod $RG\$" "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
@@ -1242,7 +1242,7 @@ run 0 daemon --passes 5
 lacks '^bridge \|^setmac ' "$T/log"
 lacks 'eth0.2' "$T/out"
 # eth0.2's MAC is no longer br0's: set back before the add, or br0
-# would stop receiving unicast (boot.c)
+# would stop receiving unicast (board_2iy3.c)
 mkdir -p "$R/sys/class/net/eth0.2"
 echo 02:00:00:00:00:99 >"$R/sys/class/net/eth0.2/address"
 : >"$R/fake/brport-gone"

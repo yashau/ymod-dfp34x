@@ -10,6 +10,8 @@
 #include <unistd.h>
 
 #include "../src/apply.h"
+#include "../src/board.h"
+#include "../src/board_2iy3.h"
 #include "../src/boot.h"
 #include "../src/cfg.h"
 #include "../src/confirm.h"
@@ -793,7 +795,7 @@ static int rg_lan_eq(const struct rt_rg_lan *a, const struct rt_rg_lan *b)
 
 /* The RG calls odi init makes, against libmib's Init_rg_api,
  * Init_RG_ELan and RTK_RG_gatewayService_add and the librtk wrappers
- * (2IY3): rtdrv.c and boot.c give the addresses. */
+ * (2IY3): rtdrv.c and board_2iy3.c give the addresses. */
 static void test_rtdrv_rg(void)
 {
 	static const struct rt_rg_init stock = { 1, 1, 1, 0, 4001, 4002, 4000, 4005, 4012 };
@@ -874,7 +876,7 @@ static void test_rtdrv_rg(void)
 	BUF_IS(b, RT_RG_GWSVC_ADD, { 0, 1 }, { 4, 0x12340000 }, { 8, 2 });
 
 	/* aclFilterAndQos_add: 416 bytes + index @0x1a0 = 424; every field
-	 * at its own offset (the bits are boot.c's to choose) */
+	 * at its own offset (the bits are board_2iy3.c's to choose) */
 	CHECK(rt_calls[RT_RG_ACL_ADD].opt == 13250 && rt_calls[RT_RG_ACL_ADD].len == 424 &&
 	      rt_calls[RT_RG_ACL_ADD].dir == 'r' && RT_RG_ACL_IDX == 0x1a0);
 	CHECK(rt_calls[RT_RG_METER_SET].opt == 13253 && rt_calls[RT_RG_METER_SET].len == 12 &&

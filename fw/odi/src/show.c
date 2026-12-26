@@ -10,11 +10,11 @@
 #include "confirm.h"
 #include "ctl.h"
 #include "dns.h"
-#include "extvlan.h"
 #include "fw.h"
 #include "l2hint.h"
 #include "apply.h"
 #include "attn.h"
+#include "board.h"
 #include "omci.h"
 #include "pin.h"
 #include "pvid.h"
@@ -132,14 +132,7 @@ static void pon_lines(const struct hw_ro *h, FILE *out)
 		fprintf(out, "%-12s%s%s\n", "serial", sn, UNV(RT_SERIAL));
 }
 
-/* An SFF-8472 ASCII field (vendor name, part number): 16 bytes of
- * printable ASCII. The standard pads it with spaces; a DFP-34X-2C2 pads
- * its part number with NULs and then a space. So the text ends at the
- * first NUL, and only NULs and spaces may follow it; trailing spaces are
- * trimmed. out gets the text; 0, or -1 if the field is not such text
- * (a control or non-ASCII byte, or a character after a NUL). */
-#define SFF_ASCII_LEN 16
-static int sff_ascii(const uint8_t *p, char out[SFF_ASCII_LEN + 1])
+int sff_ascii(const uint8_t *p, char out[SFF_ASCII_LEN + 1])
 {
 	int k, n = SFF_ASCII_LEN;
 
@@ -183,97 +176,6 @@ static void optic_value(const struct hw_ro *h, int type, const char *label, int 
 	}
 	fprintf(out, "%-*s%.2f %s  (raw %02x%02x)%s\n", w, label, v, unit[type], raw[0], raw[1],
 		UNV(RT_TRCV));
-}
-
-static int hexval(char c)
-{
-	if (c >= '0' && c <= '9')
-		return c - '0';
-	if (c >= 'a' && c <= 'f')
-		return c - 'a' + 10;
-	if (c >= 'A' && c <= 'F')
-		return c - 'A' + 10;
-	return -1;
-}
-
-/* a blank between the words of a dump line */
-static int blank(char c)
-{
-	return c == ' ' || c == '\t' || c == '\r';
-}
-
-size_t sfp_eeprom_parse(const char *s, size_t n, uint8_t *mem, size_t cap)
-{
-	uint8_t seen[SFP_EEPROM_MAX] = { 0 };
-	size_t i, got;
-
-	if (cap > sizeof(seen))
-		cap = sizeof(seen);
-	for (i = 0; i < n; i++) {
-		size_t e = i, off = 0, k;
-
-		while (e < n && s[e] != '\n')
-			e++;
-		/* a row: four hex digits (its offset), then a blank */
-		for (k = 0; k < 4 && i + k < e && hexval(s[i + k]) >= 0; k++)
-			off = off << 4 | (size_t)hexval(s[i + k]);
-		if (k == 4 && i + 4 < e && blank(s[i + 4])) {
-			for (k = i + 4;; off++) {
-				size_t t;
-
-				while (k < e && blank(s[k]))
-					k++;
-				for (t = k; t < e && !blank(s[t]); t++)
-					;
-				/* a byte: a word of exactly two hex digits */
-				if (t != k + 2 || hexval(s[k]) < 0 || hexval(s[k + 1]) < 0)
-					break;
-				if (off < cap) {
-					mem[off] = (uint8_t)(hexval(s[k]) << 4 | hexval(s[k + 1]));
-					seen[off] = 1;
-				}
-				k = t;
-			}
-		}
-		i = e;
-	}
-	for (got = 0; got < cap && seen[got]; got++)
-		;
-	return got;
-}
-
-/* The vendor name (A0 bytes 20..35) and part number (40..55) the host
- * reads from the stick, from /proc/lan_sds/dump_eeprom. */
-static void host_a0_lines(const struct hw_ro *h, int w, FILE *out)
-{
-	static const char path[] = "/proc/lan_sds/dump_eeprom";
-	static char buf[8192];
-	static const struct {
-		const char *label;
-		int off;
-	} f[] = { { "vendor", 20 }, { "part", 40 } };
-	uint8_t mem[SFP_EEPROM_MAX];
-	char why[96], v[SFF_ASCII_LEN + 1];
-	long n = h->read_file(h->ctx, path, buf, sizeof(buf));
-	int k, got = 0;
-
-	if (n < 0)
-		snprintf(why, sizeof(why), "(%s not readable: %s)", path, strerror((int)-n));
-	else if (n == 0)
-		snprintf(why, sizeof(why), "(%s empty)", path);
-	else
-		snprintf(why, sizeof(why), "(%s: format not recognised)", path);
-	if (n > 0)
-		got = sfp_eeprom_parse(buf, (size_t)n, mem, sizeof(mem)) >= 56;
-	/* each field on its own: a bad one does not hide the other */
-	for (k = 0; k < 2; k++) {
-		if (!got)
-			fprintf(out, "%-*s%s\n", w, f[k].label, why);
-		else if (sff_ascii(mem + f[k].off, v))
-			fprintf(out, "%-*s(%s: not ASCII text)\n", w, f[k].label, path);
-		else
-			fprintf(out, "%-*s%s\n", w, f[k].label, v);
-	}
 }
 
 /* odi daemon's hold on the kernel's user app 5 (daemon.c pass_sfp_app);
@@ -458,16 +360,7 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	l2_hint(buf, out);
 	snprintf(buf, sizeof(buf), "%-12s", "pvid");
 	pv_line(applied, buf, out);
-	fprintf(out, "%-12sattach: ", "ext-vlan");
-	ev_state(h, applied, out);
-	fprintf(out, "%-12s", "rate-limit");
-	rl_state(h, out);
-	fprintf(out, "%-12s", "libomci");
-	lm_state(h, out);
-	fprintf(out, "%-12s", "omci-time");
-	oa_state(h, out);
-	fprintf(out, "%-12s", "pf_rg");
-	rg_state(h, out);
+	board_patch_lines(h, applied, out);
 	sfp_app_line(out);
 	pid = h->find_pid(h->ctx, "omci_app");
 	if (pid)
@@ -597,7 +490,7 @@ int show_optics(const struct hw_ro *h, FILE *out)
 					     "rx power" };
 	int t;
 
-	host_a0_lines(h, 14, out);
+	board_host_eeprom_lines(h, 14, out);
 	for (t = 0; t < RT_TRCV_NTYPES; t++)
 		optic_value(h, t, label[t], 14, out);
 	return 0;
@@ -953,7 +846,7 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 	probe_bridge(h, out);
 	switch_acls(&h->rt, out);
 	/* RG: what odi init's rtk_rg_initParam_set and
-	 * rtk_rg_lanInterface_add left (boot.c). The same lines on a stock
+	 * rtk_rg_lanInterface_add left (board_2iy3.c). The same lines on a stock
 	 * boot show what stock's Init_rg_api and Init_RG_ELan set. */
 	rt_enc(b, RT_RG_INIT_GET);
 	if (!pcall(h, RT_RG_INIT_GET, b, "", "diag rg get init", 1, out)) {
@@ -1317,14 +1210,5 @@ void probe_bridge(const struct hw_ro *h, FILE *out)
 	}
 	l2_hint("vlan: ", out);
 	pv_line(NULL, "pvid: ", out);
-	fprintf(out, "omci ext-vlan attach: ");
-	ev_state(h, NULL, out);
-	fprintf(out, "omci rate-limiter: ");
-	rl_state(h, out);
-	fprintf(out, "libomci_mib: ");
-	lm_state(h, out);
-	fprintf(out, "omci time: ");
-	oa_state(h, out);
-	fprintf(out, "pf_rg: ");
-	rg_state(h, out);
+	board_patch_lines(h, NULL, out);
 }
