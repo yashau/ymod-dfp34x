@@ -390,6 +390,7 @@ void at_show(FILE *out)
 
 #define LOGO_N 6
 #define LOGO_W 41 /* the column of what stands beside it */
+#define SIDE_N 6  /* the lines there */
 /* clang-format off */
 static const char *const logo[LOGO_N] = {
 	"                  __  ___          __",
@@ -421,7 +422,7 @@ static void put_label(FILE *out, int l, int color)
 
 void at_motd(FILE *out, int cols, const char *term, long long now)
 {
-	char side[LOGO_N][AT_TEXT], host[64], b[AT_TEXT + 40], d[24];
+	char side[SIDE_N][AT_TEXT], host[64], b[AT_TEXT + 40], d[24];
 	struct at_head h;
 	int color = term && *term && strcmp(term, "dumb"), k, l, id, r = at_load(&h, now);
 	int wide = !cols || cols >= 80, width = !cols || cols > 80 ? 80 : cols < 40 ? 40 : cols;
@@ -433,35 +434,40 @@ void at_motd(FILE *out, int cols, const char *term, long long now)
 	host[sizeof(host) - 1] = 0;
 	snprintf(side[0], sizeof(side[0]), "host  %s", host);
 	snprintf(side[1], sizeof(side[1]), "yMod  %s", ODI_VERSION);
+	/* what the image was built for (model.conf), not read from the stick */
+	snprintf(side[2], sizeof(side[2]), "model %s", ODI_MODEL_NAME);
 	if (r) {
-		snprintf(side[2], sizeof(side[2]), "state unknown");
+		snprintf(side[3], sizeof(side[3]), "state unknown");
 	} else {
 		fmt_dur(now - h.since, d, sizeof(d));
 		if (!h.pon)
-			snprintf(side[2], sizeof(side[2]), "pon   not read");
+			snprintf(side[3], sizeof(side[3]), "pon   not read");
 		else if (h.prev)
-			snprintf(side[2], sizeof(side[2]), "pon   O%d for %s, was O%d", h.pon, d,
+			snprintf(side[3], sizeof(side[3]), "pon   O%d for %s, was O%d", h.pon, d,
 				 h.prev);
 		else
-			snprintf(side[2], sizeof(side[2]), "pon   O%d for %s%s", h.pon,
+			snprintf(side[3], sizeof(side[3]), "pon   O%d for %s%s", h.pon,
 				 h.first ? "at least " : "", d);
 		if (h.rx_ok == 1)
-			snprintf(side[3], sizeof(side[3]), "rx    %s%d.%d dBm",
+			snprintf(side[4], sizeof(side[4]), "rx    %s%d.%d dBm",
 				 h.rx_cdbm < 0 ? "-" : "",
 				 (h.rx_cdbm < 0 ? -h.rx_cdbm : h.rx_cdbm) / 100,
 				 (h.rx_cdbm < 0 ? -h.rx_cdbm : h.rx_cdbm) / 10 % 10);
 		else
-			snprintf(side[3], sizeof(side[3]), "rx    %s",
+			snprintf(side[4], sizeof(side[4]), "rx    %s",
 				 h.rx_ok ? "no light" : "not read");
-		snprintf(side[4], sizeof(side[4]), "vlan  %.38s", h.vlan);
+		snprintf(side[5], sizeof(side[5]), "vlan  %.38s", h.vlan);
 	}
-	for (k = 0; k < LOGO_N; k++) {
+	for (k = 0; k <= SIDE_N; k++) {
 		/* the logo's first row is only underscores, low in the line: beside
-		 * it the text starts one row down, level with what the eye sees */
-		s = !wide ? side[k] : k ? side[k - 1] : "";
-		if (!wide && !*s)
+		 * it the text starts one row down, level with what the eye sees,
+		 * and the last one is below the logo */
+		s = wide ? (k ? side[k - 1] : "") : k < SIDE_N ? side[k] : "";
+		if (!*s && (!wide || k >= LOGO_N))
 			continue;
-		if (wide) {
+		if (wide && k >= LOGO_N) {
+			fprintf(out, "%*s", LOGO_W, "");
+		} else if (wide) {
 			if (color && ends_with(term, "256color"))
 				fprintf(out, "\033[38;5;%dm", fade[k]);
 			else if (color)

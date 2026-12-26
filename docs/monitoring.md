@@ -287,7 +287,7 @@ Every metric, in output order:
 
 | Metric | Type | Labels | Meaning | Present |
 |---|---|---|---|---|
-| `ymod_info` | gauge, always 1 | `version`, `stock_base` | yMod version, stock base | always |
+| `ymod_info` | gauge, always 1 | `version`, `stock_base`, `model` | yMod version, stock base, the [model the image was built for](odi-cli.md#odi-show-system) | always |
 | `ymod_daemon_uptime_seconds` | gauge | | seconds since `odi daemon` started | always |
 | `ymod_gpon_state` | gauge | | ONU state 1..7 (O1..O7; 5 = operation) | state read |
 | `ymod_gpon_state_seconds` | gauge | | seconds in the current state | state read |

@@ -89,9 +89,10 @@ first; with nothing wrong, the logo and the identity are all of it:
                   __  ___          __
     ----   __  __/  |/  /___  ____/ /    host  ymod
    -----  / / / / /|_/ / __ \/ __  /     yMod  0.2.0+g411080a1b2c3
-  -----  / /_/ / /  / / /_/ / /_/ /      pon   O5 for 3d 4h
- ----    \__, /_/  /_/\____/\__,_/       rx    -21.6 dBm
-        /____/                           vlan  66 (from the OLT)
+  -----  / /_/ / /  / / /_/ / /_/ /      model DFP-34X-2IY3
+ ----    \__, /_/  /_/\____/\__,_/       pon   O5 for 3d 4h
+        /____/                           rx    -21.6 dBm
+                                         vlan  66 (from the OLT)
 
 REBOOT PENDING  changed settings: vlan.mode, ssh.port; a reboot puts them into
                 use

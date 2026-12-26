@@ -69,7 +69,7 @@ has '^ymod_process_cpu_seconds_total{process="omci_app"} 33.45$' "$T/scrape"
 has '^ymod_process_open_fds{process="odi"} 12$' "$T/scrape"
 has '^ymod_reasserts_total{what="' "$T/scrape"
 if grep -q '^ymod_vlan_\(vid\|olt_vid\|fault\)' "$T/scrape"; then bad "a VLAN value before any was read"; else ok; fi
-has '^ymod_info{version="dev",stock_base="V1.1.4-250620"} 1$' "$T/scrape"
+has '^ymod_info{version="dev",stock_base="V1.1.4-250620",model="DFP-34X-2IY3"} 1$' "$T/scrape"
 # pull first: on a cold cache docker's "Unable to find image" and pull
 # progress go to stderr, which the capture below would read as warnings
 docker pull -q "$IMAGE" >/dev/null || bad "docker pull $IMAGE"

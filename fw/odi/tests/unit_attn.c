@@ -137,6 +137,7 @@ static void test_motd(void)
 	/* no daemon: said, and no value shown */
 	m = motd(0, NULL, 2000);
 	CHECK(strstr(m, "state unknown") && !strstr(m, "rx ") && !strstr(m, "vlan "));
+	CHECK(strstr(m, "model " ODI_MODEL_NAME "\n") && strstr(m, "/____/\n\nFAULT "));
 	CHECK(
 	    strstr(m, "FAULT           odi daemon is not running: no monitoring, log or traps\n"));
 	snprintf(pid, sizeof(pid), "%d\n", (int)getpid());
@@ -147,9 +148,10 @@ static void test_motd(void)
 	m = motd(80, NULL, 1000 + 3 * 86400 + 4 * 3600);
 	CHECK(!strncmp(m, logo, sizeof(logo) - 1));
 	CHECK(strstr(m, "__  /     yMod  dev\n") != NULL);
-	CHECK(strstr(m, "/_/ /      pon   O5 for 3d 4h\n") != NULL);
-	CHECK(strstr(m, "__,_/       rx    -21.6 dBm\n") != NULL);
-	CHECK(strstr(m, "\n        /____/                           vlan  66 (from the OLT)\n\n") !=
+	CHECK(strstr(m, "/_/ /      model " ODI_MODEL_NAME "\n") != NULL);
+	CHECK(strstr(m, "__,_/       pon   O5 for 3d 4h\n") != NULL);
+	CHECK(strstr(m, "\n        /____/                           rx    -21.6 dBm\n") != NULL);
+	CHECK(strstr(m, "\n                                         vlan  66 (from the OLT)\n\n") !=
 	      NULL);
 	CHECK(strstr(m, "\n\n") + 2 == m + strlen(m) && !strchr(m, '\033') && widest(m) <= 80);
 	/* the most urgent first, wrapped under its text; control bytes and
@@ -177,7 +179,8 @@ static void test_motd(void)
 	CHECK(widest(m) <= 80);
 	/* a narrow terminal: no logo, every line there */
 	m = motd(60, NULL, 1060);
-	CHECK(!strstr(m, "/____/") && strstr(m, "pon   O1") && strstr(m, "SAFE MODE ") &&
+	CHECK(!strstr(m, "/____/") && strstr(m, "\nmodel " ODI_MODEL_NAME "\n") &&
+	      strstr(m, "pon   O1") && strstr(m, "\nvlan  66 ") && strstr(m, "SAFE MODE ") &&
 	      widest(m) <= 60);
 	/* colours: the fade of a 256-colour terminal, plain cyan, none */
 	m = motd(80, "xterm-256color", 1060);
