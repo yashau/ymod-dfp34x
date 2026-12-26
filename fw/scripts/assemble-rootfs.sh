@@ -13,7 +13,10 @@
 # ($MODEL_DIR/keep), PATCHES its directory of byte patches
 # ($MODEL_DIR/patches: fw/scripts/patch-bin.py writes each one's
 # patched copy of a kept file next to the stock one, and fails the build
-# when the stock file is not the one the patch is for); MIN_FREE is the least free
+# when the stock file is not the one the patch is for), STOCK the recorded
+# sha256 of the kept files ($MODEL_DIR/stock.sha256: the build fails unless the
+# dump's /etc/version and kept files are the recorded stock firmware);
+# MIN_FREE is the least free
 # space accepted in the partition (default 64 KiB). Prints a size breakdown
 # and the padded MD5 for tools/flash-inactive-bank.sh, then checks the image
 # with check-image.sh.
@@ -76,6 +79,32 @@ while read -r p; do
 	[ -e "$1" ] || [ -L "$1" ] || { echo "assemble: not in the dump: $p" >&2; missing=1; }
 done < "$WORK/keep.list"
 [ $missing -eq 0 ] || fail "the dump lacks part of the keep set (wrong dump?)"
+
+# The dump must be the recorded stock firmware for this model: its version and
+# the exact bytes of every kept file. $R now holds the keep set and nothing of
+# ours, so it is what we check. The presence loop above only proved the paths
+# exist; this proves a wrong-version or altered dump cannot build an image.
+found=$(awk 'NR==1 { print $1; exit }' "$R/etc/version")
+[ "$found" = "$MODEL_STOCK_VERSION" ] ||
+	fail "stock /etc/version is '$found', want '$MODEL_STOCK_VERSION' (wrong dump?)"
+STOCK=${STOCK:-$MODEL_DIR/stock.sha256}
+[ -f "$STOCK" ] || fail "no stock checksum recorded for model $MODEL ($STOCK)"
+have=$WORK/stock.have
+(cd "$R" && find . -type f | LC_ALL=C sort | xargs -d '\n' sha256sum) | LC_ALL=C sort > "$have"
+LC_ALL=C sort "$STOCK" > "$WORK/stock.want"
+if ! cmp -s "$WORK/stock.want" "$have"; then
+	# Name what differs: a recorded path absent/changed/added, a few then a count.
+	diffs=$(awk '
+		FNR == NR { w[$2] = $1; next }
+		{ h[$2] = 1; if (!($2 in w)) print "added " $2; else if (w[$2] != $1) print "changed " $2 }
+		END { for (p in w) if (!(p in h)) print "missing " p }
+	' "$WORK/stock.want" "$have" | LC_ALL=C sort)
+	n=$(printf '%s\n' "$diffs" | grep -c .)
+	printf '%s\n' "$diffs" | head -5 | sed 's/^/assemble:   /' >&2
+	[ "$n" -le 5 ] || echo "assemble:   ... ($n in all)" >&2
+	fail "the dump is not the recorded stock firmware for $MODEL: $n file(s) differ (wrong or altered dump?)"
+fi
+
 mv "$R/bin/nv" "$R/bin/nv.real"
 # The patched copies; the stock files stay as they are. Each is proven
 # before it ships: patch-bin.py checks the stock file's md5 and bytes and
