@@ -247,6 +247,13 @@ static unsigned word(const uint8_t *raw)
 	return (unsigned)raw[0] << 8 | raw[1];
 }
 
+void ev_fmt_dbm(int v, char *b, size_t cap)
+{
+	unsigned a = (unsigned)(v < 0 ? -v : v);
+
+	snprintf(b, cap, "%s%u.%02u", v < 0 ? "-" : "", a / 100, a % 100);
+}
+
 void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long now, uint32_t ticks)
 {
 	uint32_t st, v;
@@ -283,11 +290,11 @@ void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long n
 		s->volt_mv = (int)(word(raw) / 10);
 	if (!rc && !(rc = rt_trcv(&h->rt, RT_TRCV_BIAS, raw)))
 		s->bias_ua = (int)word(raw) * 2;
-	if (!rc && !(rc = rt_trcv(&h->rt, RT_TRCV_TXPWR, raw)))
+	if (!(s->tx_rc = rt_trcv(&h->rt, RT_TRCV_TXPWR, raw)))
 		s->tx_cdbm = ev_power_cdbm(word(raw));
-	if (!rc && !(rc = rt_trcv(&h->rt, RT_TRCV_RXPWR, raw)))
+	if (!(s->rx_rc = rt_trcv(&h->rt, RT_TRCV_RXPWR, raw)))
 		s->rx_cdbm = ev_power_cdbm(word(raw));
-	s->optics_rc = rc;
+	s->optics_rc = rc ? rc : s->tx_rc ? s->tx_rc : s->rx_rc;
 }
 
 int ev_port_admin_get(const struct hw_ro *h, uint32_t *en)

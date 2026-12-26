@@ -9,6 +9,7 @@
 #ifndef ODI_EVENTS_H
 #define ODI_EVENTS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "hw.h"
@@ -41,7 +42,8 @@ struct odi_stat {
 	unsigned alarms;           /* bit t: rtk alarm type t raised (1..7) */
 	int link_rc;
 	uint32_t sd, sync;
-	int optics_rc;
+	int optics_rc;             /* the first of the optics' reads that failed */
+	int tx_rc, rx_rc;          /* these two alone */
 	int temp_dc;               /* 0.1 degC, the module's word as is */
 	int volt_mv, bias_ua;
 	int tx_cdbm, rx_cdbm;      /* 0.01 dBm */
@@ -195,6 +197,8 @@ void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long n
 
 /* SFF-8472 words -> the snapshot's units. */
 int ev_power_cdbm(unsigned w);
+/* 0.01 dBm as "-21.60". */
+void ev_fmt_dbm(int v, char *b, size_t cap);
 
 /* Port 0 (the SFP host side) admin enable, rtk_port_adminEnable_get/set. */
 int ev_port_admin(const struct hw *h, int enable);

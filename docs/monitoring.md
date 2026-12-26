@@ -287,7 +287,7 @@ Every metric, in output order:
 
 | Metric | Type | Labels | Meaning | Present |
 |---|---|---|---|---|
-| `ymod_info` | gauge, always 1 | `version`, `stock_base` | yMod version, stock base | always |
+| `ymod_info` | gauge, always 1 | `version`, `stock_base`, `model` | yMod version, stock base, the [model the image was built for](odi-cli.md#odi-show-system) | always |
 | `ymod_daemon_uptime_seconds` | gauge | | seconds since `odi daemon` started | always |
 | `ymod_gpon_state` | gauge | | ONU state 1..7 (O1..O7; 5 = operation) | state read |
 | `ymod_gpon_state_seconds` | gauge | | seconds in the current state | state read |
@@ -384,6 +384,24 @@ that buffer and arrive with their printk timestamp turned into uptime.
 `omci_app` writes into a FIFO,
 `/var/run/odi/omci-out`, opened non-blocking: while the daemon is gone the
 pipe (64 KiB) fills and `omci_app`'s writes fail instead of stalling it.
+
+`omci_app`'s `Send alarm notify fail: Anig, 0x8001` is logged in other words.
+Every second in O5 it compares Rx power, Tx power and laser bias with the
+ANI-G thresholds, without hysteresis, and prints that line each time one
+crosses its threshold, either way: a reading close to one does so again and
+again. It says nothing about bit errors, and nothing failed: the default
+`omci.custom.me` (bit 0x1000, `me_00001000.so`) keeps alarms from the OLT. The
+first line is logged with the readings odi has, the rest are counted, one line
+an hour; after an hour without one the next is a first one again:
+
+```
+Rx power, Tx power or laser bias crossed an ANI-G threshold; not sent to the OLT (omci.custom.me). omci_app doesn't say which or when, and its output comes late; odi last read Rx -25.40 dBm, Tx 2.63 dBm, bias 12.05 mA
+ANI-G threshold crossings: 110 more read from omci_app in the last 1h 0m; they may be older
+```
+
+`omci_app` writes when its 4 KiB buffer is full, so up to 111 of them arrive
+at once, with the time they arrived. The same line for another ME or class, or
+without that bit, is logged as it is.
 
 The ring is `/var/run/odi/log`, `log.ring_kb` KiB (default 16; 4, 8, 16, 32
 or 64), on the RAM file system: nothing is ever written to flash. The daemon
@@ -528,13 +546,13 @@ Notes:
 - TX too long and TX mismatch are the GPON MAC's checks of the transmitter's
   signal detect against the bursts the OLT granted (`diag gpon get
   rogue-sd-cnt` counts them as `SD too long` and `SD mismatch`). They stay on
-  the ONU: `omci_app` (`libomci_mib.so` `gpon_alarm_handler`) turns only the
-  driver's SF and SD alarms into ANI-G alarms for the OLT and drops the rest.
-  With the default `omci.custom.me` it sends those neither: bit 0x1000 loads
-  `me_00001000.so`, whose `no_send_alarm` stops them. The OLT still sees bit
-  errors, from the REI PLOAM the driver sends.
+  the ONU, and so do the driver's SF and SD: `omci_app`'s
+  `gpon_alarm_handler` would turn those two into ANI-G alarms, but nothing
+  sends it the driver's alarms. The ANI-G alarms `omci_app` does raise are its
+  own, from the [optics](#syslog). The OLT still sees bit errors, from the REI
+  PLOAM the driver sends.
   `rtk_gpon_alarmStatus_get` reads the driver's alarm state, which the driver
-  raises and clears itself (it hands `omci_app` both events); reading does
+  raises and clears itself; reading does
   not clear it, and `librtk` has no call that does. Whether the driver
   clears these two once the bursts are right again, or only when the PON is
   deactivated, is in the kernel's GPON driver, which isn't in the dumps.
