@@ -703,7 +703,8 @@ not need the serial console to undo.
   `192.168.1.1/24` untagged with only the SSH keys baked into the image,
   and **`omci_app` is not started** (the identity is in `odi.toml`, and
   `omci_app` with a wrong serial is no use; started on defaults it would
-  also be one more thing that can crash). Only `[log]` and `[snmp]` are
+  also be one more thing that can crash). Nor is the laser chip's setup run.
+  Only `[log]` and `[snmp]` are
   taken from `odi.toml`, when they are valid, so the alarm reaches the
   syslog server and the trap receivers.
 - Loud: `odi init` prints `SAFE MODE: 3 boots in a row were not healthy
