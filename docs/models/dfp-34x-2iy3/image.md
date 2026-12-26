@@ -16,13 +16,15 @@ image](../../design/image.md).
 | uClibc 0.9.30.3 (`ld`, `libc`, `libpthread`, `libdl`, `libm`, `librt`), `libgcc_s` | 413,943 | for the kept vendor binaries |
 | `bin/omcicli` | 20,936 | debugging only, never used by `odi` for routine work |
 | `bin/nv` | 15,572 | U-Boot environment (banks); wrapped, see [OMCI hazards](../../design/omci.md#omci-hazards) |
+| `bin/rtkbosa`, `bin/europacli`, `lib/modules/europa_drv.ko`, `etc/scripts/rtkbosa.sh`, `insert_europa.sh` | 563,288 | the laser chip's setup at boot ([The laser chip](stock-boot.md#the-laser-chip)) |
 | `etc/omci_mib.cfg`, `etc/omci_custom_opt.conf`, `etc/version`, `etc/buildtime` | ~8 KB | `omci_app` reads them |
 | new: `lib/odi/mib_ExtVlanTagOperCfgData.so` | 26,221 | the stock ME 171 plugin with 8 bytes patched, for `vlan.mode = "pvid"` ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/mib_Dot1RateLimiter.so` | 21,443 | the stock ME 298 plugin, the OLT's rate limits as max(CIR,PIR) ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/omci_app` | 134,808 | the stock `omci_app` with 8 bytes patched: the OLT's Synchronize time never sets the clock ([Patched stock binaries](patches.md)) |
-| new: `bin/odi` | 431,164 | CLI, init helper, daemon, `flash` and `nv` shims |
+| new: `bin/odi` | 431,164 | CLI, init helper, daemon, `flash`, `nv` and `mib` shims |
+| new: `lib/libmib.so.0` | 1,144 | an empty library: `rtkbosa` is linked against the vendor's `libmib` and uses nothing in it; `fw/scripts/check-image.sh` refuses one with code or symbols |
 | new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([`[ssh]`](../../odi-toml.md#ssh)); `scp` for legacy `scp -O` |
 | new: `usr/libexec/sftp-server` | 163,308 | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem ([SSH file transfer](../../design/ssh.md#ssh-file-transfer)) |
 | new: `bin/busybox` + applet links | 826,972 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
@@ -39,7 +41,6 @@ Everything else, about 8 MB uncompressed. The largest items:
 | `bin/eponoamd`, `oamcli`, `lib/modules/epon*` | ~420 KB | EPON |
 | `bin/dhcpd`, `dhclient`, `udhcpd`, `udhcpc`, `dnsmasq`, `radvd`, `routed`, `spppd`, `ip`, `iptables`, `ip6tables`, `ebtables`, `igmpproxy` … | ~1.9 MB | router functions |
 | `lib/libmib.so`, `bin/configd`, `xmlconfig`, `mib`, `startup`, `systemd`, `checkomci`, `initRGapi`, `loadconfig`, `saveconfig` … | ~1 MB | the vendor settings stack |
-| `bin/europacli`, `rtkbosa`, `lib/modules/europa_drv.ko` | 561,051 | BOSA tools for a laser driver this stick doesn't load |
 | `lib/libcommon`, `libomapi`, `libres`, `libdst`, `libmultilang_*`, `libcrypt`, `libmd5` … | ~950 KB | only used by dropped binaries |
 | `bin/pondetect`, `sfpapp`, `led`, `ledtest`, `inetd`, `telnetd`, `login`, `ShowStatus`, `show` … | ~140 KB | replaced or not needed |
 | `lib/modules/rtk_tr142.ko`, `lib/features/libtr142.so` | ~60 KB | TR-069 over OMCI (`DUAL_MGMT_MODE`) |
