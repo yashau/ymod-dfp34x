@@ -102,6 +102,7 @@ static void on_term(int sig)
 struct dstate {
 	long long applied_mtime;
 	int have_cfg;
+	int resolv_unsaved; /* the last write of resolv.conf failed */
 	int omci_gone;
 	long long last_restart;
 	int cdr_resets;  /* in the current no-sync episode */
@@ -113,6 +114,9 @@ struct dstate {
 	int sds_port_err; /* failed reads in a row, said once */
 	int sds_reg_err;
 	int sds_cnt_err;
+	int sds_unsaved;       /* its run file: the last write failed, */
+	long long sds_step_ms; /* and when the state in it began */
+	int sds_unkept;        /* odi.sds: its last write failed */
 	long long tick_ms; /* 0 under --passes: no real waits */
 	int port_fails;    /* failed adds of eth0.2 to br0 in a row */
  /* the scan of the OLT's VLAN rules (l2hint.h) */
@@ -124,6 +128,8 @@ struct dstate {
 	int unread;  /* scans in a row whose dump was not read whole */
 	int over_said;
 	struct l2watch watch; /* vlan.mode auto: the OLT's rules */
+	int watch_unsaved;    /* its last write failed */
+	int pv_unsaved;       /* odi.pvid: its last write failed */
 	struct prec rec; /* PON stall recovery */
 	char rec_file[128];
 #ifdef ODI_DEBUG
@@ -166,8 +172,11 @@ static int reload(struct dstate *d, FILE *o)
 			  ? (long long)st.st_mtime * 1000000000LL + st.st_mtim.tv_nsec
 			  : -1;
 
-	if (d->have_cfg && m == d->applied_mtime)
+	if (d->have_cfg && m == d->applied_mtime) {
+		if (d->resolv_unsaved)
+			d->resolv_unsaved = dns_write_resolv(&dns) != 0;
 		return 0;
+	}
 	if (load_running(&ca) < 0) {
 		fprintf(o, "odi daemon: applied config unreadable; using defaults\n");
 		cfg_init(&ca);
@@ -176,7 +185,7 @@ static int reload(struct dstate *d, FILE *o)
 	d->have_cfg = 1;
 	logd_config(&logs, &ca);
 	dns_config(&dns, &ca);
-	if (dns_write_resolv(&dns))
+	if ((d->resolv_unsaved = dns_write_resolv(&dns) != 0))
 		fprintf(o, "odi daemon: %s: %s\n", odi_path(P_RESOLV), strerror(errno));
 	sntp_config(&ntp, &ca);
 	return 1;
@@ -385,9 +394,15 @@ static void sds_write(const struct hw *h, struct dstate *d, FILE *o)
 	sds_written(&d->sds, n);
 }
 
-static void sds_state(const struct sds *s, FILE *o)
+/* step: the state began now; else the last write failed: again. Said once. */
+static void sds_state(struct dstate *d, int step, FILE *o)
 {
-	if (sds_publish(s, mono_ms()))
+	int was = d->sds_unsaved;
+
+	if (step)
+		d->sds_step_ms = mono_ms();
+	d->sds_unsaved = sds_publish(&d->sds, d->sds_step_ms) != 0;
+	if (d->sds_unsaved && !was)
 		fprintf(o, "odi daemon: %s: %s\n", odi_path(P_SDSST), strerror(errno));
 }
 
@@ -414,7 +429,7 @@ static void sds_begin(const struct hw *h, struct dstate *d, FILE *o)
 	} else {
 		sds_resume(&d->sds, was.mode, kept, was.base);
 	}
-	sds_state(&d->sds, o);
+	sds_state(d, 1, o);
 }
 
 /* What a check saw, for the log. */
@@ -483,8 +498,8 @@ static void pass_sds(const struct hw *h, struct dstate *d, FILE *o)
 		sds_flap(h, d, v, o);
 	if (act & SA_SET)
 		sds_write(h, d, o);
-	if (s->state != was.state || (act & SA_SET))
-		sds_state(s, o);
+	if (s->state != was.state || (act & SA_SET) || d->sds_unsaved)
+		sds_state(d, s->state != was.state || (act & SA_SET), o);
 	sds_why(&in, v, frames, why, sizeof(why));
 	if (act & SA_UP)
 		sds_say(o, "host SerDes: link up in %s (%d), from %s (%s)", sds_mode_name(s->mode),
@@ -503,12 +518,18 @@ static void pass_sds(const struct hw *h, struct dstate *d, FILE *o)
 			act & SA_LOST ? "link lost" : "no link", sds_mode_name(was.mode), was.mode,
 			why, sds_mode_name(s->mode), s->mode, s->len, sds_from[s->from]);
 	if (act & SA_KEEP) {
-		if (sds_save(s->mode))
-			sds_say(o, "host SerDes: keeping %s in %s: %s", sds_mode_name(s->mode),
-				odi_path(P_SDS), strerror(errno));
-		else
+		if (!sds_save(s->mode)) {
+			d->sds_unkept = 0;
 			sds_say(o, "host SerDes: %s (%d) linked for %d s: kept for the next boot",
 				sds_mode_name(s->mode), s->mode, SDS_KEEP_S);
+		} else {
+			if (!d->sds_unkept)
+				sds_say(o, "host SerDes: keeping %s in %s: %s",
+					sds_mode_name(s->mode), odi_path(P_SDS), strerror(errno));
+			d->sds_unkept = 1;
+			s->kept = was.kept; /* again after another SDS_KEEP_S */
+			s->up_at = in.now;
+		}
 	}
 }
 
@@ -553,8 +574,8 @@ static void rec_publish(struct dstate *d)
 		 prs_names[p->state], p->attempt, ev_stat.rec_actions, pr_names[ev_stat.rec_last],
 		 p->since, p->attempt ? p->next : -1LL);
 	if (strcmp(b, d->rec_file)) {
-		memcpy(d->rec_file, b, sizeof(b));
-		atomic_write(odi_path(P_RECOVERY), b, strlen(b));
+		if (atomic_write(odi_path(P_RECOVERY), b, strlen(b)) >= 0)
+			memcpy(d->rec_file, b, sizeof(b));
 	}
 }
 
@@ -719,21 +740,25 @@ static void pass_storm(const struct hw *h, FILE *o)
 
 /* Boot-loop safe mode (safe.h): once the daemon has run healthy_ms with
  * something listening on ssh.port, the boot was healthy. */
-static void pass_health(const struct hw *h, long long now)
+static void pass_health(const struct hw *h, long long now, int n)
 {
+	static int again; /* the pass to try a failed write again, a minute on: it is flash */
 	struct hw_ro ro = hw_readonly(h);
 	struct gstate g;
 	struct ghealth x;
+	int k;
 
-	if (health_done || now - started_ms < healthy_ms)
+	if (health_done || now - started_ms < healthy_ms || n < again)
 		return;
 	memset(&g, 0, sizeof(g));
 	g.port = (int)cfg_int(&ca, K("ssh.port"));
 	guard_health(&ro, &g, NULL, &x);
 	if (!x.ssh)
 		return;
-	health_done = 1;
-	if (safe_healthy() > 0)
+	k = safe_healthy();
+	health_done = k >= 0;
+	again = n + 60;
+	if (k > 0)
 		odi_log(LS_INFO, "boot", NULL, "boot healthy: the boot-loop count is cleared");
 }
 
@@ -811,9 +836,14 @@ static void pv_after_scan(const struct hw *h, struct dstate *d, const struct cst
 		moved_from = was.olt && was.olt != s.vid ? was.olt : moved_from;
 	if (whole && !was.missing && pv.missing == 1)
 		d->scan_again = n + L2_SCAN_AGAIN;
-	if (pv.known != was.known && !pv.pinned && pv_save(pv.known))
-		fprintf(o, "odi daemon: pvid: keeping VID %d in %s: %s\n", pv.known,
-			odi_path(P_PVID), strerror(errno));
+	if ((pv.known != was.known || d->pv_unsaved) && !pv.pinned) {
+		int said = d->pv_unsaved && pv.known == was.known;
+
+		d->pv_unsaved = pv_save(pv.known) != 0; /* again at the next scan */
+		if (d->pv_unsaved && !said)
+			fprintf(o, "odi daemon: pvid: keeping VID %d in %s: %s\n", pv.known,
+				odi_path(P_PVID), strerror(errno));
+	}
 	ev_stat.vlan_vid = pv.cur;
 	ev_stat.vlan_olt = pv.olt;
 	ev_stat.vlan_rule = pv.rule;
@@ -894,8 +924,13 @@ static void auto_after_scan(struct dstate *d, const struct l2rule *r, int nr, in
 		d->scan_again = n + L2_SCAN_AGAIN;
 		return;
 	}
-	if (act != L2W_SAME && l2w_save(&d->watch))
-		fprintf(o, "odi daemon: %s: %s\n", odi_path(P_L2BASE), strerror(errno));
+	if (act != L2W_SAME || d->watch_unsaved) {
+		int said = d->watch_unsaved;
+
+		d->watch_unsaved = l2w_save(&d->watch) != 0; /* again at the next scan */
+		if (d->watch_unsaved && !said)
+			fprintf(o, "odi daemon: %s: %s\n", odi_path(P_L2BASE), strerror(errno));
+	}
 	kept = act == L2W_FIRST && pv_usable(v, (int)cfg_int(&ca, K("management.vlan"))) ? pv_load()
 											 : 0;
 	if (act == L2W_CHANGED || (kept && kept != v)) {
@@ -1027,6 +1062,7 @@ static void pass_sfp_app(const struct hw *h, int n)
 {
 	static long long count;
 	static int last = -1, err = -1; /* -1: not tried yet */
+	static int unsaved;             /* the last write failed */
 	unsigned char b[1];
 	char line[64];
 	int k, e;
@@ -1043,11 +1079,11 @@ static void pass_sfp_app(const struct hw *h, int n)
 		odi_log(LS_WARNING, "sfpapp", NULL,
 			"user app 5 (stock sfpapp) not taken: %s; the kernel's sends to it fail",
 			strerror(e));
-	if (!k && e == err)
+	if (!k && e == err && !unsaved)
 		return;
 	err = e;
 	snprintf(line, sizeof(line), "%lld %d %d\n", count, last, err);
-	atomic_write(odi_path(P_SFPAPP), line, strlen(line));
+	unsaved = atomic_write(odi_path(P_SFPAPP), line, strlen(line)) < 0;
 }
 
 /* One pass: the timed work, every tick. */
@@ -1101,7 +1137,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 	attnd_pass(h, n, locked ? &s : NULL, &logs, &ntp);
 	agent_pass(h, n, locked ? &s : NULL, reloaded, o);
 	if (n % 5 == 0)
-		pass_health(h, now);
+		pass_health(h, now, n);
 	dns_tick(&dns, now);
 	sntp_tick(&ntp, h, &dns, now);
 	if (n % 60 == 0 && clock_save(h, 1) > 0)

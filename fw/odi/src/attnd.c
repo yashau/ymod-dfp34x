@@ -112,23 +112,25 @@ static void banks(const struct hw *h)
 }
 
 /* The marker (fw.h) once sw_tryactive is used up: the trial runs, or
- * was, or was called off before any boot. */
-static void trial_marker(const struct trial *m)
+ * was, or was called off before any boot. -1 when a trial that was could
+ * not be kept in the run file: to be tried again. */
+static int trial_marker(const struct trial *m)
 {
 	int run = ev_stat.bank_running, com = ev_stat.bank_committed;
 
 	if (run < 0 || com < 0 || ev_stat.bank_try >= 0)
-		return;
+		return 0;
 	if (run == m->bank) {
 		if (com == run) /* committed by hand */
 			unlink(odi_path(P_TRIALMARK));
-		return;
+		return 0;
 	}
 	/* Only at the first look of a boot: later, no boot came between. The
 	 * run file first, so that a power cut loses nothing. */
 	if (!fw_seen && !there(P_TRIALLOST) && trial_save(P_TRIALLOST, m))
-		return;
+		return -1;
 	unlink(odi_path(P_TRIALMARK));
+	return 0;
 }
 
 static void fw_items(const struct hw *h, int pass)
@@ -136,7 +138,7 @@ static void fw_items(const struct hw *h, int pass)
 	struct trial m, l;
 	int run, com,
 	try
-		, have, k;
+		, have, k, kept = 0;
 
 	k = changed(P_TRIALMARK, &f_mark);
 	k += changed(P_TRIALLOST, &f_lost);
@@ -151,8 +153,8 @@ static void fw_items(const struct hw *h, int pass)
 	if (!(have = !trial_load(P_TRIALMARK, &m)))
 		memset(&m, 0, sizeof(m));
 	else
-		trial_marker(&m);
-	if (com >= 0)
+		kept = trial_marker(&m);
+	if (com >= 0 && !kept)
 		fw_seen = 1;
 	at_set(AT_IMAGE, com < 0 ? -1 : try >= 0,
 	       "%s in bank %d is armed: the next boot tries it once; the boot after that goes back "
@@ -314,6 +316,7 @@ void attnd_log(const struct logd *l, long long ms)
 
 #define OLD_MAX 8
 static int old[OLD_MAX], nold, vid_now;
+static int old_unsaved; /* the last write failed: again at the next pass */
 
 static void old_item(void)
 {
@@ -353,7 +356,7 @@ static void old_save(void)
 	for (k = 0; k < nold; k++)
 		o += (size_t)snprintf(b + o, sizeof(b) - o, " %d", old[k]);
 	b[o++] = '\n';
-	(void)atomic_write(odi_path(P_OLDVID), b, o);
+	old_unsaved = atomic_write(odi_path(P_OLDVID), b, o) < 0;
 	old_item();
 }
 
@@ -380,7 +383,7 @@ static void old_load(void)
 	const char *s;
 	FILE *f = fopen(odi_path(P_OLDVID), "r");
 
-	nold = vid_now = 0;
+	nold = vid_now = old_unsaved = 0;
 	if (f) {
 		if (fgets(b, sizeof(b), f) && (s = strtok_r(b, " \n", &save))) {
 			vid_now = (int)str_num(s, 0, 4095);
@@ -415,6 +418,8 @@ void attnd_pass(const struct hw *h, int pass, const struct cstate *s, const stru
 		confirm_item(s);
 	}
 	init_items();
+	if (old_unsaved)
+		old_save();
 	if (pass % 10 == 1) {
 		struct tstate t;
 
