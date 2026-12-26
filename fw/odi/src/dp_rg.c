@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 #include "apply.h"
-#include "board_2iy3.h"
+#include "board.h"
 #include "boot.h"
 #include "datapath.h"
 #include "dbg.h"
@@ -676,7 +676,7 @@ int dp_start(const struct hw *h, const struct cfg *c, int safe, const unsigned c
 		fails += init_bad(o, "insmod omcidrv.ko", r);
 	/* the patched copy, but the stock module in safe mode */
 	if (!safe)
-		fails += rg_sync(h, "odi init:   ", o) != 0;
+		fails += board_module_patch(h, "odi init:   ", o) != 0;
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/pf_rg.ko")))
 		fails += init_bad(o, "insmod pf_rg.ko", r);
 	return fails;

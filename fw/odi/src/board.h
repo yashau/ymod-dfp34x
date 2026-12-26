@@ -18,14 +18,8 @@
 #include "cfg.h"
 #include "hw.h"
 
-/* ---- the host SerDes and EEPROM ---- */
+/* ---- the EEPROM the host reads ---- */
 
-/* Put the host SerDes in LAN_SDS_MODE mode, with all the mode needs
- * besides. search: host.sds_mode = auto, where any mode may follow any
- * other: also undo what the kernel leaves of the one before. Every write
- * is made even when one fails. Returns the number that failed and says
- * which into err (empty if none). */
-int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap);
 /* odi init, after the first mode: the EEPROM and DDM the host reads. */
 int board_sfp_start(const struct hw *h, FILE *o);
 /* odi show optics: the vendor and part lines, as the host reads them,
@@ -45,6 +39,10 @@ int board_laser_pins(const struct hw *h, FILE *o);
  * files that c wants mounted, and no others. Changes are logged on o
  * after pfx. The number that failed. */
 int board_omci_patches(const struct cfg *c, const struct hw *h, const char *pfx, FILE *o);
+/* Before the datapath module loads (not in safe mode): a patched copy of
+ * it mounted, if the model has one. Logged on o after pfx; 0, or -1 when
+ * that failed. */
+int board_module_patch(const struct hw *h, const char *pfx, FILE *o);
 /* Which run patched and which stock, a line each: odi show status with
  * its running config c, odi probe with c NULL. */
 void board_patch_lines(const struct hw_ro *h, const struct cfg *c, FILE *out);
