@@ -892,7 +892,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 0xe0, 1);
 		rt_put32(b + 0xe4, 1);
 		break;
-	case RT_RG_INIT_GET: /* what stock's Init_rg_api sets (board_2iy3.c) */
+	case RT_RG_INIT_GET: /* what stock's Init_rg_api sets (dp_rg.c) */
 		rt_put32(b, 0x70000000);
 		rt_put32(b + 0x04, 4001);
 		rt_put32(b + 0x08, 4002);

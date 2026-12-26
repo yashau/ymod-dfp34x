@@ -32,7 +32,7 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
  * - 15, METER_OMCI: pf_rg's own (platform_db_init: (cpu port % UTP
  *   ports) * 8 + 7); OMCI hands out the others from 0 upward (the OLT's
  *   rate limiters, Dot1RateLimiter's storm meters);
- * - 14, METER_ACL: the DHCPv6 control-packet ACLs' meter (board_2iy3.c);
+ * - 14, METER_ACL: the DHCPv6 control-packet ACLs' meter (dp_rg.c);
  * - 13 down to 10, METER_STORM_TOP - n: odi's storm control, one per
  *   distinct rate (at most NSTORM).
  * So odi's meters stay clear of each other and of OMCI's while OMCI uses

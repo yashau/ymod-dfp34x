@@ -158,7 +158,7 @@ has "eth0.2's MAC 02:aa:bb:cc:dd:01 (br0's, so the bridge receives unicast to it
 order=$(grep -E '^(setmac|bridge) ' "$T/log" | tr '\n' ,)
 if [ "$order" = "setmac eth0.2 02:aa:bb:cc:dd:01,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01," ]; then ok; else bad "port MAC order: $order"; fi
 # RG, byte for byte as stock's Init_rg_api, Init_RG_ELan and
-# RTK_RG_gatewayService_add build them (board_2iy3.c), for the factory-default
+# RTK_RG_gatewayService_add build them (dp_rg.c), for the factory-default
 # management address: word 0 0x70000000, VLANs 4001 4002 4000 4005 4012;
 # a v4+v6 interface with br0's MAC, 192.168.1.1/24, ports 0x19 (port 0
 # and the CPU port 3 untagged), VLAN 4009, priority -1, MTU 1500, index -1 in; DNS and NTP
@@ -166,7 +166,7 @@ rg_init='rg rtk_rg_initParam_set @0=70000000 @4=00000fa1 @8=00000fa2 @c=00000fa0
 rg_lan='rg rtk_rg_lanInterface_add @0=00000002 @4=02aabbcc @8=dd010000 @c=c0a80101 @10=ffffff00 @28=00000019 @2c=00000009 @30=00000fa9 @38=ffffffff @3c=000005dc @48=ffffffff'
 rg_dns='rg rtk_rg_gatewayServicePortRegister_add @0=00000001 @4=00350000 @8=00000001'
 rg_ntp='rg rtk_rg_gatewayServicePortRegister_add @0=00000001 @4=007b0000 @8=00000001'
-# Init_rg_api's control-packet ACLs that odi adds (board_2iy3.c), each
+# Init_rg_api's control-packet ACLs that odi adds (dp_rg.c), each
 # action QoS (3), weight 400: priority 7 (qos 0x80) or share meter 14
 # (qos 0x20); ports 0x1 LAN, 0x4 PON, 0x8 CPU
 a='rg rtk_rg_aclFilterAndQos_add'
@@ -1313,7 +1313,7 @@ run 0 daemon --passes 5
 lacks '^bridge \|^setmac ' "$T/log"
 lacks 'eth0.2' "$T/out"
 # eth0.2's MAC is no longer br0's: set back before the add, or br0
-# would stop receiving unicast (board_2iy3.c)
+# would stop receiving unicast (dp_rg.c)
 mkdir -p "$R/sys/class/net/eth0.2"
 echo 02:00:00:00:00:99 >"$R/sys/class/net/eth0.2/address"
 : >"$R/fake/brport-gone"

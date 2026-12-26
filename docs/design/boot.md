@@ -1,7 +1,7 @@
 # Boot
 
 What this replaces is in the model's page ([2IY3](../models/dfp-34x-2iy3/stock-boot.md)).
-What is marked 2IY3 below is that model's own part (`fw/odi/src/board.h`).
+What is marked 2IY3 below is that model's own part (`fw/odi/src/board.h`, `datapath.h`).
 
 ## New boot sequence
 

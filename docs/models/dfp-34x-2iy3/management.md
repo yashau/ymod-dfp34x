@@ -1,7 +1,7 @@
 # Management path: RG (2IY3)
 
-What `board_mgmt` and `board_lan_apply` do so that frames for `br0` reach the
-CPU. `br0` itself and its port: [Management](../../design/management.md).
+What `dp_mgmt_start` and `dp_mgmt_change` (`fw/odi/src/dp_rg.c`) do so
+that frames for `br0` reach the CPU. `br0` itself and its port: [Management](../../design/management.md).
 
 ## RG init and the LAN interface
 

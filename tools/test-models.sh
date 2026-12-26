@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests of the stick models (fw/models): each model.conf is whole and read the
-# same by sh and make and names a board odi has, the config code knows no
-# model (seen in its includes), an unknown MODEL is refused before anything
+# same by sh and make and names a board and a datapath odi has, the config
+# code knows no model (seen in its includes), an unknown MODEL is refused before anything
 # is built, and a change of model or of its values rebuilds odi. Builds
 # nothing and needs no Docker (a stub that logs its calls).
 #
@@ -37,9 +37,9 @@ for d in "$FW"/models/*/model.conf; do
 	known="$known $m"
 	# shellcheck disable=SC2016 # expanded by the inner shell
 	vals=$(FW=$FW MODEL=$m sh -euc '. "$FW/models/model.sh"
-		echo "$MODEL_DEVICE|$MODEL_NAME|$MODEL_STOCK_VERSION|$MODEL_BOARD|$((MODEL_ROOTFS_SIZE))|$MODEL_STOCK_KERNEL"') ||
+		echo "$MODEL_DEVICE|$MODEL_NAME|$MODEL_STOCK_VERSION|$MODEL_BOARD|$MODEL_DATAPATH|$((MODEL_ROOTFS_SIZE))|$MODEL_STOCK_KERNEL"') ||
 		{ bad "$m: model.conf does not load"; continue; }
-	IFS='|' read -r dev name ver board size kernel <<-END
+	IFS='|' read -r dev name ver board dp size kernel <<-END
 		$vals
 	END
 	is "$m: MODEL_DEVICE" "$dev" "$m"
@@ -49,14 +49,18 @@ for d in "$FW"/models/*/model.conf; do
 	is "$m: the board files make compiles" "$(make -s -n -B -C "$FW/odi" FLAVOUR_STAMP= MODEL="$m" odi |
 		grep -o 'src/board_[^ ]*' | sort -u | tr '\n' ' ')" "src/board_$board.c "
 	if [ -n "$board" ] && [ -s "$FW/odi/src/board_$board.c" ]; then ok; else bad "$m: no board '$board'"; fi
+	is "$m: the datapath files make compiles" "$(make -s -n -B -C "$FW/odi" FLAVOUR_STAMP= MODEL="$m" odi |
+		grep -o 'src/dp_[^ ]*' | sort -u | tr '\n' ' ')" "src/dp_$dp.c "
+	if [ -n "$dp" ] && [ -s "$FW/odi/src/dp_$dp.c" ]; then ok; else bad "$m: no datapath '$dp'"; fi
 	if [ -s "$d/keep" ]; then ok; else bad "$m: no keep list"; fi
 done
 # One odi.toml is valid on every model (docs/design/models.md): what loads,
-# checks, sets and imports a config reaches no board header, not through
-# another header either, and none of the model's values.
+# checks, sets and imports a config reaches no board or datapath header, not
+# through another header either, and none of the model's values.
 for c in toml reg cfg import ctl sds pvid; do
 	if deps=$(cd "$FW/odi" && ${CC:-cc} -std=c99 -D_GNU_SOURCE -MM "src/$c.c"); then ok; else bad "$c.c: cc -MM failed"; continue; fi
-	is "$c.c: board headers it includes" "$(echo "$deps" | grep -o 'board[^ /]*\.h' | tr '\n' ' ')" ""
+	is "$c.c: board and datapath headers it includes" \
+		"$(echo "$deps" | grep -oE '(board|datapath|dp_)[^ /]*\.h' | tr '\n' ' ')" ""
 	is "$c.c: model values it uses" \
 		"$(grep -oE 'ODI_DEVICE|ODI_MODEL_NAME|OMCI_STOCK_SW_VERSION' "$FW/odi/src/$c.c" | tr '\n' ' ')" ""
 done
@@ -93,7 +97,12 @@ mkdir -p "$T/fw/models/one" "$T/fw/models/two"
 cp -R "$FW/odi" "$T/fw/odi"
 : >"$T/fw/odi/src/board_one.c"
 : >"$T/fw/odi/src/board_two.c"
-conf() { printf 'MODEL_DEVICE=%s\nMODEL_NAME=%s\nMODEL_STOCK_VERSION=%s\nMODEL_BOARD=%s\n' "$1" "${4:-SHARED-NAME}" "$2" "${3:-one}" >"$T/fw/models/$1/model.conf"; }
+: >"$T/fw/odi/src/dp_one.c"
+: >"$T/fw/odi/src/dp_two.c"
+conf() { # <model> <stock version> [board] [name] [datapath]
+	printf 'MODEL_DEVICE=%s\nMODEL_NAME=%s\nMODEL_STOCK_VERSION=%s\nMODEL_BOARD=%s\nMODEL_DATAPATH=%s\n' \
+		"$1" "${4:-SHARED-NAME}" "$2" "${3:-one}" "${5:-one}" >"$T/fw/models/$1/model.conf"
+}
 conf one V1
 conf two V1
 echo one >"$T/fw/models/default"
@@ -115,6 +124,8 @@ conf two V2 two
 stale "another board in model.conf" 1 MODEL=two
 conf two V2 two OTHER-NAME
 stale "another name in model.conf" 1 MODEL=two
+conf two V2 two OTHER-NAME two
+stale "another datapath in model.conf" 1 MODEL=two
 stale "back to the default" 1
 
 echo "models:$known: $n checks, $fails failed"

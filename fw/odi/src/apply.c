@@ -6,8 +6,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "board.h"
 #include "ctl.h"
+#include "board.h"
+#include "datapath.h"
 #include "dbg.h"
 #include "omci.h"
 #include "util.h"
@@ -619,12 +620,12 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 		bad += apply_maxframe(to, &hw->rt, out) != 0;
 	if (HAS(BK_L2)) {
 #ifdef ODI_DEBUG
-		/* skip-rg: no RG, so no RG learning limit (board_2iy3.c) */
+		/* skip-rg: no RG, so no RG learning limit (dp_rg.c) */
 		if (dbg_skip_rg())
 			fprintf(out, "  debug: skip-rg: the learning limit left alone\n");
 		else
 #endif
-			bad += apply_l2(from, to, &hw->rt, out) != 0;
+			bad += dp_learn_apply(from, to, &hw->rt, out) != 0;
 	}
 	if (HAS(BK_PORT))
 		bad += apply_port(to, &hw->rt, out) != 0;
@@ -640,7 +641,7 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 		 * changes only at a boot, so the management trap stays. */
 		if (!cfg_key_equal(from, to, K("management.address")) ||
 		    !cfg_key_equal(from, to, K("management.extra_addresses")))
-			bad += board_lan_apply(hw, to, (int)vlan, "  ", out) != 0;
+			bad += dp_mgmt_change(hw, to, (int)vlan, "  ", out) != 0;
 		bad += apply_mgmt(from, to, (int)vlan, hw, out) != 0;
 	}
 	/* a check only: stock never restarts omci_app and reads its

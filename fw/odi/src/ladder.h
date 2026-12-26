@@ -20,7 +20,7 @@
  * one failing. The steps touch only the LAN port, the CPU port and RG's
  * LAN side, never the PON:
  *
- *   1 rg-trap    the RG management trap (board_2iy3.c), added again if gone
+ *   1 rg-trap    the RG management trap (dp_rg.c), added again if gone
  *   2 acl-trap   an RG ACL at weight LADDER_ACL_WEIGHT, above every
  *                other: ingress port 0 and DMAC br0's MAC, trap to the
  *                CPU (action 2). An undo deletes it only while the

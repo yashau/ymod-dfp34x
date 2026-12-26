@@ -15,6 +15,7 @@
 #include "clock.h"
 #include "guard.h"
 #include "ctl.h"
+#include "datapath.h"
 #include "dbg.h"
 #include "import.h"
 #include "omci.h"
@@ -402,7 +403,8 @@ static int init_steps(const struct hw *h, FILE *o)
 	} else if (!parse_mac(cfg_str(c, K("identity.mac")), mac)) {
 		macp = mac;
 	}
-	init_fails += board_drivers(h, c, safe, macp, o);
+	init_fails += dp_engine_start(h, c, macp, o);
+	init_fails += dp_modules_start(h, safe, o);
 
 	/* Management, in stock startup's order: br0 with eth0.2 and its
 	 * MAC (402088..402294), dev_port_mapping (4022f8), the RG LAN
@@ -439,7 +441,7 @@ static int init_steps(const struct hw *h, FILE *o)
 		 * "eth0.2". libmib's "%d nas0" write is the WAN connection
 		 * start's (21dac), and odi makes no WAN interface. */
 		init_fails += init_wproc(h, o, "/proc/rtl8686gmac/dev_port_mapping", "0 eth0.2");
-		init_fails += board_mgmt(h, c, vlan, macp, o);
+		init_fails += dp_mgmt_start(h, c, vlan, macp, o);
 		init_fails += apply_mgmt(cfg_defaults(), c, vlan, h, o) != 0;
 	}
 	/* stock startup 402e94..402ecc writes "0" here; boa's "echo 3 >
@@ -452,7 +454,7 @@ static int init_steps(const struct hw *h, FILE *o)
 #ifdef ODI_DEBUG
 	if (!dbg_skip_rg()) /* the learning limit is RG's */
 #endif
-		init_fails += apply_l2(NULL, c, &h->rt, o) != 0;
+		init_fails += dp_learn_apply(NULL, c, &h->rt, o) != 0;
 	/* the host MAC as the SerDes mode above set it, for host.* auto
 	 * (apply.h); only touched when configured */
 	init_fails += port_snapshot(&h->rt.ro, o) != 0;
@@ -480,7 +482,7 @@ static int init_steps(const struct hw *h, FILE *o)
 	}
 	init_fails += board_pon_led(h, o);
 	init_fails += board_laser_pins(h, o);
-	init_fails += board_switch_last(h, o);
+	init_fails += dp_flood_start(h, o);
 
 	init_step_start(o, "SSH");
 	init_fails += apply_sshkeys(c, o) != 0;
