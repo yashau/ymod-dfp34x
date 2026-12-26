@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "ctl.h"
+#include "datapath.h"
 #include "hw.h"
 #include "pin.h"
 #include "rtdrv.h"
@@ -529,15 +530,6 @@ void dbg_init_line(const char *line)
 	line_out(line);
 }
 
-int dbg_skip_rg(void)
-{
-	char p[320];
-	struct stat st;
-
-	dpath(p, sizeof(p), "skip-rg");
-	return stat(p, &st) == 0;
-}
-
 #define DEBUG_LOG_USAGE "usage: odi debug-log [--fresh] boot|snap|fast|link|pon [text...]"
 
 int cmd_debug_log(int argc, char **argv)
@@ -717,70 +709,55 @@ static void probe_switch(const struct rtio *rt)
 	}
 }
 
-/* Runs of equal lines: "<what> <first>-<last>: <line>" once per run.
- * run_add(r, i, line) for i = first, first + 1, ..., run_end at the end. */
-struct run {
-	const char *what;
-	unsigned first, last;
-	int have;
-	char line[160];
-};
-
-static void run_flush(struct run *r)
+void dbg_run_end(struct dbg_run *r)
 {
 	if (!r->have)
 		return;
 	if (r->first == r->last)
-		printf("%s %u: %s\n", r->what, r->first, r->line);
+		fprintf(r->out, "%s %u: %s\n", r->what, r->first, r->line);
 	else
-		printf("%s %u-%u: %s\n", r->what, r->first, r->last, r->line);
+		fprintf(r->out, "%s %u-%u: %s\n", r->what, r->first, r->last, r->line);
 	r->have = 0;
 }
 
-static void run_add(struct run *r, unsigned i, const char *line)
+void dbg_run_add(struct dbg_run *r, unsigned i, const char *line)
 {
 	if (r->have && !strcmp(r->line, line)) {
 		r->last = i;
 		return;
 	}
-	run_flush(r);
+	dbg_run_end(r);
 	snprintf(r->line, sizeof(r->line), "%s", line);
 	r->first = r->last = i;
 	r->have = 1;
 }
 
-static int get1(const struct rtio *rt, enum rt_call c, uint8_t *b, unsigned off, uint32_t v)
-{
-	rt_enc(b, c);
-	rt_put32(b + off, v);
-	return rt_do_get(rt, c, b);
-}
-
 /* The O5 capture's state dump (debug.sh, pon-<n>.log): what the switch
- * and RG hold that decides whether a frame for br0 gets to the CPU. */
+ * and the engine hold that decides whether a frame for br0 gets to the CPU. */
 static void probe_pon(const struct hw_ro *h)
 {
 	const struct rtio *rt = &h->rt;
 	uint8_t b[RT_BUF_MAX];
-	struct run r = { 0 };
+	struct dbg_run r = { 0 };
 	char line[160];
 	uint32_t n, v, rate, ifg;
 	unsigned k;
 	int rc;
 
+	r.out = stdout;
 	probe_switch(rt);
 	probe_bridge(h, stdout);
-	/* the switch's VLAN table and RG's, as runs of equal VLANs */
+	/* the switch's VLAN table, then the engine's, as runs of equal VLANs */
 	r.what = "vlan";
 	for (k = 0; k < 4096; k++) {
 		uint32_t m = 0, u = 0, f = 0;
-		int r1 = get1(rt, RT_VLAN_PORT_GET, b, 0, k), r2;
+		int r1 = probe_get(rt, RT_VLAN_PORT_GET, b, 0, k), r2;
 
 		if (!r1) {
 			m = rt_be32(b + 0x10);
 			u = rt_be32(b + 0x14);
 		}
-		r2 = get1(rt, RT_VLAN_FID_GET, b, 0, k);
+		r2 = probe_get(rt, RT_VLAN_FID_GET, b, 0, k);
 		if (!r2)
 			f = rt_be32(b + 8);
 		if (r1)
@@ -788,20 +765,11 @@ static void probe_pon(const struct hw_ro *h)
 		else
 			snprintf(line, sizeof(line), "member=0x%x untag=0x%x fid=%s%u", m, u,
 				 r2 ? "?" : "", f);
-		run_add(&r, k, line);
+		dbg_run_add(&r, k, line);
 	}
-	run_flush(&r);
-	r.what = "rg-vlan";
-	for (k = 0; k < 4096; k++) {
-		if ((rc = get1(rt, RT_RG_CVLAN_GET, b, 0, k)))
-			snprintf(line, sizeof(line), "?(%s)", rterr(rc));
-		else
-			snprintf(line, sizeof(line), "ivl=%u member=0x%x untag=0x%x",
-				 rt_be32(b + 4), rt_be32(b + 8), rt_be32(b + 12));
-		run_add(&r, k, line);
-	}
-	run_flush(&r);
-	/* every switch share meter, then RG's */
+	dbg_run_end(&r);
+	dp_dbg_vlans(h, stdout);
+	/* every switch share meter, then the engine's view of them */
 	r.what = "meter";
 	if ((rc = rt_meters(rt, &n))) {
 		printf("meters ?(%s)\n", rterr(rc));
@@ -820,25 +788,10 @@ static void probe_pon(const struct hw_ro *h)
 					 : v    ? "pps"
 						: "bits");
 			}
-			run_add(&r, k, line);
+			dbg_run_add(&r, k, line);
 		}
-	run_flush(&r);
-	/* RG's share meters are the switch's: only the indices the switch
-	 * reports are read. RG logs every failed read in the kernel log
-	 * (RT_ERR_RG_SHAREMETER_GET_FAILED: the switch's get failed under
-	 * it); 64 reads flooded the kernel log the O5 capture keeps. Should
-	 * RG still refuse one, the walk stops there: one line, not a flood. */
-	r.what = "rg-meter";
-	for (k = 0; k < n && k < 256; k++) {
-		if ((rc = get1(rt, RT_RG_METER_GET, b, 0, k))) {
-			run_flush(&r);
-			printf("rg-meter %u: ?(%s); the rest not read\n", k, rterr(rc));
-			break;
-		}
-		snprintf(line, sizeof(line), "rate=%u ifg=%u", rt_be32(b + 4), rt_be32(b + 8));
-		run_add(&r, k, line);
-	}
-	run_flush(&r);
+	dbg_run_end(&r);
+	dp_dbg_meters(h, n < 256 ? n : 256, stdout);
 	fflush(stdout);
 	switch_acls(rt, stdout);
 }

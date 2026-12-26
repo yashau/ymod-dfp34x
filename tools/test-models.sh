@@ -50,7 +50,8 @@ for d in "$FW"/models/*/model.conf; do
 		grep -o 'src/board_[^ ]*' | sort -u | tr '\n' ' ')" "src/board_$board.c "
 	if [ -n "$board" ] && [ -s "$FW/odi/src/board_$board.c" ]; then ok; else bad "$m: no board '$board'"; fi
 	is "$m: the datapath files make compiles" "$(make -s -n -B -C "$FW/odi" FLAVOUR_STAMP= MODEL="$m" odi |
-		grep -o 'src/dp_[^ ]*' | sort -u | tr '\n' ' ')" "src/dp_$dp.c "
+		grep -o 'src/dp_[^ ]*' | LC_ALL=C sort -u | tr '\n' ' ')" \
+		"$(cd "$FW/odi" && find src -name "dp_$dp.c" -o -name "dp_${dp}_*.c" | LC_ALL=C sort | tr '\n' ' ')"
 	if [ -n "$dp" ] && [ -s "$FW/odi/src/dp_$dp.c" ]; then ok; else bad "$m: no datapath '$dp'"; fi
 	if [ -s "$d/keep" ]; then ok; else bad "$m: no keep list"; fi
 done

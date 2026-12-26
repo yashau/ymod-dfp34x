@@ -621,7 +621,7 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 	if (HAS(BK_L2)) {
 #ifdef ODI_DEBUG
 		/* skip-rg: no RG, so no RG learning limit (dp_rg.c) */
-		if (dbg_skip_rg())
+		if (dp_dbg_off())
 			fprintf(out, "  debug: skip-rg: the learning limit left alone\n");
 		else
 #endif

@@ -47,15 +47,26 @@ int show_omci(const struct hw_ro *h, const struct cfg *c, FILE *out);
  * Never calls setsockopt: it only has a struct hw_ro. */
 int probe_run(const struct hw_ro *h, int verbose, FILE *out);
 /* The reads that decide what bridge mode does to management when the PON
- * comes up, one compact line each: PVIDs (switch and RG) of the LAN and
- * CPU ports, VLAN membership/untag/FID (switch and RG) of VIDs 4009,
- * 4001, 66 and the LAN PVID, the VLAN function, br0's MAC in the L2
- * table, RG storm control and its meters, the RG interfaces (as LAN
- * interfaces) and the RG ACLs, the management trap among them. */
+ * comes up, one compact line each: the datapath's (dp_state), the OLT's
+ * VLAN hint, pvid mode and which vendor files run patched. */
 void probe_bridge(const struct hw_ro *h, FILE *out);
-/* The switch's own ACL entries in use (RG's: odi adds none), one line
+/* The switch's own ACL entries in use (the engine's: odi adds none), one line
  * each, then how many were in use of how many read: the gets answer up
  * to the table's last entry. */
 void switch_acls(const struct rtio *rt, FILE *out);
+
+/* ---- for the datapath's part of the above (dp_probe, dp_state) ---- */
+
+/* One get: the call, the diag command to compare with, the nonzero words,
+ * and with verbose the whole buffer. 0, or the error it printed. */
+int probe_call(const struct hw_ro *h, const struct rtcall *c, uint8_t *b, const char *args,
+	       const char *diag, int verbose, FILE *out);
+/* A get with one word set first; 0 or the error. */
+int probe_get(const struct rtio *rt, enum rt_call c, uint8_t *b, unsigned off, uint32_t v);
+/* "<v>", or "?" after a get that failed with rc. */
+const char *probe_num(int rc, uint32_t v, char *s, size_t cap);
+/* Each port's VLAN ingress (accepted frame types, ingress filtering)
+ * and whether its switch ACLs apply. */
+void probe_ingress(const struct hw_ro *h, FILE *out);
 
 #endif
