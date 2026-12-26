@@ -9,6 +9,7 @@
 #ifndef ODI_EVENTS_H
 #define ODI_EVENTS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "hw.h"
@@ -195,6 +196,8 @@ void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long n
 
 /* SFF-8472 words -> the snapshot's units. */
 int ev_power_cdbm(unsigned w);
+/* 0.01 dBm as "-21.60". */
+void ev_fmt_dbm(int v, char *b, size_t cap);
 
 /* Port 0 (the SFP host side) admin enable, rtk_port_adminEnable_get/set. */
 int ev_port_admin(const struct hw *h, int enable);

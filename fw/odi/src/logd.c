@@ -11,11 +11,17 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "attn.h"
 #include "clock.h"
+#include "events.h"
 #include "l2hint.h"
 #include "util.h"
 
 static struct logd *cur; /* the sink's */
+
+/* omci.custom.me: me_00001000.so, whose no_send_alarm keeps every alarm
+ * from the OLT */
+#define ANIG_KEPT 0x1000
 
 static void stamp(struct logd *l, struct lrec *r, long long kts_ms)
 {
@@ -129,6 +135,7 @@ void logd_config(struct logd *l, const struct cfg *c)
 	}
 	l->fmt = enum_index(en_log_format, cfg_str(c, K("log.format")));
 	l->level = enum_index(en_log_level, cfg_str(c, K("log.level")));
+	l->anig_kept = (cfg_int(c, K("omci.custom.me")) & ANIG_KEPT) != 0;
 	/* never the GPON serial: it would go to every collector */
 	snprintf(l->host, sizeof(l->host), "%s", hn);
 	n = cfg_list_n(c, K("log.targets"));
@@ -184,9 +191,74 @@ static void kmsg_line_in(struct logd *l, char *s)
 	l->lines++;
 }
 
-static void omci_line_in(struct logd *l, char *s)
+/* What omci_app prints when its transceiver monitor finds Rx power, Tx
+ * power or laser bias on the other side of an ANI-G threshold (compared
+ * every second in O5, without hysteresis) and ANIG_KEPT is set. No line says which reading, which way or when: they wait in
+ * its 4 KiB stdout buffer, 111 of them if nothing else is printed.
+ * Without that bit it is a send that failed, and logged as it is. */
+#define ANIG_LINE "Send alarm notify fail: Anig, 0x8001"
+#define ANIG_EVERY 3600000 /* ms */
+
+static void omci_put(struct logd *l, const char *s)
 {
 	struct lrec r;
+
+	memset(&r, 0, sizeof(r));
+	r.pri = LF_DAEMON << 3 | LS_INFO;
+	strcpy(r.app, "omci_app");
+	if (l->omci_pid > 0)
+		snprintf(r.procid, sizeof(r.procid), "%d", l->omci_pid);
+	snprintf(r.msg, sizeof(r.msg), "%s", s);
+	stamp(l, &r, -1);
+	ring_put(&l->ring, &r);
+	l->lines++;
+}
+
+/* The first in its own words, then a count every ANIG_EVERY. */
+static void anig_line(struct logd *l, long long now)
+{
+	const struct odi_stat *s = &ev_stat;
+	char b[LOG_MSG_MAX + 1], rx[24], tx[24], at[128] = "odi has no reading";
+
+	if (l->anig_ms) {
+		l->anig_more++;
+		return;
+	}
+	if (s->optics_rc == 0 && s->t) {
+		ev_fmt_dbm(s->rx_cdbm, rx, sizeof(rx));
+		ev_fmt_dbm(s->tx_cdbm, tx, sizeof(tx));
+		snprintf(at, sizeof(at), "odi last read Rx %s dBm, Tx %s dBm, bias %d.%02d mA", rx,
+			 tx, s->bias_ua / 1000, s->bias_ua % 1000 / 10);
+	}
+	snprintf(b, sizeof(b),
+		 "Rx power, Tx power or laser bias crossed an ANI-G threshold; not sent to the OLT "
+		 "(omci.custom.me). omci_app doesn't say which or when, and its output comes late; "
+		 "%s",
+		 at);
+	omci_put(l, b);
+	l->anig_ms = now ? now : 1;
+}
+
+static void anig_flush(struct logd *l, long long now, int stop)
+{
+	char b[LOG_MSG_MAX + 1], d[24];
+
+	if (!l->anig_ms || (!stop && now - l->anig_ms < ANIG_EVERY))
+		return;
+	if (l->anig_more) {
+		fmt_dur((now - l->anig_ms) / 1000, d, sizeof(d));
+		snprintf(b, sizeof(b),
+			 "ANI-G threshold crossings: %u more read from omci_app in the last %s; "
+			 "they may be older",
+			 l->anig_more, d);
+		omci_put(l, b);
+	}
+	l->anig_ms = l->anig_more && !stop ? now : 0;
+	l->anig_more = 0;
+}
+
+static void omci_line_in(struct logd *l, char *s)
+{
 	long long now = mono_ms();
 	size_t n = strlen(s);
 
@@ -198,15 +270,10 @@ static void omci_line_in(struct logd *l, char *s)
 		l->omci_pid = l->h->find_pid(l->h->ctx, "omci_app");
 		l->omci_pid_ms = now;
 	}
-	memset(&r, 0, sizeof(r));
-	r.pri = LF_DAEMON << 3 | LS_INFO;
-	strcpy(r.app, "omci_app");
-	if (l->omci_pid > 0)
-		snprintf(r.procid, sizeof(r.procid), "%d", l->omci_pid);
-	snprintf(r.msg, sizeof(r.msg), "%s", s);
-	stamp(l, &r, -1);
-	ring_put(&l->ring, &r);
-	l->lines++;
+	if (l->anig_kept && !strcmp(s, ANIG_LINE))
+		anig_line(l, now);
+	else
+		omci_put(l, s);
 }
 
 /* Read what fd has and hand each line to fn. -1 at end of file. */
@@ -293,7 +360,10 @@ void logd_forward(struct logd *l, struct dnsc *d, long long now)
 	struct lrec r;
 	int k;
 
-	if (l->udp < 0 || !l->ring.map)
+	if (!l->ring.map)
+		return;
+	anig_flush(l, now, 0);
+	if (l->udp < 0)
 		return;
 	for (k = 0; k < l->nt; k++) {
 		struct logd_target *t = &l->t[k];
@@ -347,6 +417,8 @@ void logd_stop(struct logd *l)
 {
 	int *fds[4] = { &l->devlog, &l->kmsg, &l->omci, &l->udp }, k;
 
+	if (l->ring.map)
+		anig_flush(l, mono_ms(), 1);
 	if (l->devlog >= 0)
 		unlink(sys_path(SP_DEVLOG));
 	for (k = 0; k < 4; k++)

@@ -54,6 +54,10 @@ struct logd {
 	int nt, fmt, level;
 	char host[64];
 	unsigned long lines;
+	/* omci_app's ANIG_LINE (logd.c) */
+	int anig_kept;      /* omci.custom.me keeps ANI-G alarms from the OLT */
+	unsigned anig_more; /* read since anig_ms and not logged */
+	long long anig_ms;  /* the last one logged; 0 none */
 };
 
 /* Ring and sources; errors go to err (the daemon still runs). 0, or -1
