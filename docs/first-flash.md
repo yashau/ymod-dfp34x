@@ -142,6 +142,9 @@ partitions and needs a different laser driver:
 old 'ls -d /proc/rg; grep MemTotal /proc/meminfo'
 ```
 
+The name in the SFP's EEPROM, which a router shows as the part number, doesn't
+help: a 2IY3 calls itself `DFP-34X-2C2` there.
+
 Expected: `/proc/rg` exists and `MemTotal` is 23296 kB. A 2C3 has no
 `/proc/rg` and 27528 kB: stop, this image is not for it. Stop too if
 `/etc/version` does not start with `V1.1.4-250620`, the only stock version yMod has been
