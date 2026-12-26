@@ -13,20 +13,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which areas a change touches, so a docs-only change skips the C, image
-  # and firmware jobs. Those jobs skip through `if:` (a skipped job counts as
-  # passed), never through `on: paths` (a job that never runs never passes).
-  # Docs are *.md, docs/img, LICENSE, .gitignore and .git-blame-ignore-revs; anything
-  # else is code, so a new path runs everything until it is listed here.
-  # Docs that a check reads stay with that check: fw/odi/coverage.md
-  # (tests/coverage.sh compares it with coverage.tsv, in every odi job) and
-  # docs/odi-reference.md (the reference job). lint always runs: its
-  # tools/check-shell.sh reads README.md, AGENTS.md and docs/*.md, and
-  # tools/check-links.py every Markdown file.
+  # Which stick models a change can affect and whether it touches code, so a
+  # docs-only change skips the image, model and reference jobs
+  # (tools/ci-changes.sh has the rules). Those jobs skip through `if:` (a
+  # skipped job counts as passed), never through `on: paths` (a job that
+  # never runs never passes).
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      models: ${{ steps.diff.outputs.models }}
       code: ${{ steps.diff.outputs.code }}
       reference: ${{ steps.diff.outputs.reference }}
     steps:
@@ -40,7 +36,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
         run: |
-          all() { echo "changes: $1; running everything"; printf 'code=true\nreference=true\n' >> "$GITHUB_OUTPUT"; exit 0; }
+          out() { cat "$RUNNER_TEMP/areas"; cat "$RUNNER_TEMP/areas" >> "$GITHUB_OUTPUT"; }
+          all() { echo "changes: $1; running everything"; sh tools/ci-changes.sh --all > "$RUNNER_TEMP/areas"; out; exit 0; }
           case $EVENT in
           pull_request) base=HEAD^1 ;;
           push)
@@ -50,19 +47,11 @@ jobs:
             base=$BEFORE ;;
           *) all "event $EVENT" ;;
           esac
-          git diff --name-only "$base" HEAD > "$RUNNER_TEMP/changed" || all "git diff failed"
+          # --no-renames: a moved file counts at its old path too
+          git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/changed" || all "git diff failed"
           echo "changed:"; sed 's/^/  /' "$RUNNER_TEMP/changed"
-          code=false reference=false
-          while IFS= read -r f; do
-            case $f in
-            docs/odi-reference.md) reference=true ;;
-            fw/odi/coverage.md) code=true ;;
-            *.md|docs/img/*|LICENSE|.gitignore|.git-blame-ignore-revs) ;;
-            *) code=true ;;
-            esac
-          done < "$RUNNER_TEMP/changed"
-          echo "code=$code reference=$reference"
-          printf 'code=%s\nreference=%s\n' "$code" "$reference" >> "$GITHUB_OUTPUT"
+          sh tools/ci-changes.sh < "$RUNNER_TEMP/changed" > "$RUNNER_TEMP/areas"
+          out
 
   lint:
     runs-on: ubuntu-24.04
@@ -80,6 +69,8 @@ jobs:
         run: sh tools/test-flash-inactive-bank.sh
       - name: Stick models (fw/models, MODEL)
         run: sh tools/test-models.sh
+      - name: What a change runs (tools/ci-changes.sh)
+        run: sh tools/test-ci-changes.sh
       - name: Workflows (actionlint)
         run: actionlint
       - name: Python tools compile
@@ -93,14 +84,12 @@ jobs:
 
   # The lint image (fw/lint/: host compilers, analysers, sanitizers,
   # fuzzers) is cached like the builder image, keyed on its tag: a hash of
-  # fw/lint/. The odi-* jobs below restore it from this cache.
+  # fw/lint/. The odi jobs (model.yml) restore it from this cache.
   lint-image:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    outputs:
-      tag: ${{ steps.image.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lint image tag
@@ -128,122 +117,25 @@ jobs:
           path: ${{ runner.temp }}/lint.tar.zst
           key: ${{ steps.image.outputs.tag }}
 
-  # fw/odi's checks, one job each so they run in parallel; every one fails
-  # on any finding. Locally: sh fw/lint.sh <targets> (fw/README.md). The
-  # *-debug ones check the debug build (make DEBUG=1, docs/first-flash.md
-  # "Debug image"); sanitize's make test runs its suites under ASan too.
-  odi:
-    needs: [changes, lint-image]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        model: [dfp-34x-2iy3]
-        check: [static, sanitize, fuzz, coverage, static-debug, sanitize-debug]
-        include:
-          - check: static
-            targets: analyze tidy scan cppcheck
-          - check: sanitize
-            targets: sanitize
-          - check: fuzz
-            targets: fuzz-ci
-          - check: coverage
-            targets: cov
-          - check: static-debug
-            targets: lint-debug
-          - check: sanitize-debug
-            targets: DEBUG=1 sanitize fuzz-replay
-    name: odi (${{ matrix.check }}, ${{ matrix.model }})
-    env:
-      MODEL: ${{ matrix.model }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Restore lint image
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/lint.tar.zst
-          key: ${{ needs.lint-image.outputs.tag }}
-          fail-on-cache-miss: true
-      - name: Load lint image
-        run: zstd -dc "$RUNNER_TEMP/lint.tar.zst" | docker load
-      - name: make ${{ matrix.targets }}
-        env:
-          TARGETS: ${{ matrix.targets }}
-        run: |
-          # TARGETS is a word list: split on purpose.
-          # shellcheck disable=SC2086
-          sh fw/lint.sh -j"$(nproc)" $TARGETS
-      - name: Summary
-        if: always()
-        run: |
-          for f in fw/odi/build/cov/summary.txt fw/odi/build/fuzz/summary.txt; do
-            [ -f "$f" ] || continue
-            { echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          done
-      - name: Upload coverage report
-        if: matrix.check == 'coverage'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: odi-coverage-${{ matrix.model }}
-          path: |
-            fw/odi/build/cov/report.txt
-            fw/odi/build/cov/summary.txt
-            fw/odi/build/cov/html/
-          retention-days: 14
-      - name: Upload fuzz logs and crashes
-        if: matrix.check == 'fuzz' && always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: odi-fuzz-${{ matrix.model }}
-          path: |
-            fw/odi/build/fuzz/*.log
-            fw/odi/build/fuzz/summary.txt
-            fw/odi/build/fuzz/crash-*
-            fw/odi/build/fuzz/leak-*
-            fw/odi/build/fuzz/timeout-*
-            fw/odi/build/fuzz/oom-*
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # The two flavours build side by side; the debug one (docs/first-flash.md,
-  # "Debug image") is its odi and the image assembler test of its image.
-  firmware:
-    name: firmware (${{ matrix.flavour }}, ${{ matrix.model }})
-    env:
-      MODEL: ${{ matrix.model }}
+  # The builder image (fw/build/: the cross toolchain, 15-25 minutes to
+  # build), the same way, for the firmware jobs (model.yml).
+  builder-image:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        model: [dfp-34x-2iy3]
-        flavour: [release, debug]
-        include:
-          - flavour: release
-            debug: ""
-          - flavour: debug
-            debug: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # The builder image (cross toolchain, 15-25 minutes to build) is cached
-      # as a docker-save archive, keyed on its tag: a hash of fw/build/.
       - name: Builder image tag
         id: image
         run: echo "tag=$(sh fw/build.sh tag)" >> "$GITHUB_OUTPUT"
-      - name: Restore builder image
+      - name: Look up builder image
         id: restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/builder.tar.zst
           key: ${{ steps.image.outputs.tag }}
-      - name: Load builder image
-        if: steps.restore.outputs.cache-hit == 'true'
-        run: zstd -dc "$RUNNER_TEMP/builder.tar.zst" | docker load
+          lookup-only: true
       - name: Build builder image
         if: steps.restore.outputs.cache-hit != 'true'
         env:
@@ -259,29 +151,19 @@ jobs:
           path: ${{ runner.temp }}/builder.tar.zst
           key: ${{ steps.image.outputs.tag }}
 
-      - name: Build, audit, smoke test
-        env:
-          ODI_DEBUG: ${{ matrix.debug }}
-        run: sh fw/build.sh
-      # SFTP and scp end to end: the runner's OpenSSH client against the
-      # built dropbear and sftp-server, in a chroot run through binfmt_misc
-      # (fw/scripts/test-sftp.sh says why). Also after a failed build step,
-      # when the binaries were built: it shows what works.
-      - name: SFTP and scp (OpenSSH client, dropbear and sftp-server under qemu)
-        if: ${{ !cancelled() && matrix.flavour == 'release' && hashFiles('fw/out/sftp-server') != '' }}
-        # the tests take under a minute; apt-get has taken over 10
-        timeout-minutes: 25
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-user-static python3-seccomp > /dev/null
-          ssh -V
-          sudo sh fw/scripts/test-sftp.sh fw/out "$RUNNER_TEMP/sftp"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.flavour == 'release'
-        with:
-          name: fw-out-${{ matrix.model }}
-          path: fw/out/
-          retention-days: 14
+  # Everything that depends on the stick model, once per model the change can
+  # affect: "<model> / <job>" in the checks list.
+  model:
+    name: ${{ matrix.model }}
+    needs: [changes, lint-image, builder-image]
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.changes.outputs.models) }}
+    uses: ./.github/workflows/model.yml
+    with:
+      model: ${{ matrix.model }}
 
   reference:
     needs: changes
@@ -290,30 +172,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # docs/odi-reference.md must match `odi config keys --markdown`.
+      # docs/odi-reference.md must match `odi config keys --markdown` of the
+      # default model.
       - name: odi reference up to date
         run: sh tools/odi-reference.sh
-
-  snmp:
-    name: snmp (${{ matrix.model }})
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        model: [dfp-34x-2iy3]
-    env:
-      MODEL: ${{ matrix.model }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # net-snmp and libsmi (fw/odi/tests/snmp/Dockerfile) against odi's
-      # agent on the fake backend; smilint on fw/odi/mib/YMOD-MIB.txt.
-      - name: SNMP interop
-        run: |
-          make -C fw/odi odi-host
-          sh fw/odi/tests/snmp-interop.sh fw/odi/odi-host
-      # promtool and a Prometheus server (pinned image) against /metrics.
-      - name: Prometheus /metrics interop
-        run: sh fw/odi/tests/metrics-interop.sh fw/odi/odi-host
