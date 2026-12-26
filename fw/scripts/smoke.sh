@@ -23,6 +23,17 @@ check() { # <name> <expected> <command...>
 	fi
 }
 
+t_ifs() {
+	cat > "$TMP/ifs.sh" <<-'EOF'
+		m=AAAAAAAAAAAAAAAA
+		readonly r
+		true 2> /dev/null <<END
+		${r=$m}
+		END
+		for w in "a b c"; do printf '[%s]' "$w"; done
+	EOF
+	bb sh "$TMP/ifs.sh" 2> /dev/null | bb tr -c ' -~' '?'
+}
 t_sort() { printf 'c\nb\na\n' | bb sort | bb head -n 1; }
 t_tail() { printf 'a\nb\nc\n' | bb tail -n 1; }
 t_wc() { printf 'a\nb\nc\n' | bb wc -l; }
@@ -64,6 +75,9 @@ t_sftp() {
 check "busybox echo" ok bb echo ok
 # shellcheck disable=SC2016 # expanded by the busybox shell, not this one
 check "ash arithmetic" 42 bb sh -c 'echo $((6 * 7))'
+# CVE-2026-38754 (fw/busybox/ash-ifsbreakup.patch): after an expansion error
+# in a here-document, "a b c" was split, and read past its end.
+check "ash: a failed here-document leaves no field splitting behind" "[a b c]" t_ifs
 check "sort | head" a t_sort
 check "tail" c t_tail
 check "wc -l" 3 t_wc
