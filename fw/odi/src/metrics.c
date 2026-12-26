@@ -307,11 +307,14 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 	if (!cap)
 		return 0;
 	buf[0] = 0;
-	head(&o, "ymod_info", "gauge", "odi's version and the stock release it is built on.");
+	head(&o, "ymod_info", "gauge",
+	     "odi's version, the stock release it is built on and the model it is built for.");
 	put(&o, "ymod_info{version=\"");
 	label_value(&o, m->odi_version);
 	put(&o, "\",stock_base=\"");
 	label_value(&o, m->stock_base);
+	put(&o, "\",model=\"");
+	label_value(&o, ODI_MODEL_NAME);
 	put(&o, "\"} 1\n");
 	metric(&o, "ymod_daemon_uptime_seconds", "gauge", "Seconds since odi daemon started.",
 	       m->uptime, 0);
