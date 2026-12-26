@@ -175,6 +175,8 @@ unit: $(UNIT_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 RTK_SRC = src/dp_rtk.c $(sort $(wildcard src/dp_rtk_*.c))
 UNIT_RTK_SRC = $(filter-out $(DATAPATH_SRC),$(LIB)) $(RTK_SRC) src/hw_linux.c tests/unit_rtk.c
 RTK_DEF = $(filter-out $(DP_DEF),-DODI_DP_STORM_CHECK)
+# what the analysers do not see in this model's build
+RTK_C = $(RTK_SRC) src/daemon.c tests/unit_rtk.c
 unit-rtk: $(UNIT_RTK_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 	$(HOSTCC) $(ASAN) $(call warn,$(HOSTCC)) $(RTK_DEF) -o $@ $(UNIT_RTK_SRC) -lm
 
@@ -228,18 +230,23 @@ $(B)/$(1)/unit: $(UNIT_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 $(B)/$(1)/odi-host: $(HOST_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 	@mkdir -p $(B)/$(1)
 	$(2) $(3) $(call warn,$(2)) $(FAKE) -o $$@ $(HOST_SRC) -lm
+$(B)/$(1)/unit-rtk: $(UNIT_RTK_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
+	@mkdir -p $(B)/$(1)
+	$(2) $(3) $(call warn,$(2)) $(RTK_DEF) -o $$@ $(UNIT_RTK_SRC) -lm
 endef
 $(eval $(call suite,clang,$(CLANG),$(ASAN_CLANG)))
 $(eval $(call suite,msan,$(CLANG),$(MSAN)))
 $(eval $(call suite,valgrind,$(HOSTCC),$(HARDEN)))
 $(eval $(call suite,cov,$(CLANG),$(COV)))
 
-test-clang: $(B)/clang/unit $(B)/clang/odi-host
+test-clang: $(B)/clang/unit $(B)/clang/unit-rtk $(B)/clang/odi-host
 	$(B)/clang/unit
+	$(B)/clang/unit-rtk
 	@$(call run_suites,,$(B)/clang/odi-host)
 
-test-msan: $(B)/msan/unit $(B)/msan/odi-host
+test-msan: $(B)/msan/unit $(B)/msan/unit-rtk $(B)/msan/odi-host
 	$(B)/msan/unit
+	$(B)/msan/unit-rtk
 	@$(call run_suites,,$(B)/msan/odi-host)
 
 # Valgrind on every process, the suites' odi-host runs included (through
@@ -252,8 +259,9 @@ VG_SUITES = $(SUITES:tests/%.sh=test-valgrind-%)
 .PHONY: valgrind-log test-valgrind-unit $(VG_SUITES)
 valgrind-log:
 	@rm -rf $(B)/valgrind/log; mkdir -p $(B)/valgrind/log
-test-valgrind-unit: $(B)/valgrind/unit
+test-valgrind-unit: $(B)/valgrind/unit $(B)/valgrind/unit-rtk
 	$(VG) $(B)/valgrind/unit
+	$(VG) $(B)/valgrind/unit-rtk
 $(VG_SUITES): test-valgrind-%: $(B)/valgrind/odi-host valgrind-log
 	@ODI_DEBUG_BUILD=$(DEBUG) VG='$(VG)' VG_ODI=$$(pwd)/$(B)/valgrind/odi-host \
 		VG_LOG=$$(pwd)/$(B)/valgrind/log sh tests/$*.sh tests/valgrind.sh
@@ -299,11 +307,14 @@ analyze:
 	@set -e; for f in tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c; do \
 		echo "gcc -fanalyzer $$f"; \
 		$(HOSTCC) $(ANALYZE_FLAGS) $(FAKE) -c -o $(B)/analyzer/x.o $$f; done
+	@set -e; for f in $(RTK_C); do echo "gcc -fanalyzer $$f"; \
+		$(HOSTCC) $(ANALYZE_FLAGS) $(RTK_DEF) -c -o $(B)/analyzer/x.o $$f; done
 
 TIDY_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
 tidy:
 	$(CLANG_TIDY) --quiet --warnings-as-errors='*' $(TIDY_C) -- $(call warn,$(CLANG)) $(FAKE)
 	$(CLANG_TIDY) --quiet --warnings-as-errors='*' src/hw_linux.c src/main.c -- $(call warn,$(CLANG))
+	$(CLANG_TIDY) --quiet --warnings-as-errors='*' $(RTK_C) -- $(call warn,$(CLANG)) $(RTK_DEF)
 
 # scan-build: the clang static analyser over both builds. scan-build runs
 # make with CC pointing at its compiler wrapper; scan-objs compiles with it.
@@ -319,6 +330,8 @@ scan-objs:
 	@set -e; for f in $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) \
 		fuzz/replay.c; do echo "scan-build -DODI_FAKE_HW $$f"; \
 		$(CC) $(call warn,$(CC)) $(FAKE) -c -o $(B)/scan-obj/x.o $$f; done
+	@set -e; for f in $(RTK_C); do echo "scan-build $$f"; \
+		$(CC) $(call warn,$(CC)) $(RTK_DEF) -c -o $(B)/scan-obj/x.o $$f; done
 
 CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-exitcode=1 \
 	--std=c99 --platform=unix64 --library=posix --inline-suppr --quiet \
@@ -327,13 +340,16 @@ CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-ex
 # unusedFunction needs): a cached result for an unchanged file would leave
 # that file's suppressions unmatched, and cppcheck reports those.
 cppcheck:
-	@rm -rf $(B)/cppcheck; mkdir -p $(B)/cppcheck/real $(B)/cppcheck/fake
+	@rm -rf $(B)/cppcheck; mkdir -p $(B)/cppcheck/real $(B)/cppcheck/fake $(B)/cppcheck/rtk
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/real $(ODI_SRC)
 	@# The fake's callbacks take what struct hw's function pointers declare, so their
 	@# parameters cannot be made const alone.
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/fake \
 		--suppress=constParameterCallback:tests/fake_hw.c $(FAKE) $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c \
 		$(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
+	@# Without the rest of odi, so nothing about what is unused.
+	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/rtk --suppress=unusedFunction \
+		$(RTK_DEF) $(RTK_C)
 
 FORMAT_FILES = $(sort $(wildcard src/*.c src/*.h tests/*.c tests/*.h fuzz/*.c fuzz/*.h))
 format:

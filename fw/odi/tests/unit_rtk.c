@@ -514,9 +514,15 @@ static void test_mgmt_check(void)
 	CHECK(check() == 1 && sw.aclon[0] == 1);
 	CHECK(strstr(out, "the LAN port's switch ACL was off: on again"));
 	CHECK(check() == 0 && !*out);
+#ifdef ODI_DEBUG
+	CHECK(dp_mgmt_present(&hw) == 1);
+#endif
 
 	/* a rule gone comes back */
 	memset(&sw.acl[9], 0, sizeof(sw.acl[9]));
+#ifdef ODI_DEBUG
+	CHECK(dp_mgmt_present(&hw) == 0);
+#endif
 	CHECK(check() == 1 && trapped(0, bcast, 100, IP(10, 0, 2, 1)) == 9);
 	/* elsewhere when its slot was taken, and it is known there */
 	memset(&sw.acl[2], 0, sizeof(sw.acl[2]));
