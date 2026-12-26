@@ -174,7 +174,7 @@ for no in /bin/boa /bin/diag /bin/configd /home/httpd /lib/libmib.so; do
 	if [ -f "$tree" ] && awk '{ print $2 }' "$tree" | grep -qx "$no"; then fail "lacks $no"; else pass "lacks $no"; fi
 done
 
-# The shells (docs/ymod-ssh.md, "Login shell"): yash is root's
+# The shells (docs/design/ssh.md, "Login shell"): yash is root's
 # login shell for SSH, executable, in /etc/shells, and runs a command;
 # safe mode's passwd, the ttyS0 console and /bin/sh stay BusyBox ash.
 S=$D/s

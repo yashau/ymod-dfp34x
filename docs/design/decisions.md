@@ -5,7 +5,7 @@ Settled by the owner:
 1. **OLT firmware management is refused.** OMCI software download always fails
    (`fwu_starter.sh` refuses), and the `nv` shim refuses the OLT's bank
    activate and commit. Only `odi system firmware install` changes banks.
-2. **Squashfs block size: 128 KiB** ([Image size](ymod-image.md#image-size)).
+2. **Squashfs block size: 128 KiB** ([Image size](../models/dfp-34x-2iy3/image.md#image-size)).
 3. **`diag` is not shipped**, not even as a debug tool. `odi probe` and
    `odi show` cover what it was used for.
 4. **The `ttyS0` console is a root shell with no password.** Physical access
@@ -25,7 +25,7 @@ Settled by the owner:
    sntrup761x25519. `fw/build-image.sh` and `ssh.authorized_keys` refuse other
    key types.
 8. **Testing is done by others.** This repository only builds; someone else
-   runs things on a real stick, so [Testing on a stick](ymod-stick-tests.md#testing-on-a-stick)
+   runs things on a real stick, so [Testing on a stick](stick-tests.md#testing-on-a-stick)
    must be enough on its own.
 9. **Built images are never published.** The repository ships the sources and
    the build script only.
@@ -35,9 +35,9 @@ Settled by the owner:
     registration. It is the first pick, 3335194247, with the top bit cleared:
     net-snmp's MIB parser sign-extends sub-identifiers of 2^31 and over,
     so net-snmp tools could not resolve YMOD-MIB names
-    ([SNMP and events](monitoring.md)).
+    ([SNMP and events](../monitoring.md)).
 11. **The host link drop stays off by default**, with a 10 s grace and a
-    30 s hold-down when enabled ([Host link drop](ymod-daemon.md#host-link-drop)).
+    30 s hold-down when enabled ([Host link drop](daemon.md#host-link-drop)).
 
 Settled by the coordinator (technical):
 
@@ -46,7 +46,7 @@ Settled by the coordinator (technical):
     stock `boa` searches whatever it holds (the 2IY3 holds 0). The search is
     `odi`'s own (owner), not `boa`'s: a short 2.5G try, the mode that last
     held a link, then 6, 1, 3, 4, 7
-    ([ymod-daemon.md](ymod-daemon.md)). `boa`'s starts over at every boot,
+    ([daemon.md](daemon.md)). `boa`'s starts over at every boot,
     which costs a host that links in 7 some 90 s each time, and takes a
     forced mode's SerDes link alone for a host.
 13. **SerDes modes carry the 2IY3 kernel's names** (`sgmii-phy`,
@@ -60,7 +60,7 @@ Settled by the coordinator (technical):
 16. **`odi system firmware install` takes only images built here, with no
     override.** An image without a valid manifest for this device is refused
     before anything is written, so a 2C3 image, a truncated file or a stock
-    backup never reaches the flash ([Firmware upgrade](ymod-upgrade.md)).
+    backup never reaches the flash ([Firmware upgrade](upgrade.md)).
     The way back to stock is the older odi firmware (from before manifests)
     or the bootloader.
 17. **`odi init` makes stock's two laser pin writes, and no other GPIO
@@ -88,14 +88,14 @@ Settled by the owner (PON health):
     `pon.recovery.stall` is 300 s, and the PON reset is stock `boa`'s:
     deActivate, an OMCI MIB reset, activate from O1, with the MIB reset
     sent to `omci_app`'s queue the way `omcicli` sends it, not by running
-    `omcicli` ([PON stall recovery](ymod-daemon.md#pon-stall-recovery)).
+    `omcicli` ([PON stall recovery](daemon.md#pon-stall-recovery)).
 19. **`/metrics` listens on port 9100** (`metrics.port`), Prometheus'
-    usual node port ([Prometheus /metrics](monitoring.md#prometheus-metrics)).
+    usual node port ([Prometheus /metrics](../monitoring.md#prometheus-metrics)).
 
 Settled for the trial guard, logging and time:
 
 20. **A trial whose `odi init` fails, for any reason, is not kept**: the
-    guard reboots to the committed bank ([The trial guard](ymod-upgrade.md#the-trial-guard)).
+    guard reboots to the committed bank ([The trial guard](upgrade.md#the-trial-guard)).
 21. **Keeping a bank stays a deliberate `odi system firmware install
     --commit`**: a healthy trial is never committed on its own.
 22. **odi's SD-IDs are `<name>@1187710599`** (`[gponDown@1187710599 ...]`,
@@ -106,12 +106,12 @@ Settled for the trial guard, logging and time:
     the log line name an event in the same space.
 23. **NTP is off until a server is set**: `ntp.servers` is empty by
     default. No public pool is baked in; the clock is the fake-hwclock until
-    the owner names a server ([Logging and time](monitoring.md#syslog)).
+    the owner names a server ([Logging and time](../monitoring.md#syslog)).
 24. **Syslog goes over UDP only**, no TCP (RFC 6587): the log ring already
     covers a receiver that is away for a while, and TCP would need a send
     queue per target and connection handling in RAM.
 25. **Safe mode takes `[log]` and `[snmp]` from `odi.toml`**, when they are
-    valid, and nothing else ([Safe mode](odi-cli.md#system-safe-mode)): without them the
+    valid, and nothing else ([Safe mode](../odi-cli.md#system-safe-mode)): without them the
     safe-mode alarm could not reach anyone.
 26. **`omci_app` stays off in safe mode**: the identity is in `odi.toml`, so
     on the defaults it could not register, and it would be one more thing
@@ -120,7 +120,7 @@ Settled for the trial guard, logging and time:
     row**, 3 by default; 0 turns it off (the boots are still counted and
     shown). The count is read from `odi.toml` at boot; when that file does
     not parse, the default 3 holds, not 0, so a broken config cannot switch
-    safe mode off ([Safe mode](odi-cli.md#system-safe-mode)).
+    safe mode off ([Safe mode](../odi-cli.md#system-safe-mode)).
 28. **`odi init` makes stock's unknown IPv4 multicast flood writes.** Last
     in its switch setup, the 2IY3's stock `startup` runs `diag l2-table set
     lookup-miss port 2 ip-mcast action flood-in-vlan`, then `port 0`
@@ -168,7 +168,7 @@ Settled by the owner (trial guard):
     daemon's SerDes search reads it (port 0 up AND the second read of
     `0x021a78` == `0x111`, stock boa's check). A trial that never links to the host is rolled back at
     `system.trial_timeout` with `no host link (<what the read saw>)` as
-    the reason ([The trial guard](ymod-upgrade.md#the-trial-guard)).
+    the reason ([The trial guard](upgrade.md#the-trial-guard)).
 32. **A trial is healthy only once `br0` has received a unicast frame to
     its own MAC within the guard window**, in addition to the five
     checks above. A frame counts only if the kernel delivered it to this
@@ -180,7 +180,7 @@ Settled by the owner (trial guard):
     `br0`, and the stick is unreachable with the link up. The tester sends
     traffic during the window (a ping is enough); a trial with no host
     sending rolls back with `no unicast to br0 (link up, <n> other
-    frames)` ([The trial guard](ymod-upgrade.md#the-trial-guard)).
+    frames)` ([The trial guard](upgrade.md#the-trial-guard)).
 
 Settled by the owner (login shell):
 
@@ -188,4 +188,4 @@ Settled by the owner (login shell):
     for its programmable completion and line editing; boot scripts,
     `odi`'s own commands and the `ttyS0` console keep ash, and safe mode
     logs in with ash. An image whose login shell could not run is refused
-    at build time ([Login shell](ymod-ssh.md)).
+    at build time ([Login shell](ssh.md)).

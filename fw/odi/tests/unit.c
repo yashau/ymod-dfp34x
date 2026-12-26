@@ -1064,7 +1064,7 @@ static void test_rtdrv(void)
 	      rt_calls[RT_RG_INTF_FIND].dir == 'g');
 	CHECK(rt_calls[RT_RG_ACL_FIND].opt == 13251 && rt_calls[RT_RG_ACL_FIND].len == 424 &&
 	      rt_calls[RT_RG_ACL_FIND].dir == 'g');
-	/* every call is proven: rtdrv.c, docs/rtdrv.md */
+	/* every call is proven: rtdrv.c, docs/models/dfp-34x-2iy3/kernel.md */
 	for (k = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
 		CHECK(rt_calls[k].verified == 1);

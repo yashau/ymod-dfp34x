@@ -5,7 +5,7 @@
  * has it, the /var directories, lo up): one busybox command each,
  * nothing config-dependent.
  * Then it runs `odi init` once, and inittab respawns `odi daemon` and
- * `odi sshd`. See docs/ymod-boot.md, "odi init and odi daemon". */
+ * `odi sshd`. See docs/design/boot.md, "odi init and odi daemon". */
 #ifndef ODI_BOOT_H
 #define ODI_BOOT_H
 

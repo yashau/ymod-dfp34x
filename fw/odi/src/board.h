@@ -78,7 +78,7 @@ int apply_l2(const struct cfg *from, const struct cfg *to, const struct rtio_rw 
  * c, ...) sets it again. */
 int l2_drift(const struct cfg *c, const struct rtio *ro);
 
-/* ---- the patched vendor files (docs/ymod-patches.md) ---- */
+/* ---- the patched vendor files (docs/models/dfp-34x-2iy3/patches.md) ---- */
 
 /* Before omci_app starts (not in safe mode): the patched copies of its
  * files that c wants mounted, and no others. Changes are logged on o

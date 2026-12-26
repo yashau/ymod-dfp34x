@@ -38,7 +38,7 @@ vid = 100                         # the service VLAN (example)
   voice, ...) it leaves the manual PVID off, so pin it. Only that VLAN
   reaches the router. `vid` is the PON-side VID; `odi show status`'s `pvid`
   and `vlan` lines show which VID is used and what the OLT expects
-  ([odi-toml.md](odi-toml.md#vlan)).
+  ([odi-toml.md](../odi-toml.md#vlan)).
 - `vlan.mode = "auto"`, second, and the only way to carry more than one
   VLAN: the OLT's rules as given, the router tags each VLAN it uses. The
   switch may strip the tag downstream, so that a WAN client on a VLAN
@@ -47,4 +47,4 @@ vid = 100                         # the service VLAN (example)
 ## Apply
 
 Set each key with `odi set <key> <value>`, then `odi config apply`: all of them
-are used from the next boot. Then reboot. Router side: [mikrotik.md](mikrotik.md).
+are used from the next boot. Then reboot. Router side: [mikrotik.md](../routers/mikrotik.md).

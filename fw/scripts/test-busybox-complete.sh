@@ -1,6 +1,6 @@
 #!/bin/sh
 # ash's Tab completion of odi's words (fw/busybox/odi-completion.patch),
-# and the login message ash prints in safe mode (docs/ymod-ssh.md, "Login
+# and the login message ash prints in safe mode (docs/design/ssh.md, "Login
 # message"), end to end: BusyBox with the patch and odi, both built for the host, and
 # an interactive ash driven through a pty (test-busybox-complete.py).
 # Runs in the builder container (fw/build.sh), after build-busybox.sh.

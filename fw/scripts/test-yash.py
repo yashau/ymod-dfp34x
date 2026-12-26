@@ -3,7 +3,7 @@ with each terminal type compiled into its libtinfo, history across
 sessions, and completion, yash's own and odi's (fw/yash/completion/odi)
 from the built odi's `odi __complete` (docs/odi-cli.md, "Shorthand and
 completion"), run under qemu-user like yash; and the login message
-(docs/ymod-ssh.md, "Login message") from the image's profile. Runs in the
+(docs/design/ssh.md, "Login message") from the image's profile. Runs in the
 builder container (fw/scripts/test-yash.sh); only os, re, sys and time,
 which the image's python3-minimal has.
 

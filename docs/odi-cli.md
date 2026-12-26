@@ -8,7 +8,7 @@ root over SSH or on the serial console. It reads the hardware directly
 |---|---|
 | Every config key: type, range, default, apply class | [odi-reference.md](odi-reference.md) (generated) |
 | `odi.toml`: format, files, one section per table | [odi-toml.md](odi-toml.md) |
-| Why it works the way it does | [custom-firmware.md](custom-firmware.md) (the design docs) |
+| Why it works the way it does | [the design docs](README.md#how-ymod-works) |
 
 ## Conventions
 
@@ -25,7 +25,7 @@ its pass while one holds it. Read-only commands (`show`, `probe`, `log`,
 
 `show` and `probe` never exec anything and never write (`show counters
 --clear` is the one exception). What proves the RTDRV calls they
-read through: [rtdrv.md](rtdrv.md).
+read through: [rtdrv.md](design/rtdrv.md).
 
 ## Summary
 
@@ -100,7 +100,7 @@ Tab completes file names as usual. Other commands complete as before.
 root's SSH login shell, yash, completes the same words through
 `/usr/share/yash/completion/odi`: a first Tab completes or lists the
 candidates with their descriptions, a second steps through them
-([Login shell](ymod-ssh.md)).
+([Login shell](design/ssh.md)).
 
 Shells get the candidates from `odi __complete <word>... <partial>`: the
 words typed so far (abbreviated ones too), then the word being completed
@@ -141,14 +141,14 @@ All `show` commands are read-only, except `counters --clear`.
 | `SAFE MODE` | first line, only in [safe mode](#system-safe-mode) |
 | `pon`, `alarms`, `pon link`, `serial` | ONU state, active PON alarms, signal and sync, the serial the PON MAC sends |
 | `rx power`, `tx power` | optics, dBm |
-| `host serdes` | the `LAN_SDS_MODE` that runs (`/proc/lan_sds/lan_sds_cfg`) and the configured `host.sds_mode`; for `auto` also whether the [search](ymod-daemon.md) has a link, and the mode kept for the next boot |
+| `host serdes` | the `LAN_SDS_MODE` that runs (`/proc/lan_sds/lan_sds_cfg`) and the configured `host.sds_mode`; for `auto` also whether the [search](design/daemon.md) has a link, and the mode kept for the next boot |
 | `host port` | whether the host port's MAC is forced, and to what |
 | `management` | `management.address` on `br0` or `br0.<vlan>` |
-| `mac table` | RG's learning limit on the LAN port |
-| `br0 port` | whether `eth0.2` is in `br0`, and how often `odi daemon` put it back ([br0's port](ymod-management.md#br0s-port)) |
+| `mac table` | the learning limit on the LAN port (RG's on the 2IY3) |
+| `br0 port` | whether `eth0.2` is in `br0`, and how often `odi daemon` put it back ([br0's port](design/management.md#br0s-port)) |
 | `vlan` | `vlan.mode`, and the upstream VLAN rule the OLT set for the LAN port |
 | `pvid` | only in `vlan.mode = "pvid"`: the VID in use and where it came from, see below |
-| `ext-vlan` | the OLT's ME 171 attach: `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
+| `ext-vlan` | this and the next three: the model's [patched binaries](models/dfp-34x-2iy3/patches.md) (2IY3). The OLT's ME 171 attach: `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
 | `rate-limit` | how `omci_app` turns the OLT's rate limits into meters: `max(CIR,PIR) (patched)`, or `CIR (stock ...)` |
 | `libomci` | whether the patched `libomci_mib` is mounted (rate limits on UNI join, pvid downstream untag) |
 | `pf_rg` | whether the `pf_rg` untag-write patch is loaded |
@@ -232,7 +232,7 @@ serial in the PON MAC         ABCDxxxxxxxx
 ### odi show pon
 
 The `pon`, `alarms`, `pon link`, `serial` lines of `status`, plus `recovery`:
-the [PON stall recovery](ymod-daemon.md#pon-stall-recovery) state, or
+the [PON stall recovery](design/daemon.md#pon-stall-recovery) state, or
 `(odi daemon not running)`.
 
 ### odi show optics
@@ -242,7 +242,7 @@ page), `optics-vendor` and `optics-part` from the optics' own EEPROM, then
 temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
 bytes in brackets). The temperature is the module's reading; stock `diag`
 prints a made-up one below 20 °C and from 50 °C up
-([rtdrv.md](rtdrv.md)).
+([rtdrv.md](design/rtdrv.md)).
 
 ### odi show omci
 
@@ -633,7 +633,7 @@ armed: the next boot tries bank 0 once; a power cycle after it returns to bank 1
 Once it works: odi system firmware install --commit
 ```
 
-Then `reboot`. The [trial guard](ymod-upgrade.md#the-trial-guard) reboots
+Then `reboot`. The [trial guard](design/upgrade.md#the-trial-guard) reboots
 back to the committed bank unless the trial is healthy within
 `system.trial_timeout`.
 
@@ -667,7 +667,7 @@ overall checksum, so a version does not prove the rest of the bank intact.
 `trial at the next boot` marks an armed bank.
 
 `olt version` is what `flash get OMCI_SW_VER1` (bank 0) or `OMCI_SW_VER2`
-(bank 1) answers `omci_app` ([versions](ymod-omci.md)); it says nothing about
+(bank 1) answers `omci_app` ([versions](design/omci.md)); it says nothing about
 the firmware on the bank.
 
 Guard states: `armed`, `stood down: the boot was healthy`, `stopped:
@@ -714,7 +714,7 @@ not need the serial console to undo.
   `odi config save` writes it. `config apply` is refused (the running
   config is the defaults on purpose).
 - SSH logins get BusyBox ash, not yash: `odi init` mounts
-  `/etc/odi/passwd.safe` over `/etc/passwd` ([Login shell](ymod-ssh.md)).
+  `/etc/odi/passwd.safe` over `/etc/passwd` ([Login shell](design/ssh.md)).
 - `odi system safe-mode off` sets the count to 0: the next boot uses
   `odi.toml` again. A healthy boot in safe mode does not clear the count,
   or a broken config would loop again.
@@ -772,8 +772,8 @@ odi probe [-v]
 Read-only RTDRV layout check: each `get` call with its sockopt number, raw
 reply and decoded value, plus the `diag` command that shows the same value for
 comparison. `-v` adds more raw output. Used to check the
-layouts ([ymod-stick-tests.md, Testing on a
-stick](ymod-stick-tests.md#testing-on-a-stick)).
+layouts ([stick-tests.md, Testing on a
+stick](design/stick-tests.md#testing-on-a-stick)).
 
 ```
 odi probe: read-only RTDRV gets; compare each decoded value with the diag command shown.
@@ -830,7 +830,7 @@ Run by the image's `rcS` and `inittab`, not by hand.
 A debug image (`ODI_DEBUG=1 fw/build-image.sh ...`) is for trial boots on a
 stick that may become unreachable: it keeps a boot log on the config partition,
 which the stock base can still read after a fallback. These commands exist only
-there ([first-flash.md, Debug image](first-flash.md#debug-image)):
+there ([first-flash.md, Debug image](models/dfp-34x-2iy3/first-flash.md#debug-image)):
 
 | Command | Does | Exit |
 |---|---|---|
