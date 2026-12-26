@@ -8,18 +8,27 @@ what is shared and what a model brings:
 | Shared | Per model |
 |---|---|
 | [the boot sequence](boot.md) | the forwarding engine's init, the kernel modules |
-| [the SerDes search](daemon.md) | the modes, what a mode needs or leaves behind, the EEPROM the host reads |
+| [the config](../odi-toml.md): keys, ranges, defaults, what is refused | how a setting is carried out |
+| [the SerDes search](daemon.md) and the modes' names | what a mode needs or leaves behind, the EEPROM the host reads |
 | [management on `br0`](management.md) | what lets it reach the CPU through the switch |
 | [the VLAN modes](vlan.md) | the patched vendor binaries they need |
 | [the image](image.md) | the files kept from stock, sizes, RAM |
 | [the RTDRV calls](rtdrv.md) | the proof that this kernel takes them |
+
+**One `odi.toml` is valid on every model.** The board decides how a setting is
+carried out, never whether it is valid, so a file moves from one stick to
+another as it is. What one model's engine can't take is refused on all of
+them: `management.vlan` on 4000..4002, 4005, 4009 and 4012..4017 is, for the
+2IY3's RG. The code that checks values does not include `board.h`;
+`tools/test-models.sh` fails if it does.
 
 The supported model is the [DFP-34X-2IY3](../models/dfp-34x-2iy3/README.md).
 
 ## The 2C3 against the 2IY3
 
 What two sticks of one family can differ in, from the DFP-34X-2C3's stock
-rootfs (`V1.0-220923`). The 2C3 is not supported.
+rootfs (`V1.0-220923`) and kernel (Linux 2.6.30.9 #141). The 2C3 is not
+supported.
 
 The 2C3's `librtk.so` is the 2IY3's minus the 177 `rtk_rg_*` calls (no RG
 engine on the 2C3, `pf_rtk.ko` instead of `pf_rg.ko`); the 1,005 common calls
@@ -58,25 +67,22 @@ What the 2C3 has that the 2IY3 has not, and the other way round:
 ### SerDes modes
 
 Both sticks' `boa` write 1, 3, 4 and 7 to `/proc/lan_sds/lan_sds_cfg` and step
-through them every 21 s without a host link. The 2IY3's values come from
-[its kernel](../models/dfp-34x-2iy3/serdes.md#serdes-modes-lan_sds_mode); no 2C3
-kernel has been read, and neither `librtk.so` has an enum for them.
+through them every 21 s without a host link. The values mean the same on both:
+the 2C3 kernel's `LAN_SDS_MODE` code (0x8018089c) is
+[the 2IY3's](../models/dfp-34x-2iy3/serdes.md#serdes-modes-lan_sds_mode)
+(0x8018d7b8) instruction for instruction, linked addresses aside, and so is its
+table of names (0x802b4f30).
 
-| Value | odi name | Evidence in the 2C3 rootfs |
+| Value | odi name | What the 2C3 rootfs says of it |
 |---|---|---|
-| 0 | none | `configd` default (the hs override normally replaces it); effect unconfirmed |
+| 0 | none | `configd` default (the hs override normally replaces it); turns the SerDes off |
 | 1 | `1000base-x` | `boa`: "change to fiber mode", with the same register write |
-| 2 | `sgmii-phy` | none: the 2IY3's name |
+| 2 | `sgmii-phy` | nothing |
 | 3 | `sgmii-mac` | `boa`: "change to sgmii mode" |
 | 4 | `hisgmii-phy` | `boa` cycles to it, printing "change to sgmii force mode" first, and shows no 2500 speed |
-| 5 | `hisgmii-mac` | none: the 2IY3's name |
-| 6 | `2500base-x` | none: the 2IY3's name |
+| 5 | `hisgmii-mac` | nothing |
+| 6 | `2500base-x` | nothing |
 | 7 | `sgmii-force` | `boa`: "change to sgmii force mode"; a 2C3 set to 1 was seen running 7 |
 
-The 2C3 `boa` prints no speed, so nothing in its rootfs says which value, if
-any, runs the host link at 2.5G; its `diag` does list a 2.5G MAC force
-ability. Confidence for 2.5G on the 2C3: low until tested, and that its
-values mean what the 2IY3's do is an assumption for 2, 4, 5 and 6.
-
-What it does with 0 is read with `cat /proc/lan_sds/lan_sds_cfg` on a 2C3 whose
-hs XML lacks the key.
+As on the 2IY3, 4, 5 and 6 are the 2.5G modes. No host link at 2.5G has been
+tested on a 2C3.

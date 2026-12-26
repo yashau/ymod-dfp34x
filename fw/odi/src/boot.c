@@ -119,26 +119,27 @@ static int step_config_fs(const struct hw *h, FILE *o)
 /* What an odi.toml written by an older odi may hold, said once at boot
  * so the rest of it still runs. Keys this odi no longer has load as
  * unknown keys: kept in the file, ignored, listed by `odi config show`.
- * A management.vlan this odi refuses (one RG keeps: its LAN interface
- * add fails there, so management never came up on it) would otherwise
- * fail validation and drop the whole file, management.address with it;
- * this boot runs management untagged instead. odi.toml keeps the VLAN
- * until the next `odi config save`, which writes what runs. */
+ * A management.vlan this odi refuses (a reserved one: on the 2IY3 RG's
+ * LAN interface add fails there, so management never came up on it)
+ * would otherwise fail validation and drop the whole file,
+ * management.address with it; this boot runs management untagged
+ * instead. odi.toml keeps the VLAN until the next `odi config save`,
+ * which writes what runs. */
 static void stale_keys(struct cfg *c, FILE *o)
 {
 	long long vid = cfg_int(c, K("management.vlan"));
-	const char *use = rt_rg_vlan_use(vid);
+	const char *use = mgmt_vlan_reserved(vid);
 	int i;
 
 	for (i = 0; i < c->nunk; i++)
 		fprintf(o, "odi init:   odi.toml: unknown key %s, ignored (kept in the file)\n",
 			c->unk[i].path);
 	if (use) {
-		fprintf(
-		    o,
-		    "odi init:   odi.toml: management.vlan %lld is %s; management runs untagged "
-		    "this boot\n",
-		    vid, use);
+		fprintf(o,
+			"odi init:   odi.toml: management.vlan %lld is reserved (%s); management "
+			"runs untagged "
+			"this boot\n",
+			vid, use);
 		cfg_unset(c, K("management.vlan"));
 	}
 }

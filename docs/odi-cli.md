@@ -195,7 +195,7 @@ In `pvid` mode the `pvid` line follows `vlan.vid`
 | `vid 66 (from the OLT, rule 128)` | `vlan.vid = 0`: the OLT's rule 128 gives 66, and `omci_app`'s manual rule for it is there (`from the OLT` alone: from `odi.pvid`, its rule not read this boot) |
 | `vid 66 (pinned; OLT agrees)` | `vlan.vid = 66`, and the manual rule is there |
 | `vid 66 (pinned; OLT now says 67, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`ymodVlanVid` mismatch) |
-| `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or RG's) |
+| `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or reserved) |
 | `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard or a MAC trial (`ymodVlanVid` waiting) |
 | `vid 66: its rule is missing; reading the OLT's (manual PVID off for now)` | a learning cycle, about 10 s |
 | `vid 67 (from the OLT, rule 128): set, not checked yet` | set live; the next scan, 10 s later, checks it |
@@ -501,7 +501,7 @@ covers the lockout traps in [AGENTS.md](../AGENTS.md#lockout-traps):
 
 | Trap | Guard |
 |---|---|
-| VLAN filtering enabled while port 0's PVID is 0 | `odi` never enables VLAN filtering on its own; in pvid mode with no VID known `omci_app` runs with its manual PVID off, as in auto, and `management.vlan` or an RG VLAN is never taken as the OLT's VID |
+| VLAN filtering enabled while port 0's PVID is 0 | `odi` never enables VLAN filtering on its own; in pvid mode with no VID known `omci_app` runs with its manual PVID off, as in auto, and `management.vlan` or a reserved VLAN is never taken as the OLT's VID |
 | A `LAN_SDS_MODE` the host can't link with | the default is `auto`, which keeps searching; any change to `host.sds_mode` needs `--confirm <time>` and is reboot-class: the old mode comes back on the following boot if nobody confirms |
 | `ELAN_MAC_ADDR` without a matching `MAC_KEY` | `identity.mac` and `mac_key` are editable but must change together (both `auto` or both set), only with `--confirm`; in the trial boot, if `omci_app` is gone at three checks in a row (it exits on `mac_check fail`), `odi` restores the old startup config and reboots |
 | Management address, SSH keys | live + confirm |

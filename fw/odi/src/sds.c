@@ -6,7 +6,6 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "board.h"
 #include "reg.h"
 #include "util.h"
 
@@ -24,6 +23,11 @@ int sds_auto_mode(int mode)
 		if (sds_list[k] == mode)
 			return 1;
 	return 0;
+}
+
+int sds_forced(int mode)
+{
+	return mode >= 4 && mode <= 7;
 }
 
 /* The port link says nothing about the host. */

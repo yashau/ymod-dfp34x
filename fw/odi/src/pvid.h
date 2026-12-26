@@ -38,7 +38,7 @@
  *   - a VID that does not take effect is an event, and no further
  *     change is made this boot (it is used from the next one);
  *   - no rule, rules with several VIDs, or a VID that is
- *     management.vlan or RG's: an event, and the last known VID stays.
+ *     management.vlan or reserved: an event, and the last known VID stays.
  *   - a learning cycle that is due but must wait (PV_CYCLE, or a trial)
  *     is an event at once: only the cycle waits;
  *   - a scan whose dump was not read whole says nothing: it counts for no
@@ -84,7 +84,7 @@ struct pv_scan {
  * as is) its filter C-VID; -1 none (untagged as is). */
 int pv_rule_vid(const struct l2rule *r);
 /* Whether v can be the PVID: 1..4094, not mgmt (management.vlan) and
- * none of RG's VLANs. */
+ * none of the reserved ones (mgmt_vlan_reserved()). */
 int pv_usable(int v, int mgmt);
 /* A scan (r, n as l2_scan_end gives them, whole as l2_scan_set) made
  * while omci_app's manual PVID was cur (0 off). */

@@ -4,8 +4,8 @@
 
 Stock `boa` writes 1, 3, 4 and 7 to `/proc/lan_sds/lan_sds_cfg`. The table is
 the kernel's (`V1.1.4-250620`): the name table at `0x806b50f0` and the setter
-at `0x8018d7b8`. `librtk.so` has no enum for these values. Another model's
-values are its own ([what differs](../../design/models.md#serdes-modes)).
+at `0x8018d7b8`. `librtk.so` has no enum for these values. They mean
+the same on the 2C3 ([what differs](../../design/models.md#serdes-modes)).
 
 | Value | odi name | Kernel name | SerDes mode field | MAC | `boa` |
 |---|---|---|---|---|---|

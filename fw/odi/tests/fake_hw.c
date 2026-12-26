@@ -136,7 +136,7 @@ static uint8_t cvlan_gone[4096];
 static int cvlan_is(uint32_t vid)
 {
 	return getenv("FAKE_PROVISIONED") && vid < 4096 && vid != 4002 && vid != 4008 &&
-	       (vid == RT_RG_LAN_VLAN || !rt_rg_vlan_use(vid)) && !cvlan_gone[vid];
+	       (vid == RT_RG_LAN_VLAN || !mgmt_vlan_reserved(vid)) && !cvlan_gone[vid];
 }
 
 /* With $FAKE_PROVISIONED, what RG's LAN interfaces do to the switch (2IY3

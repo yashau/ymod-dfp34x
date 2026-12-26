@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "board.h"
 #include "util.h"
 
 int pv_rule_vid(const struct l2rule *r)
@@ -16,7 +15,7 @@ int pv_rule_vid(const struct l2rule *r)
 
 int pv_usable(int v, int mgmt)
 {
-	return v >= 1 && v <= 4094 && v != mgmt && !rt_rg_vlan_use(v);
+	return v >= 1 && v <= 4094 && v != mgmt && !mgmt_vlan_reserved(v);
 }
 
 static void classify(const struct l2rule *r, int n, int cur, int mgmt, struct pv_scan *s)
@@ -378,7 +377,7 @@ static size_t why_text(const struct pvid *p, char *b, size_t cap, size_t o)
 	if (p->why == PVS_MANY)
 		return put(b, cap, o, "the OLT's rules give %d VIDs", p->why_vid);
 	if (p->why == PVS_BAD && p->why_vid >= 0)
-		return put(b, cap, o, "the OLT's VID %d is management.vlan or RG's", p->why_vid);
+		return put(b, cap, o, "the OLT's VID %d is management.vlan or reserved", p->why_vid);
 	if (p->why == PVS_BAD)
 		return put(b, cap, o, "the OLT's rule passes untagged frames as is");
 	return put(b, cap, o, "no OLT rule for the LAN port");
