@@ -166,7 +166,9 @@ A new model needs:
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
 - its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares.
   The rest of `fw/odi/src` is shared and calls no other hardware code of a
-  model's own;
+  model's own. The board carries settings out and never decides whether one is
+  valid: one `odi.toml` is good on every model
+  ([What differs between models](../docs/design/models.md));
 - its docs, `docs/models/<model>/`, with a `README.md`: status, stock base, how to
   tell the stick, what is its own; and its line in the index
   ([docs/README.md](../docs/README.md)) and in the top README's hardware table;
@@ -176,7 +178,8 @@ A new model needs:
 `tools/flash-inactive-bank.sh` runs alone on the stick, so it carries its own
 copy of the kernel build and stock version;
 `tools/test-flash-inactive-bank.sh` compares them with `model.conf`, and
-`tools/test-models.sh` tests the selection. CI finds the models by their
+`tools/test-models.sh` tests the selection, and that the code that checks a
+config includes no board header. CI finds the models by their
 `model.conf` ([Checking odi](#checking-odi)).
 
 ## Checking odi
