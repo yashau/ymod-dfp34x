@@ -11,7 +11,7 @@ hardware. `model.conf` names the file behind each:
 |---|---|
 | [the boot sequence](boot.md) | the forwarding engine's init, the kernel modules |
 | [the config](../odi-toml.md): keys, ranges, defaults, what is refused | how a setting is carried out |
-| [the SerDes search](daemon.md) and the modes' names | what a mode needs or leaves behind, the EEPROM the host reads |
+| [the SerDes search](daemon.md), the modes, their names and writes | the EEPROM the host reads |
 | [management on `br0`](management.md) | what lets it reach the CPU through the switch |
 | [the VLAN modes](vlan.md) | the patched vendor binaries they need |
 | [the image](image.md) | the files kept from stock, sizes, RAM |

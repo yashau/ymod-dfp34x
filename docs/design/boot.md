@@ -58,9 +58,9 @@ In order:
 6. **Host SerDes.** Write `host.sds_mode` to `/proc/lan_sds/lan_sds_cfg`. For
    `auto` that is the search's first mode: 6 for the short 2.5G try, or the
    2.5G mode an earlier boot kept ([the search](daemon.md)); its time goes to
-   `/var/run/odi/host-sds`, where `odi daemon` goes on from. On the 2IY3 a
-   fixed `1000base-x` (1) is followed by register `0x021808 = 0x70e0`, as
-   `boa`'s "change to fiber mode" makes it, and then 1 goes to
+   `/var/run/odi/host-sds`, where `odi daemon` goes on from. A fixed
+   `1000base-x` (1) is followed by register `0x021808 = 0x70e0`, as `boa`'s
+   "change to fiber mode" makes it. On the 2IY3, 1 then goes to
    `/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does next; don't start
    `sfpapp` ([SFP emulation](../models/dfp-34x-2iy3/serdes.md#sfp-emulation)).
 7. **Banks.** `odi` writes no U-Boot variable at boot. Stock `chk_swver.sh`
