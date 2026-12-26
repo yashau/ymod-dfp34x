@@ -149,6 +149,34 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	 * `rg add/get softwareSourceAddrLearningLimit`. The get matched diag
 	 * on a 2IY3 (port 0: -1, action 2). */
 	[RT_RG_SALIMIT_GET] = { "rtk_rg_softwareSourceAddrLearningLimit_get", 'g', 13275, 12, 1 },
+	/* odi show pon and odi show counters gpon. Kernel: the 2IY3's code run
+	 * on these bytes settles option, length and offsets; both sticks'
+	 * librtk.so and kernels have the same code. No stick has shown odi's
+	 * values yet, so they print as [unverified]. */
+	/* kernel 80169884: 8018102c switches on the type @0; the counters @4 */
+	[RT_GPON_CTR_GET] = { "rtk_gpon_globalCounter_get", 'g', 12545, 52, 0 },
+	/* kernel 80169934: 80180e3c; type 2 only, 0 and 1 answer zeroes */
+	[RT_GPON_TCONT_CTR_GET] = { "rtk_gpon_tcontCounter_get", 'g', 12547, 16, 0 },
+	/* kernel 801699dc: 80180b44; types 0..3, flows 0..127 */
+	[RT_GPON_FLOW_CTR_GET] = { "rtk_gpon_flowCounter_get", 'g', 12549, 24, 0 },
+	/* kernel 801825c0, 80188988: the driver's flow table; columns from diag
+	 * (549088) and the kernel's own table (8017fac4) */
+	[RT_GPON_DSFLOW_GET] = { "rtk_gpon_dsFlow_get", 'g', 12523, 20, 0 },
+	/* kernel 801823b0, 80187eac: the same, the T-CONT @0xc (8017f8e4) */
+	[RT_GPON_USFLOW_GET] = { "rtk_gpon_usFlow_get", 'g', 12524, 20, 0 },
+	/* kernel 80181934: the driver's RDI word */
+	[RT_GPON_RDI_GET] = { "rtk_gpon_rdi_get", 'g', 12531, 4, 0 },
+	/* kernel 801806d8: bit 2 of 0x701008; 80180634: bit 2 of 0x705008 */
+	[RT_GPON_DSFEC_GET] = { "rtk_gpon_dsFecSts_get", 'g', 12536, 4, 0 },
+	[RT_GPON_USFEC_GET] = { "rtk_gpon_usFecSts_get", 'g', 12557, 4, 0 },
+	/* kernel 8017ef8c: the BER timer's period, in ms (80186ad0) */
+	[RT_GPON_BER_GET] = { "rtk_gpon_berInterval_get", 'g', 12556, 4, 0 },
+	/* kernel 8017e3e8: two words the driver's interrupt counts up */
+	[RT_GPON_ROGUE_GET] = { "rtk_gpon_rogueSdCnt_get", 'g', 12559, 8, 0 },
+	/* kernel 8013726c: a queue the PON scheduler lacks answers 0x1c */
+	[RT_PON_QUEUE_GET] = { "rtk_ponmac_queue_get", 'g', 11319, 100, 0 },
+	/* kernel 80137020 */
+	[RT_PON_FLOWQ_GET] = { "rtk_ponmac_flow2Queue_get", 'g', 11320, 100, 0 },
 	/* kernel 801729c0: takes no argument; drops and raises two SerDes reset fields
 	 * (8013760c) */
 	[RT_CDR_RESET] = { "rtk_ponmac_serdesCdr_reset", 's', 11325, 100, 1 },
@@ -801,6 +829,180 @@ void rt_enc_macforce_st_set(uint8_t *buf, int port, int enable)
 	rt_enc(buf, RT_MACFORCE_ST_SET);
 	rt_put32(buf, (uint32_t)port);
 	rt_put32(buf + 0x18, (uint32_t)enable);
+}
+
+const char *const rt_gpon_groups[RT_GPON_NGROUPS] = {
+	"active", "ds-phy", "ds-plm", "ds-bw",  "ds-gem", "ds-eth",  "ds-omci",
+	"us-phy", "us-dbr", "us-plm", "us-gem", "us-eth", "us-omci",
+};
+
+/* gpon_globalCounter_get (958f0): type @0, the 48 bytes @4. The fields
+ * and names are those of the kernel's rtk_gpon_globalCounter_show
+ * (80181228); running the get on numbered registers gave the widths. The
+ * driver fills nothing in for us-eth. */
+const struct rt_gpon_ctr rt_gpon_ctrs[] = {
+	{ "serial number requests", 0, 0, 2 },
+	{ "ranging requests", 0, 2, 2 },
+	{ "BIP error blocks", 1, 16, 4 },
+	{ "BIP error bits", 1, 20, 4 },
+	{ "FEC corrected bits", 1, 0, 4 },
+	{ "FEC corrected bytes", 1, 4, 4 },
+	{ "FEC corrected codewords", 1, 8, 4 },
+	{ "FEC uncorrected codewords", 1, 12, 4 },
+	{ "superframe LOS", 1, 24, 2 },
+	{ "PLEN fail", 1, 26, 2 },
+	{ "PLEN correct", 1, 28, 4 },
+	{ "PLOAMs received", 2, 0, 4 },
+	{ "PLOAM CRC errors", 2, 8, 2 },
+	{ "PLOAMs processed", 2, 10, 2 },
+	{ "PLOAM overflows", 2, 12, 2 },
+	{ "unknown PLOAMs", 2, 14, 2 },
+	{ "BW maps received", 3, 0, 4 },
+	{ "BW map CRC errors", 3, 4, 2 },
+	{ "BW map overflows", 3, 6, 2 },
+	{ "invalid BW maps 0", 3, 8, 2 },
+	{ "invalid BW maps 1", 3, 10, 2 },
+	{ "GEM LOS", 4, 0, 4 },
+	{ "HEC corrected", 4, 4, 4 },
+	{ "idle GEM frames", 4, 8, 4 },
+	{ "non-idle GEM frames", 4, 12, 4 },
+	{ "over interleave", 4, 16, 4 },
+	{ "GEM length mismatches", 4, 20, 2 },
+	{ "multi-flow matches", 4, 22, 2 },
+	{ "unicast frames", 5, 0, 4 },
+	{ "multicast frames", 5, 4, 4 },
+	{ "multicast forwarded", 5, 8, 4 },
+	{ "multicast leaked", 5, 12, 4 },
+	{ "FCS errors", 5, 16, 4 },
+	{ "OMCI received", 6, 0, 4 },
+	{ "OMCI CRC errors", 6, 4, 4 },
+	{ "OMCI dropped", 6, 8, 4 },
+	{ "OMCI processed", 6, 12, 4 },
+	{ "OMCI bytes", 6, 16, 4 },
+	{ "burst overheads sent", 7, 0, 2 },
+	{ "DBRu sent", 8, 0, 2 },
+	{ "PLOAMs sent", 9, 0, 2 },
+	{ "PLOAMs processed", 9, 2, 2 },
+	{ "urgent sent", 9, 4, 2 },
+	{ "urgent processed", 9, 6, 2 },
+	{ "normal sent", 9, 8, 2 },
+	{ "normal processed", 9, 10, 2 },
+	{ "serial number sent", 9, 12, 2 },
+	{ "no message sent", 9, 14, 2 },
+	{ "GEM blocks", 10, 0, 2 },
+	{ "GEM bytes", 10, 4, 4 },
+	{ "OMCI processed", 12, 8, 4 },
+	{ "OMCI sent", 12, 20, 4 },
+	{ "OMCI bytes", 12, 24, 4 },
+};
+const int rt_gpon_nctrs = (int)(sizeof(rt_gpon_ctrs) / sizeof(rt_gpon_ctrs[0]));
+
+void rt_enc_gpon_ctr(uint8_t *buf, int group)
+{
+	rt_enc(buf, RT_GPON_CTR_GET);
+	rt_put32(buf, (uint32_t)group);
+}
+
+uint32_t rt_dec_gpon_ctr(const uint8_t *buf, const struct rt_gpon_ctr *c)
+{
+	const uint8_t *p = buf + 4 + c->off;
+
+	return c->size == 2 ? (uint32_t)p[0] << 8 | p[1] : rt_be32(p);
+}
+
+/* gpon_flowCounter_get (95664): flow @0, type @4, the 16 bytes @8. The
+ * upstream GEM byte count is a u64 @0x10, the rest are words. */
+void rt_enc_flow_ctr(uint8_t *buf, int flow, enum rt_flow_ctr type)
+{
+	rt_enc(buf, RT_GPON_FLOW_CTR_GET);
+	rt_put32(buf, (uint32_t)flow);
+	rt_put32(buf + 4, (uint32_t)type);
+}
+
+void rt_dec_flow_ctr(const uint8_t *buf, enum rt_flow_ctr type, uint64_t v[2])
+{
+	v[0] = rt_be32(buf + 8);
+	v[1] = type == RT_FLOW_US_GEM ? (uint64_t)rt_be32(buf + 0x10) << 32 | rt_be32(buf + 0x14)
+				      : rt_be32(buf + 0xc);
+}
+
+/* gpon_tcontCounter_get (957a4): T-CONT @0, type @4 (2, idle bytes), a
+ * u64 @8. */
+void rt_enc_tcont_ctr(uint8_t *buf, int tcont)
+{
+	rt_enc(buf, RT_GPON_TCONT_CTR_GET);
+	rt_put32(buf, (uint32_t)tcont);
+	rt_put32(buf + 4, 2);
+}
+
+uint64_t rt_dec_tcont_ctr(const uint8_t *buf)
+{
+	return (uint64_t)rt_be32(buf + 8) << 32 | rt_be32(buf + 0xc);
+}
+
+/* gpon_dsFlow_get (93a00) and usFlow_get (938ec): flow @0; GEM port @4,
+ * type @8, then multicast @0xc and AES @0x10, or the T-CONT @0xc. */
+void rt_enc_gpon_flow(uint8_t *buf, enum rt_call c, int flow)
+{
+	rt_enc(buf, c);
+	rt_put32(buf, (uint32_t)flow);
+}
+
+void rt_dec_gpon_flow(const uint8_t *buf, enum rt_call c, struct rt_gpon_flow *f)
+{
+	memset(f, 0, sizeof(*f));
+	f->port = rt_be32(buf + 4);
+	f->type = rt_be32(buf + 8);
+	if (c == RT_GPON_USFLOW_GET) {
+		f->tcont = rt_be32(buf + 0xc);
+	} else {
+		f->multicast = rt_be32(buf + 0xc);
+		f->aes = rt_be32(buf + 0x10);
+	}
+}
+
+/* diag's diagStr_gponFlowType */
+const char *rt_gpon_flow_type(uint32_t type)
+{
+	return type == 0 ? "OMCI" : type == 1 ? "ETH" : type == 2 ? "TDM" : "?";
+}
+
+/* ponmac_flow2Queue_get (a21d8): flow @0x1c; scheduler @0, queue @4. */
+void rt_enc_flowq(uint8_t *buf, int flow)
+{
+	rt_enc(buf, RT_PON_FLOWQ_GET);
+	rt_put32(buf + 0x1c, (uint32_t)flow);
+}
+
+void rt_dec_flowq(const uint8_t *buf, uint32_t *sched, uint32_t *queue)
+{
+	*sched = rt_be32(buf);
+	*queue = rt_be32(buf + 4);
+}
+
+/* ponmac_queue_get (a22c0): scheduler @0, queue @4; CIR @8, PIR @0xc,
+ * type @0x10 (diagStr_queueType: 0 WFQ, 1 strict), weight @0x14. */
+void rt_enc_pon_queue(uint8_t *buf, uint32_t sched, uint32_t queue)
+{
+	rt_enc(buf, RT_PON_QUEUE_GET);
+	rt_put32(buf, sched);
+	rt_put32(buf + 4, queue);
+}
+
+void rt_dec_pon_queue(const uint8_t *buf, struct rt_pon_queue *q)
+{
+	q->cir = rt_be32(buf + 8);
+	q->pir = rt_be32(buf + 0xc);
+	q->strict = rt_be32(buf + 0x10);
+	q->weight = rt_be32(buf + 0x14);
+}
+
+uint32_t rt_eqd_bits(uint32_t eqd_reg, uint32_t fixed_reg)
+{
+	uint32_t v = (eqd_reg >> 24 & 7) * RT_US_FRAME_BITS + (eqd_reg & 0x3ffff);
+	uint32_t fixed = fixed_reg & 0xff80;
+
+	return v > fixed ? v - fixed : 0;
 }
 
 /* SFF-8472 A2h scaling; librtk's _get_data_by_type does the same for

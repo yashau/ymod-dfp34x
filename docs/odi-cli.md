@@ -24,7 +24,7 @@ its pass while one holds it. Read-only commands (`show`, `probe`, `log`,
 `version`, `config show|diff|keys`) take no lock.
 
 `show` and `probe` never exec anything and never write (`show counters
---clear` is the one exception). What proves the RTDRV calls they
+--clear` is the one exception; `show counters gpon` clears what it reads). What proves the RTDRV calls they
 read through: [rtdrv.md](design/rtdrv.md).
 
 ## Summary
@@ -33,6 +33,7 @@ read through: [rtdrv.md](design/rtdrv.md).
 |---|---|---|
 | [show](#show) | `odi show [status\|system\|identity\|pon\|optics\|omci\|time]` | no |
 | | `odi show counters [lan\|pon] [--all] [--clear]` | `--clear` resets counters |
+| | `odi show counters gpon [<group>] [--all] [--clear]` | reading clears the counters |
 | | `odi show dns [<name>]` | no |
 | [log](#log) | `odi log [-f] [-n <lines>]` | no |
 | [set](#set-and-unset) | `odi set <key> <value>...`, `odi unset <key>` | pending config only |
@@ -233,9 +234,29 @@ serial in the PON MAC         ABCDxxxxxxxx
 
 ### odi show pon
 
-The `pon`, `alarms`, `pon link`, `serial` lines of `status`, plus `recovery`:
-the [PON stall recovery](design/daemon.md#pon-stall-recovery) state, or
-`(odi daemon not running)`.
+The `pon`, `alarms`, `pon link`, `serial` lines of `status`, then:
+
+| Line | Meaning |
+|---|---|
+| `ds fec`, `us fec` | FEC downstream and upstream, as the OLT set it |
+| `rdi` | whether the ONU reports a remote defect to the OLT |
+| `eqd` | the equalisation delay the OLT gave at ranging; `none` before it |
+| `ber check` | the period of the driver's bit error check, which raises SF and SD. The driver has no call that reads the two thresholds |
+| `rogue sd` | bursts whose transmitter signal detect was too long or did not match the grant, since the GPON driver started |
+| `us flow N` | an upstream GEM flow: GEM port, T-CONT, and its PON queue as scheduler/queue |
+| `ds flow N` | a downstream GEM flow: GEM port, `multicast`, `aes` (encrypted) |
+| `recovery` | the [PON stall recovery](design/daemon.md#pon-stall-recovery) state, or `(odi daemon not running)` |
+
+```
+ds fec      on  [unverified]
+us fec      off  [unverified]
+rdi         not sent  [unverified]
+eqd         156264 bits, 125.6 us  [unverified]
+ber check   every 1000 ms  [unverified]
+rogue sd    0 too long, 0 mismatch  [unverified]
+us flow 1   gem port 1001 ETH, t-cont 8, queue 8/0 strict, cir 0 pir 1048568 kbit/s  [unverified]
+ds flow 1   gem port 1001 ETH, aes  [unverified]
+```
 
 ### odi show optics
 
@@ -288,11 +309,39 @@ Port MIB counters of the LAN (host) and PON ports, one column per port (both
 by default). Without `--all`: octets, unicast/multicast/broadcast packets,
 discards, drop events, FCS, oversize and undersize. `--all`: every counter the chip keeps.
 `--clear` then resets the named ports' counters (`lan counters cleared`).
-Switch port counters are not clear-on-read.
+Switch port counters are not clear-on-read; the GPON ones are.
 
 ```
 counter                                            lan                 pon
 ifInOctets                                     1234567             7654321
+...
+```
+
+### odi show counters gpon [<group>] [--all] [--clear]
+
+The GPON MAC's counters since they were last read: reading one clears it
+([rtdrv.md](design/rtdrv.md#gpon-counters)). `<group>`: `active`, `ds-phy`,
+`ds-plm`, `ds-bw`, `ds-gem`, `ds-eth`, `ds-omci`, `us-phy`, `us-dbr`,
+`us-plm`, `us-gem`, `us-eth` (the driver keeps none) or `us-omci`; all of them
+by default. `--all` adds the Ethernet frames of each GEM flow and the idle
+bytes of each T-CONT in use.
+
+Something else on the stick counts from two sets, so a plain read leaves them
+alone and only `--clear` reads them:
+
+- `ds-phy` (BIP, FEC): the driver's bit error check (SF, SD, RDI, and the REI
+  it sends to the OLT) and the OLT's FEC history. The check clears the BIP and
+  uncorrected-codeword counts itself every period (`ber check` in
+  `odi show pon`), so those show at most one period's worth.
+- GEM blocks and bytes per flow, with `--all`: the OLT's GEM port history.
+
+What `--clear` takes is missing from the next check or history interval.
+`odi show counters gpon ds-phy` without it fails with exit status 1.
+
+```
+GPON counters since the last read, which cleared them  [unverified]
+ds-plm      PLOAMs received                              1234
+ds-plm      PLOAM CRC errors                                0
 ...
 ```
 

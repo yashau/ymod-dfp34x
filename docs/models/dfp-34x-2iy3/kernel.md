@@ -14,6 +14,16 @@ stays a run-time question.
 |---|---|---|
 | `rtk_ponmac_mode_get` | 80166fa8 | the mode the last `rtk_ponmac_mode_set` gave (806f0eb4); GPON is 0 (80183860) |
 | `rtk_ponmac_linkState_get` | 80167004 | in GPON mode sd is no LOS, sync neither LOS nor LOM, from register 0x701008 (801376b4) |
+| `rtk_gpon_globalCounter_get` | 80169884 | the type @0 picks the group (8018102c); numbered registers came back in the fields the kernel's own `rtk_gpon_globalCounter_show` (80181228) names |
+| `rtk_gpon_tcontCounter_get` | 80169934 | type 2 reads the T-CONT's u64 at 0x706c00 + 8n; 0 and 1 answer 0 |
+| `rtk_gpon_flowCounter_get` | 801699dc | types 0..3, flows 0..127 (80180b44); upstream bytes are the u64 at 0x706800 + 8n less 5 a block |
+| `rtk_gpon_usFlow_get`, `rtk_gpon_dsFlow_get` | 801823b0, 801825c0 | the driver's flow tables in the order its own listing prints them (8017f8b4, 8017fa94); a flow not set up is 1 |
+| `rtk_gpon_rdi_get` | 80181934 | the driver's RDI word |
+| `rtk_gpon_dsFecSts_get`, `rtk_gpon_usFecSts_get` | 801806d8, 80180634 | bit 2 of 0x701008 and of 0x705008 |
+| `rtk_gpon_berInterval_get` | 8017ef8c | the BER timer's period in ms (80186ad0) |
+| `rtk_gpon_rogueSdCnt_get` | 8017e3e8 | two words the interrupt handler counts up (80184918, 80184978); the read leaves them |
+| `rtk_ponmac_queue_get` | 80166eb0 | the queue's settings (8013726c); a queue the scheduler lacks is 0x1c |
+| `rtk_ponmac_flow2Queue_get` | 80166f04 | the flow's scheduler and queue (80137020) |
 | `rtk_port_macForceAbility_get/set` | 80168848, 801739f0 | port 0's ability word at 0x180 (80116a9c, 80116264) |
 | `rtk_port_macForceAbilityState_get/set` | 80168898, 80173a5c | 0x1b4: the get is 1 when the word is not 0 (80117750), the set writes 0xfff or 0 (801177b8) |
 | `rtk_switch_deviceInfo_get` | 80166a00 | the meter count @0xb4 is 16, the learning maximum @0x160 1088; meter 16 and a limit of 1089 are refused |

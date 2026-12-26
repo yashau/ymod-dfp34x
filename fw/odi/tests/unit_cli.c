@@ -326,29 +326,22 @@ struct pos {
 static struct sib sibs[512];
 static int nsibs, npaths, nmixed;
 
-static const struct sib *subs_of(const struct cli_node *n)
+/* What may follow a node: its options, and until one is given its
+ * subcommands too */
+static const struct sib *words_of(const struct cli_node *n, unsigned used)
 {
 	struct sib *s = &sibs[nsibs++];
-	int i;
+	int i, m = 0;
 
-	for (i = 0; n->subs && n->subs[i].name; i++) {
-		s->names[i] = n->subs[i].name;
-		s->flags[i] = n->subs[i].flags;
+	for (i = 0; !used && n->subs && n->subs[i].name; i++) {
+		s->names[m] = n->subs[i].name;
+		s->flags[m++] = n->subs[i].flags;
 	}
-	s->n = i;
-	return s;
-}
-
-static const struct sib *opts_of(const struct cli_node *n)
-{
-	struct sib *s = &sibs[nsibs++];
-	int i;
-
 	for (i = 0; n->opts && n->opts[i].name; i++) {
-		s->names[i] = n->opts[i].name;
-		s->flags[i] = n->opts[i].flags;
+		s->names[m] = n->opts[i].name;
+		s->flags[m++] = n->opts[i].flags;
 	}
-	s->n = i;
+	s->n = m;
 	return s;
 }
 
@@ -414,7 +407,7 @@ static int node_cands(const struct cli_node *n, unsigned used, const char **c)
 {
 	int m = 0, i, j, out;
 
-	for (i = 0; n->subs && n->subs[i].name; i++)
+	for (i = 0; !used && n->subs && n->subs[i].name; i++)
 		if (!(n->subs[i].flags & CF_HIDDEN))
 			c[m++] = n->subs[i].name;
 	for (i = 0; n->opts && n->opts[i].name; i++) {
@@ -453,7 +446,7 @@ static void check_state(const struct pos *p, int n, const struct cli_node *node,
 /* NOLINTNEXTLINE(misc-no-recursion): the grammar's depth, a few levels */
 static void gen(struct pos *p, int n, const struct cli_node *node, unsigned used, int nopt)
 {
-	const struct sib *ss = subs_of(node), *os = opts_of(node);
+	const struct sib *ws = words_of(node, used);
 	int i, j, grouped;
 
 	CHECK(n + 3 <= W_MAX && nsibs + 2 < (int)(sizeof(sibs) / sizeof(sibs[0])));
@@ -465,7 +458,7 @@ static void gen(struct pos *p, int n, const struct cli_node *node, unsigned used
 	if (!used)
 		for (i = 0; node->subs && node->subs[i].name; i++) {
 			p[n].word = node->subs[i].name;
-			p[n].sib = ss;
+			p[n].sib = ws;
 			gen(p, n + 1, &node->subs[i], 0, 0);
 		}
 	for (i = 0; nopt < 2 && node->opts && node->opts[i].name; i++) {
@@ -477,7 +470,7 @@ static void gen(struct pos *p, int n, const struct cli_node *node, unsigned used
 		if (grouped)
 			continue;
 		p[n].word = o->name;
-		p[n].sib = os;
+		p[n].sib = ws;
 		if (o->arg) {
 			p[n + 1].word = "5m";
 			p[n + 1].sib = NULL;
@@ -522,9 +515,8 @@ static void test_grammar_shape(const struct cli_node *n, int top)
 	}
 	CHECK(no <= 32);              /* struct walk's used mask */
 	CHECK(ns + no < CLI_WORDS_MAX);
-	/* a plain word after a node with subs is a sub: plain options there
-	 * could not be reached; nor next to a free-form argument */
-	CHECK(!dash_plain_opts || (!ns && n->arg == CA_NONE));
+	/* a plain option next to a free-form argument could not be reached */
+	CHECK(!dash_plain_opts || n->arg == CA_NONE);
 	CHECK(!(n->arg && ns));
 	qsort((void *)names, (size_t)ns + (size_t)no, sizeof(names[0]), cmp_str);
 	for (i = 0; i < ns + no; i++) {
@@ -716,6 +708,14 @@ static void test_examples(void)
 	expect("sh co l", 0, "show counters lan");
 	expect("sh co --c", -1, "no abbreviation for --clear: type it in full, not \"--c\"");
 	expect("sh co --clear", 0, "show counters --clear");
+	expect("sh co g", 0, "show counters gpon");
+	expect("sh co g ds-pl --a", 0, "show counters gpon ds-plm --all");
+	expect("sh co g ac", 0, "show counters gpon active");
+	expect("sh co g ds", -1, "ambiguous \"ds\": ds-bw, ds-eth, ds-gem, ds-omci, ds-phy, ds-plm");
+	expect("sh co g ds-ph --c", -1, "no abbreviation for --clear: type it in full, not \"--c\"");
+	/* a subcommand comes before the options */
+	expect("sh co --a g", 0, "show counters --all g");
+	expect("sh co g l", 0, "show counters gpon l");
 	expect("c d st", 0, "config diff startup");
 	expect("c r", -1, "no abbreviation for rollback: type it in full, not \"r\"");
 	expect("con rollback", 0, "config rollback");
@@ -879,6 +879,24 @@ static void complete_is(const char *line, const char *want)
 	check_complete(words, n ? n - 1 : 0, n ? words[n - 1] : "", exp, ne);
 }
 
+/* show counters gpon offers exactly the groups the decoder has */
+static void test_gpon_groups(void)
+{
+	const struct cli_node *n = cli_root.subs;
+	int g;
+
+	for (; n->name && strcmp(n->name, "show") != 0; n++)
+		;
+	for (n = n->subs; n && n->name && strcmp(n->name, "counters") != 0; n++)
+		;
+	CHECK(n && n->subs && !strcmp(n->subs[0].name, "gpon"));
+	if (!n || !n->subs)
+		return;
+	for (g = 0; g < RT_GPON_NGROUPS; g++)
+		CHECK_STR(n->subs[0].opts[g].name, rt_gpon_groups[g]);
+	CHECK(n->subs[0].opts[g].name[0] == '-');
+}
+
 static void test_complete_edges(void)
 {
 	const char *got[CLI_WORDS_MAX];
@@ -905,9 +923,13 @@ static void test_complete_edges(void)
 	complete_is("con", "config");
 	complete_is("config", "config");
 	/* abbreviated words before the cursor */
-	complete_is("sh co ", "lan pon --all --clear");
+	complete_is("sh co ", "gpon lan pon --all --clear");
 	complete_is("sh co l ", "--all --clear");
 	complete_is("sh co --a ", "lan pon --clear");
+	complete_is("sh co g ", "active ds-phy ds-plm ds-bw ds-gem ds-eth ds-omci us-phy us-dbr "
+				"us-plm us-gem us-eth us-omci --all --clear");
+	complete_is("sh co g us-p", "us-phy us-plm");
+	complete_is("sh co g us-phy ", "--all --clear");
 	complete_is("c sh p --r ", "--all");
 	complete_is("se vl.mo ", "auto pvid");
 	complete_is("se vl.mo p", "pvid");
@@ -1385,6 +1407,7 @@ void test_cli(void)
 	test_examples();
 	test_complete_keys();
 	test_complete_values();
+	test_gpon_groups();
 	test_complete_edges();
 	test_key_descriptions();
 	{
