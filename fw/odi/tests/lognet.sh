@@ -166,6 +166,21 @@ hasE '^<30>1 20[0-9-]{8}T[0-9:]{8}\.[0-9]{6}Z stick1 dropbear 42 - - Exit \(root
 printf 'omci says hi\n' >"$T/run/omci-out"
 wait_for 'omci says hi' "$S"
 hasE '^<30>1 20[^ ]+Z stick1 omci_app 1234 - - omci says hi$' "$S"
+# its line for an ANI-G alarm not sent to the OLT: one for each SD or SF
+# change the driver told of (here SD from the first read) is not logged, of
+# the others only the first; a send that failed for another ME, or
+# another line with those words, always is
+L='Send alarm notify fail:'
+printf '%s\n' "$L Anig, 0x8001" "$L Anig, 0x8001" "$L Anig, 0x8001" "$L Ontg, 0x0" \
+	"$L Ontg, 0x0" "$L Anig, 0x8002" "$L Anig, 0x80011" "$L Anig, 0x800" "$L" \
+	"$L Anig, 0x8001" 'omci says bye' >"$T/run/omci-out"
+wait_for 'omci says bye' "$S"
+count 1 "$L Anig, 0x8001\$" "$S"
+count 2 "$L Ontg, 0x0\$" "$S"
+count 1 "$L Anig, 0x8002\$" "$S"
+count 1 "$L Anig, 0x80011\$" "$S"
+count 1 "$L Anig, 0x800\$" "$S"
+count 1 "$L\$" "$S"
 # a PON state change: an event with structured data
 echo 2 >"$R/fake/pon_state"
 wait_for 'O5 operation -> O2 standby' "$S"
@@ -259,6 +274,9 @@ run 0 set log.targets "logs.test:$P_syslog"
 run 0 config apply
 stop_daemon
 has 'odi daemon: stopped' "$T/dout"
+# the lines not logged are counted, at the latest when the daemon stops
+run 0 log
+hasE 'omci_app\[1234\]: Send alarm notify fail: Anig, 0x8001 \(2 more in [0-9]+s, with no SD or SF change from the driver\)$' "$T/out"
 if [ -e "$T/run/dev-log" ]; then bad "dev-log left behind"; else ok; fi
 # LOGNET_SAVE=<file>: keep what the syslog server got (to run a real
 # RFC 5424 parser over it)

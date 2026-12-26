@@ -54,6 +54,10 @@ struct logd {
 	int nt, fmt, level;
 	char host[64];
 	unsigned long lines;
+	/* omci_app's ANIG_LINE (logd.c) */
+	unsigned anig_real; /* ev_stat.sdsf_changes that one stood for */
+	unsigned anig_more; /* not logged since anig_ms */
+	long long anig_ms;  /* the last one logged; 0 none */
 };
 
 /* Ring and sources; errors go to err (the daemon still runs). 0, or -1

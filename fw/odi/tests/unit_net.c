@@ -18,8 +18,10 @@
 #include "../src/backup.h"
 #include "../src/clock.h"
 #include "../src/dns.h"
+#include "../src/events.h"
 #include "../src/l2hint.h"
 #include "../src/log.h"
+#include "../src/logd.h"
 #include "../src/md5.h"
 #include "../src/omci.h"
 #include "../src/pvid.h"
@@ -724,6 +726,79 @@ static void test_odi_log(void)
 	rmtree(dir);
 }
 
+/* omci_app's line for an ANI-G alarm it doesn't send (logd.c). */
+static void anig(struct logd *l, int fd, int n)
+{
+	static const char line[] = "Send alarm notify fail: Anig, 0x8001\n";
+
+	while (n--)
+		CHECK(write(fd, line, sizeof(line) - 1) == (ssize_t)sizeof(line) - 1);
+	logd_input(l, l->omci);
+}
+
+/* The records not read yet; *b is the last. */
+static int records(struct logd *l, uint32_t *pos, struct lrec *b)
+{
+	int n = 0;
+
+	while (ring_get(&l->ring, pos, b, NULL))
+		n++;
+	return n;
+}
+
+static void test_anig_line(void)
+{
+	static struct logd l;
+	const unsigned was = ev_stat.sdsf_changes;
+	char dir[256], path[300];
+	struct lrec b;
+	uint32_t pos;
+	long long t;
+	int fresh, p[2], k;
+
+	memset(&l, 0, sizeof(l));
+	memset(&b, 0, sizeof(b));
+	l.h = fake_hw();
+	l.devlog = l.kmsg = l.udp = -1;
+	l.anig_real = was;
+	tmpdir(dir, sizeof(dir), "odi-anig");
+	snprintf(path, sizeof(path), "%s/log", dir);
+	CHECK(ring_open(&l.ring, path, 4096, &fresh) == 0);
+	CHECK(pipe(p) == 0 && fcntl(p[0], F_SETFL, O_NONBLOCK) == 0);
+	l.omci = p[0];
+	pos = ring_head(&l.ring);
+	/* one line for each change the driver told of: none logged */
+	ev_stat.sdsf_changes += 3;
+	anig(&l, p[1], 3);
+	CHECK(records(&l, &pos, &b) == 0);
+	/* the others: the first, then nothing for an hour, then the count */
+	anig(&l, p[1], 60);
+	CHECK(records(&l, &pos, &b) == 1 && !strcmp(b.msg, "Send alarm notify fail: Anig, 0x8001"));
+	t = l.anig_ms;
+	logd_forward(&l, NULL, t + 3599999);
+	CHECK(records(&l, &pos, &b) == 0);
+	logd_forward(&l, NULL, t + 3600000);
+	CHECK(records(&l, &pos, &b) == 1 &&
+	      !strcmp(b.msg, "Send alarm notify fail: Anig, 0x8001 (59 more in 1h 0m, with no SD "
+			     "or SF change from the driver)"));
+	/* it goes on: one line an hour */
+	for (k = 2; k < 5; k++) {
+		anig(&l, p[1], 60);
+		logd_forward(&l, NULL, t + k * 3600000LL);
+		CHECK(records(&l, &pos, &b) == 1 && strstr(b.msg, "(60 more in 1h 0m, "));
+	}
+	/* an hour without one ends it: the next is logged at once */
+	logd_forward(&l, NULL, t + 5 * 3600000LL);
+	CHECK(records(&l, &pos, &b) == 0);
+	anig(&l, p[1], 1);
+	CHECK(records(&l, &pos, &b) == 1 && !strcmp(b.msg, "Send alarm notify fail: Anig, 0x8001"));
+	ev_stat.sdsf_changes = was;
+	close(p[0]);
+	close(p[1]);
+	ring_close(&l.ring);
+	rmtree(dir);
+}
+
 void test_log(void)
 {
 	test_ring();
@@ -733,6 +808,7 @@ void test_log(void)
 	test_l2_dump();
 	test_l2_one_dump();
 	test_odi_log();
+	test_anig_line();
 }
 
 /* ---- DNS ---- */

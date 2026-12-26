@@ -11,7 +11,9 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "attn.h"
 #include "clock.h"
+#include "events.h"
 #include "l2hint.h"
 #include "util.h"
 
@@ -184,9 +186,64 @@ static void kmsg_line_in(struct logd *l, char *s)
 	l->lines++;
 }
 
-static void omci_line_in(struct logd *l, char *s)
+/* omci_app's line for each ANI-G alarm it doesn't send to the OLT
+ * (omci_ext_alarm_dispatcher; me_00001000.so's no_send_alarm, on by
+ * default in omci.custom.me): no direction, and its stdout holds 111 of
+ * them before the first gets here. */
+#define ANIG_LINE "Send alarm notify fail: Anig, 0x8001"
+#define ANIG_EVERY 3600000 /* ms */
+
+static void omci_put(struct logd *l, const char *s)
 {
 	struct lrec r;
+
+	memset(&r, 0, sizeof(r));
+	r.pri = LF_DAEMON << 3 | LS_INFO;
+	strcpy(r.app, "omci_app");
+	if (l->omci_pid > 0)
+		snprintf(r.procid, sizeof(r.procid), "%d", l->omci_pid);
+	snprintf(r.msg, sizeof(r.msg), "%s", s);
+	stamp(l, &r, -1);
+	ring_put(&l->ring, &r);
+	l->lines++;
+}
+
+/* 1: do not log it. One for each SD or SF change the driver told odi of
+ * (events.h): the alarmRaised and alarmCleared events have them. Of the
+ * others the first, then a count every ANIG_EVERY. */
+static int anig_line(struct logd *l, long long now)
+{
+	if (l->anig_real != ev_stat.sdsf_changes) {
+		l->anig_real++;
+		return 1;
+	}
+	if (l->anig_ms) {
+		l->anig_more++;
+		return 1;
+	}
+	l->anig_ms = now ? now : 1;
+	return 0;
+}
+
+static void anig_flush(struct logd *l, long long now, int stop)
+{
+	char b[LOG_MSG_MAX + 1], d[24];
+
+	if (!l->anig_ms || (!stop && now - l->anig_ms < ANIG_EVERY))
+		return;
+	if (l->anig_more) {
+		fmt_dur((now - l->anig_ms) / 1000, d, sizeof(d));
+		snprintf(b, sizeof(b),
+			 ANIG_LINE " (%u more in %s, with no SD or SF change from the driver)",
+			 l->anig_more, d);
+		omci_put(l, b);
+	}
+	l->anig_ms = l->anig_more && !stop ? now : 0;
+	l->anig_more = 0;
+}
+
+static void omci_line_in(struct logd *l, char *s)
+{
 	long long now = mono_ms();
 	size_t n = strlen(s);
 
@@ -198,15 +255,9 @@ static void omci_line_in(struct logd *l, char *s)
 		l->omci_pid = l->h->find_pid(l->h->ctx, "omci_app");
 		l->omci_pid_ms = now;
 	}
-	memset(&r, 0, sizeof(r));
-	r.pri = LF_DAEMON << 3 | LS_INFO;
-	strcpy(r.app, "omci_app");
-	if (l->omci_pid > 0)
-		snprintf(r.procid, sizeof(r.procid), "%d", l->omci_pid);
-	snprintf(r.msg, sizeof(r.msg), "%s", s);
-	stamp(l, &r, -1);
-	ring_put(&l->ring, &r);
-	l->lines++;
+	if (!strcmp(s, ANIG_LINE) && anig_line(l, now))
+		return;
+	omci_put(l, s);
 }
 
 /* Read what fd has and hand each line to fn. -1 at end of file. */
@@ -293,7 +344,10 @@ void logd_forward(struct logd *l, struct dnsc *d, long long now)
 	struct lrec r;
 	int k;
 
-	if (l->udp < 0 || !l->ring.map)
+	if (!l->ring.map)
+		return;
+	anig_flush(l, now, 0);
+	if (l->udp < 0)
 		return;
 	for (k = 0; k < l->nt; k++) {
 		struct logd_target *t = &l->t[k];
@@ -346,6 +400,9 @@ void logd_forward(struct logd *l, struct dnsc *d, long long now)
 void logd_stop(struct logd *l)
 {
 	int *fds[4] = { &l->devlog, &l->kmsg, &l->omci, &l->udp }, k;
+
+	if (l->ring.map)
+		anig_flush(l, mono_ms(), 1);
 
 	if (l->devlog >= 0)
 		unlink(sys_path(SP_DEVLOG));
