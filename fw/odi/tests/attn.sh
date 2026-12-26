@@ -28,26 +28,44 @@ has() { if [ ! -e "$2" ]; then bad "no file $2 (has $1)"; elif grep -q -- "$1" "
 lacks() { if [ ! -e "$2" ]; then bad "no file $2 (lacks $1)"; elif grep -q -- "$1" "$2"; then bad "$2 has: $1"; cat "$2" >&2; else ok; fi; }
 exists() { if [ -e "$1" ]; then ok; else bad "missing $1"; fi; }
 absent() { if [ -e "$1" ]; then bad "should not exist: $1"; else ok; fi; }
-# up [ms]: the daemon in the background, 20 ms a pass; down: stopped
+# up [ms]: the daemon in the background, 20 ms a pass, once its first pass is
+# done: it logs what it found, then writes the run file. down: stopped
 up() {
 	: >"$T/d"
 	ODI_DAEMON_TICK_MS=${1:-20} "$ODI" daemon --foreground >"$T/d" 2>&1 </dev/null &
 	dpid=$!
-	says 'odi daemon started: '
+	within test -e "$T/run/attention"
+	has 'odi daemon started: ' "$T/d"
 }
 down() {
 	kill "$dpid"
 	wait "$dpid" 2>/dev/null
 	dpid=
 }
-# says <pattern>: the daemon logs it within 20 s
-says() {
+# within <command>: until it succeeds, 20 s at most
+within() {
 	i=0
-	while [ $i -lt 200 ] && ! grep -q -- "$1" "$T/d"; do
+	while [ $i -lt 200 ] && ! "$@"; do
 		sleep 0.1
 		i=$((i + 1))
 	done
+}
+# says <pattern>: the daemon logs it
+says() {
+	within grep -q -- "$1" "$T/d"
 	has "$1" "$T/d"
+}
+# listed, unlisted <pattern>: the run file has it, or no longer. A pass writes
+# that file after its log lines, so what reads it (odi show status, __motd)
+# waits for this, not for says.
+listed() {
+	within grep -q -- "$1" "$T/run/attention"
+	has "$1" "$T/run/attention"
+}
+gone() { ! grep -q -- "$1" "$T/run/attention"; }
+unlisted() {
+	within gone "$1"
+	lacks "$1" "$T/run/attention"
 }
 reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 bank() { echo "console=ttyS0,57600 root=31:$1 rootfstype=squashfs" >"$R/proc/cmdline"; }
@@ -107,8 +125,7 @@ run 0 set identity.ploam_password N3WS3CRE
 run 0 config apply
 says 'rebootNeeded@1187710599 reason="config" need="pending"'
 has '^REBOOT PENDING: changed settings: .*identity.ploam_password.*vlan.mode; a reboot puts them into use \[\|^REBOOT PENDING: changed settings: .*vlan.mode.*identity.ploam_password; a reboot puts them into use \[' "$T/d"
-sleep 0.2
-has 'changed settings: ' "$T/run/attention"
+listed 'changed settings: '
 for s in S3CRE 'pvid;'; do
 	lacks "$s" "$T/run/attention"
 	lacks "$s" "$T/d"
@@ -130,6 +147,7 @@ cp "$T/cfg/odi.toml" "$T/good.toml"
 echo 'not toml' >"$T/cfg/odi.toml"
 says 'problem@1187710599 reason="nextConfig"'
 has '^FAULT: odi.toml cannot be used as it is: the next boot would run on built-in defaults' "$T/d"
+listed 'odi.toml cannot be used as it is'
 run 0 __motd
 has '^FAULT           odi.toml cannot be used as it is' "$T/out"
 cp "$T/good.toml" "$T/cfg/odi.toml"
@@ -238,7 +256,6 @@ down
 reboot
 run 0 init
 up
-sleep 0.5
 lacks 'reason="trialFailed"' "$T/d"
 down
 # the reason the trial guard gave
@@ -261,6 +278,7 @@ absent "$T/cfg/odi.trial"
 run 0 system firmware install --commit
 has '^committed: bank 1 boots from now on$' "$T/out"
 says 'problemCleared@1187710599 reason="trial"'
+unlisted 'runs on trial'
 run 0 show status
 lacks 'runs on trial' "$T/out"
 down
@@ -271,7 +289,6 @@ echo 2 >"$R/fake/sw_tryactive" # none armed
 mkdir -p "$T/cfg/odi.trial/x" # the marker cannot be written
 run 0 init
 up 200
-sleep 0.5
 lacks 'reason="image"' "$T/d"
 run 0 system firmware install --manifest "$T/img.manifest" "$T/img"
 has 'a failed trial will not be reported$' "$T/out"
