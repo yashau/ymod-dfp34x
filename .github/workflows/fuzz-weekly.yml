@@ -15,13 +15,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Every stick model in fw/models.
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      models: ${{ steps.models.outputs.models }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Stick models
+        id: models
+        run: sh tools/ci-changes.sh --all >> "$GITHUB_OUTPUT"
+
   fuzz:
     name: fuzz (${{ matrix.model }})
+    needs: models
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        model: [dfp-34x-2iy3]
+        model: ${{ fromJSON(needs.models.outputs.models) }}
     env:
       MODEL: ${{ matrix.model }}
     # 13 harnesses x 30 min, nproc at once, plus the lint image

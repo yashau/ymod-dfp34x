@@ -77,7 +77,7 @@ host build, in either flavour.
 
 `fw/build.sh image` only makes sure the builder image exists; `fw/build.sh tag` prints its tag;
 `fw/build.sh vars` prints the version, commit and timestamp a build embeds.
-Downloads are cached in `fw/dl/`. CI (`.github/workflows/ci.yml`) runs the same
+Downloads are cached in `fw/dl/`. CI (`.github/workflows/model.yml`) runs the same
 script, one job per flavour, with the image cached between runs, and then `fw/scripts/test-sftp.sh`
 ([SFTP and scp](#sftp-and-scp)).
 
@@ -161,7 +161,6 @@ A new model needs:
   names differ in hardware, kernel modules and libraries
   ([What differs between models](../docs/design/models.md));
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
-- an entry in the `model` matrices of `.github/workflows/`;
 - its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares.
   The rest of `fw/odi/src` is shared and calls no other hardware code of a
   model's own;
@@ -174,7 +173,8 @@ A new model needs:
 `tools/flash-inactive-bank.sh` runs alone on the stick, so it carries its own
 copy of the kernel build and stock version;
 `tools/test-flash-inactive-bank.sh` compares them with `model.conf`, and
-`tools/test-models.sh` tests the selection.
+`tools/test-models.sh` tests the selection. CI finds the models by their
+`model.conf` ([Checking odi](#checking-odi)).
 
 ## Checking odi
 
@@ -220,19 +220,28 @@ replays it from then on. The checked-in seeds are small, made-up inputs.
 refuses that call. With GCC and the clang-format from mise on the host,
 `make -C fw/odi test format-check` runs without Docker.
 
-CI runs each group as its own job: static, sanitize, fuzz and coverage,
+CI (`.github/workflows/ci.yml`) calls `model.yml` once per stick model: odi's
+checks, the firmware in both flavours, and SNMP and metrics interop, listed as
+`<model> / <job>`. lint, reference (`docs/odi-reference.md`, from the default
+model) and the two Docker images run once. `tools/ci-changes.sh` picks what a
+change runs:
+
+| Changed | Runs |
+| --- | --- |
+| docs only: `*.md`, their images, `LICENSE`, `.gitignore`, `.git-blame-ignore-revs` | lint |
+| `docs/odi-reference.md` | lint, reference |
+| `fw/models/<model>/` | everything, for that model |
+| `fw/odi/src/board_<board>.*` | everything, for the models with that `MODEL_BOARD` |
+| anything else, `fw/odi/coverage.md` included (`tests/coverage.sh` checks it) | everything, for every model |
+
+odi's checks are a job per group: static, sanitize, fuzz and coverage,
 plus static-debug (`lint-debug`) and sanitize-debug (`DEBUG=1 sanitize
 fuzz-replay`). A
 weekly workflow (`.github/workflows/fuzz-weekly.yml`, also run by hand) fuzzes
 every harness for 30 minutes (`fuzz-ci FUZZ_TIME=1800`). The
 format check runs in the lint job, with mise. The
 lint image is cached the same way as the builder image. The coverage HTML and
-the fuzz logs are uploaded as artifacts. A change that touches only docs
-(`*.md`, the pictures in an `img/` under `docs/`, `LICENSE`, `.gitignore`, `.git-blame-ignore-revs`) runs just the
-lint job: CI's first job, `changes`, skips the lint-image, odi, firmware,
-reference and snmp jobs. A change to
-`docs/odi-reference.md` still runs the reference job, and
-`fw/odi/coverage.md` counts as code (tests/coverage.sh checks it).
+the fuzz logs are uploaded as artifacts.
 
 ## Image
 

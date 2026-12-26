@@ -1,0 +1,164 @@
+name: Model
+
+# The jobs that depend on the stick model (a directory of fw/models), for
+# one model. ci.yml calls it once per model. No concurrency group here: ci.yml's
+# covers the whole run, and one shared by the calls would cancel siblings.
+on:
+  workflow_call:
+    inputs:
+      model:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  MODEL: ${{ inputs.model }}
+
+jobs:
+  # fw/odi's checks, one job each so they run in parallel; every one fails
+  # on any finding. Locally: sh fw/lint.sh <targets> (fw/README.md). The
+  # *-debug ones check the debug build (make DEBUG=1, docs/models/dfp-34x-2iy3/first-flash.md
+  # "Debug image"); sanitize's make test runs its suites under ASan too.
+  odi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [static, sanitize, fuzz, coverage, static-debug, sanitize-debug]
+        include:
+          - check: static
+            targets: analyze tidy scan cppcheck
+          - check: sanitize
+            targets: sanitize
+          - check: fuzz
+            targets: fuzz-ci
+          - check: coverage
+            targets: cov
+          - check: static-debug
+            targets: lint-debug
+          - check: sanitize-debug
+            targets: DEBUG=1 sanitize fuzz-replay
+    name: odi (${{ matrix.check }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # ci.yml's lint-image job has put it in the cache.
+      - name: Lint image tag
+        id: image
+        run: echo "tag=$(sh fw/lint.sh tag)" >> "$GITHUB_OUTPUT"
+      - name: Restore lint image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lint.tar.zst
+          key: ${{ steps.image.outputs.tag }}
+          fail-on-cache-miss: true
+      - name: Load lint image
+        run: zstd -dc "$RUNNER_TEMP/lint.tar.zst" | docker load
+      - name: make ${{ matrix.targets }}
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          # TARGETS is a word list: split on purpose.
+          # shellcheck disable=SC2086
+          sh fw/lint.sh -j"$(nproc)" $TARGETS
+      - name: Summary
+        if: always()
+        run: |
+          for f in fw/odi/build/cov/summary.txt fw/odi/build/fuzz/summary.txt; do
+            [ -f "$f" ] || continue
+            { echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Upload coverage report
+        if: matrix.check == 'coverage'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: odi-coverage-${{ inputs.model }}
+          path: |
+            fw/odi/build/cov/report.txt
+            fw/odi/build/cov/summary.txt
+            fw/odi/build/cov/html/
+          retention-days: 14
+      - name: Upload fuzz logs and crashes
+        if: matrix.check == 'fuzz' && always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: odi-fuzz-${{ inputs.model }}
+          path: |
+            fw/odi/build/fuzz/*.log
+            fw/odi/build/fuzz/summary.txt
+            fw/odi/build/fuzz/crash-*
+            fw/odi/build/fuzz/leak-*
+            fw/odi/build/fuzz/timeout-*
+            fw/odi/build/fuzz/oom-*
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The two flavours build side by side; the debug one (docs/models/dfp-34x-2iy3/first-flash.md,
+  # "Debug image") is its odi and the image assembler test of its image.
+  firmware:
+    name: firmware (${{ matrix.flavour }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [release, debug]
+        include:
+          - flavour: release
+            debug: ""
+          - flavour: debug
+            debug: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # ci.yml's builder-image job has put it in the cache.
+      - name: Builder image tag
+        id: image
+        run: echo "tag=$(sh fw/build.sh tag)" >> "$GITHUB_OUTPUT"
+      - name: Restore builder image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/builder.tar.zst
+          key: ${{ steps.image.outputs.tag }}
+          fail-on-cache-miss: true
+      - name: Load builder image
+        run: zstd -dc "$RUNNER_TEMP/builder.tar.zst" | docker load
+      - name: Build, audit, smoke test
+        env:
+          ODI_DEBUG: ${{ matrix.debug }}
+        run: sh fw/build.sh
+      # SFTP and scp end to end: the runner's OpenSSH client against the
+      # built dropbear and sftp-server, in a chroot run through binfmt_misc
+      # (fw/scripts/test-sftp.sh says why). Also after a failed build step,
+      # when the binaries were built: it shows what works.
+      - name: SFTP and scp (OpenSSH client, dropbear and sftp-server under qemu)
+        if: ${{ !cancelled() && matrix.flavour == 'release' && hashFiles('fw/out/sftp-server') != '' }}
+        # the tests take under a minute; apt-get has taken over 10
+        timeout-minutes: 25
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-user-static python3-seccomp > /dev/null
+          ssh -V
+          sudo sh fw/scripts/test-sftp.sh fw/out "$RUNNER_TEMP/sftp"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.flavour == 'release'
+        with:
+          name: fw-out-${{ inputs.model }}
+          path: fw/out/
+          retention-days: 14
+
+  snmp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # net-snmp and libsmi (fw/odi/tests/snmp/Dockerfile) against odi's
+      # agent on the fake backend; smilint on fw/odi/mib/YMOD-MIB.txt.
+      - name: SNMP interop
+        run: |
+          make -C fw/odi odi-host
+          sh fw/odi/tests/snmp-interop.sh fw/odi/odi-host
+      # promtool and a Prometheus server (pinned image) against /metrics.
+      - name: Prometheus /metrics interop
+        run: sh fw/odi/tests/metrics-interop.sh fw/odi/odi-host
