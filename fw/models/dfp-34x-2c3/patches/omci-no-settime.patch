@@ -1,0 +1,43 @@
+# omci_app never sets the system clock from the OLT's Synchronize time
+# (docs/models/dfp-34x-2c3/patches.md, "The OLT's time"). Applied by
+# fw/scripts/patch-bin.py when the image is assembled; only these values
+# are in the repo, never the binary. The clock is odi's: odi.clock at
+# boot, then NTP.
+#
+# OMCI_OnSync (0x4107f0, "Handling Action: Sync") handles G.988's
+# Synchronize time. With the 32 content bytes at msg+16 not all zero it
+# fills a struct tm from them, which carries no time zone, and calls
+# mktime() and clock_settime(CLOCK_REALTIME) (0x410908, "System clock has
+# been regulated by OMCI"): an OLT that sends its local time moves the
+# clock by its UTC offset. Then, whether or not the clock was set, it
+# requests the PM interval sync (omci_pm_sync_request_updater, 0x410964),
+# clears the contents, puts the "synchronized" flag (s1: 1 when
+# clock_settime succeeded) at msg+17 and sends the response
+# (OMCI_ResponseMsg).
+#
+# The call site, in stock:
+#   410908 8f99860c  lw    t9,-31220(gp)      clock_settime
+#   41090c 02202821  move  a1,s1              &ts
+#   410910 0320f809  jalr  t9
+#   410914 00002021  move  a0,zero            CLOCK_REALTIME (delay slot)
+#   410918 8fbc0010  lw    gp,16(sp)
+#   41091c 14400011  bnez  v0,0x410964
+#   ...                                       s1 = 1, the debug print
+#   410964                                    the PM sync and the response
+# The first two words become:
+#   410908 10000016  b     0x410964
+#   41090c 24110001  li    s1,1               (delay slot)
+# so the clock is never set, and the OLT gets the response it got from
+# stock when the clock was set: PM sync requested, flag 1. Nothing
+# branches to 0x41090c.
+in      bin/omci_app
+out     lib/odi/omci_app
+md5     3ab8ee05277014f9a06f4c0855192f47
+offset  0x10908
+old     8f99860c02202821
+new     1000001624110001
+md5_out 61fbcb3e7fc2d57426450146fe467007
+# the changed code, stock and patched (fw/scripts/patch-proof.sh)
+proof   0x107f0:0x1d0
+# the functional test (fw/scripts/patch-emu.py)
+emu     omci-no-settime
