@@ -37,7 +37,8 @@
 #define ODI_NV_REAL "/bin/nv.real"
 #endif
 
-#define ODI_DEVICE "dfp-34x-2iy3"
+/* ODI_DEVICE, the device id an image must be for, comes from the Makefile
+ * (fw/models/<model>/model.conf). */
 
 /* An image manifest: /etc/odi/manifest in the image (the first five
  * fields), or the build's sidecar <rootfs.bin>.manifest (all of them). */

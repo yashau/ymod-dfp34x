@@ -8,6 +8,10 @@ OUT=${OUT:-/out}              # results
 DL=${DL:-/dl}                 # download cache
 WORK=${WORK:-/var/tmp/fw-work} # scratch inside the container
 
+# The stick model being built (MODEL, MODEL_DIR, MODEL_DEVICE, ...)
+# shellcheck source=../models/model.sh
+. "$FW/models/model.sh"
+
 # Where the image installs OpenSSH's sftp-server, and dropbear runs it from
 # (SFTPSERVER_PATH in fw/dropbear/localoptions.h; build-dropbear.sh checks
 # the two agree).

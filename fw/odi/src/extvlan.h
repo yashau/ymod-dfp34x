@@ -7,7 +7,7 @@
  * applies omci_app's manual PVID (-iot_vt 1 -iot_vm 1 -iot_vid), so
  * untagged LAN frames never reach the service VLAN. The 2C3's function is
  * a stub that attaches nothing, and its manual PVID works. The image carries
- * a copy patched the same way (fw/image/patches/ext-vlan-off.patch); in
+ * a copy patched the same way (fw/models/dfp-34x-2iy3/patches/ext-vlan-off.patch); in
  * pvid mode odi bind-mounts it over the stock library before omci_app
  * starts, and in other modes it removes that mount. */
 #ifndef ODI_EXTVLAN_H
@@ -47,7 +47,7 @@ int lib_mounted(const struct hw_ro *h, const char *dir);
  * DHCP, ARP). G.988 takes a PIR below the CIR as the CIR, so the limit
  * the OLT asks for is max(CIR, PIR). The image carries a copy patched to
  * pass max(CIR,PIR) and max(CBS,PBS), or RG's default bucket 0x3fff
- * when the OLT gives no burst (fw/image/patches/rate-limiter-pir.patch);
+ * when the OLT gives no burst (fw/models/dfp-34x-2iy3/patches/rate-limiter-pir.patch);
  * odi bind-mounts it over the stock library before omci_app starts. */
 #define RL_STOCK "/lib/omci/mib_Dot1RateLimiter.so"
 #define RL_PATCHED "/lib/odi/mib_Dot1RateLimiter.so"
@@ -69,7 +69,7 @@ void rl_state(const struct hw_ro *h, FILE *out);
  * port tagged and an untagged router never sees it. The 2C3's pf_rtk
  * writes both. The image carries a copy of pf_rg.ko patched to write the
  * LAN port's untag bit as the rules give it
- * (fw/image/patches/pf-rg-untag.patch); odi init bind-mounts it over the
+ * (fw/models/dfp-34x-2iy3/patches/pf-rg-untag.patch); odi init bind-mounts it over the
  * stock module before it loads pf_rg.ko (not in safe mode, which loads the
  * stock one). */
 #define RG_STOCK "/lib/modules/pf_rg.ko"
@@ -82,7 +82,7 @@ int rg_sync(const struct hw *h, const char *pfx, FILE *o);
 void rg_state(const struct hw_ro *h, FILE *out);
 
 /* Every vlan.mode: libomci_mib.so, which omci_app and its MIB modules
- * link, with two fixes (fw/image/patches/libomci-mib.patch):
+ * link, with two fixes (fw/models/dfp-34x-2iy3/patches/libomci-mib.patch):
  * - omci_update_dot1_rate_limiter_port_mask, the second writer of the
  *   OLT's Dot1RateLimiter meters (when a UNI joins the bridge), passes
  *   max(CIR,PIR) and max(CBS,PBS) as rate-limiter-pir.patch does; stock
@@ -103,7 +103,7 @@ int lm_sync(const struct hw *h, const char *pfx, FILE *o);
 void lm_state(const struct hw_ro *h, FILE *out);
 
 /* Every vlan.mode: omci_app without its clock write
- * (fw/image/patches/omci-no-settime.patch). Its handler of G.988's
+ * (fw/models/dfp-34x-2iy3/patches/omci-no-settime.patch). Its handler of G.988's
  * Synchronize time (message type 24, OMCI_OnSync) takes the OLT's year,
  * month, day, hour, minute and second, which carry no time zone, as UTC
  * (mktime with no TZ) and sets the system clock with them: an OLT that

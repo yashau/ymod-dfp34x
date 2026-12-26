@@ -39,8 +39,8 @@ cp busybox "$D/bin/busybox"
 
 # odi for the host (completion reads only its tables)
 cp -R "$FW/odi" "$D/odi"
-make -s -C "$D/odi" clean
-make -s -C "$D/odi" odi CC=gcc CFLAGS=-O1 > "$D/odi.log" 2>&1 || { cat "$D/odi.log" >&2; exit 1; }
+make -s -C "$D/odi" MODELS="$FW/models" clean
+make -s -C "$D/odi" MODELS="$FW/models" odi CC=gcc CFLAGS=-O1 > "$D/odi.log" 2>&1 || { cat "$D/odi.log" >&2; exit 1; }
 cp "$D/odi/odi" "$D/bin/odi"
 
 cd "$D/home"

@@ -15,8 +15,9 @@ then builds the rules from ME 171's table. Only when that table is empty does
 it fall back to the no-VLAN-filter rule, which calls
 `omci_UpdateTrafficRuleByManual`; with the OLT's table attached, `omci_app`'s
 manual PVID (`-iot_vt 1 -iot_vm 1 -iot_vid`) has no effect. The 2C3's
-function is a stub that returns 0. `fw/image/patches/ext-vlan-off.patch`
-makes a copy of the 2IY3's do the same (`jr ra; move v0,zero` at 0x2bb0).
+function is a stub that returns 0. `ext-vlan-off.patch`
+([Patched stock binaries](ymod-patches.md)) makes a copy of the 2IY3's do the
+same (`jr ra; move v0,zero` at 0x2bb0).
 The stub detaches ME 171 from every connection it is checked for, not only
 the LAN port's: the ANI side, a VEIP and the IP host too, for every VLAN, so
 pvid mode suits a single-VLAN service only. In pvid mode `odi init` bind-mounts

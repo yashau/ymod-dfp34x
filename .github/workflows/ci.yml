@@ -78,6 +78,8 @@ jobs:
         run: sh tools/check-shell.sh
       - name: Bank flashing script (stub nv and flash_eraseall)
         run: sh tools/test-flash-inactive-bank.sh
+      - name: Stick models (fw/models, MODEL)
+        run: sh tools/test-models.sh
       - name: Workflows (actionlint)
         run: actionlint
       - name: Python tools compile
@@ -138,6 +140,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        model: [dfp-34x-2iy3]
+        check: [static, sanitize, fuzz, coverage, static-debug, sanitize-debug]
         include:
           - check: static
             targets: analyze tidy scan cppcheck
@@ -151,7 +155,9 @@ jobs:
             targets: lint-debug
           - check: sanitize-debug
             targets: DEBUG=1 sanitize fuzz-replay
-    name: odi (${{ matrix.check }})
+    name: odi (${{ matrix.check }}, ${{ matrix.model }})
+    env:
+      MODEL: ${{ matrix.model }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Restore lint image
@@ -180,7 +186,7 @@ jobs:
         if: matrix.check == 'coverage'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: odi-coverage
+          name: odi-coverage-${{ matrix.model }}
           path: |
             fw/odi/build/cov/report.txt
             fw/odi/build/cov/summary.txt
@@ -190,7 +196,7 @@ jobs:
         if: matrix.check == 'fuzz' && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: odi-fuzz
+          name: odi-fuzz-${{ matrix.model }}
           path: |
             fw/odi/build/fuzz/*.log
             fw/odi/build/fuzz/summary.txt
@@ -204,7 +210,9 @@ jobs:
   # The two flavours build side by side; the debug one (docs/first-flash.md,
   # "Debug image") is its odi and the image assembler test of its image.
   firmware:
-    name: firmware (${{ matrix.flavour }})
+    name: firmware (${{ matrix.flavour }}, ${{ matrix.model }})
+    env:
+      MODEL: ${{ matrix.model }}
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
@@ -212,6 +220,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        model: [dfp-34x-2iy3]
+        flavour: [release, debug]
         include:
           - flavour: release
             debug: ""
@@ -269,7 +279,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.flavour == 'release'
         with:
-          name: fw-out
+          name: fw-out-${{ matrix.model }}
           path: fw/out/
           retention-days: 14
 
@@ -285,10 +295,17 @@ jobs:
         run: sh tools/odi-reference.sh
 
   snmp:
+    name: snmp (${{ matrix.model }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [dfp-34x-2iy3]
+    env:
+      MODEL: ${{ matrix.model }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # net-snmp and libsmi (fw/odi/tests/snmp/Dockerfile) against odi's

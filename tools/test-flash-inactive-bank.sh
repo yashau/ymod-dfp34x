@@ -11,6 +11,9 @@ T=$(mktemp -d "${TMPDIR:-.}/flash-bank.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 R=$T/root
 fails=0 n=0
+FW=$(cd "$(dirname "$0")/../fw" && pwd)
+# shellcheck source=../fw/models/model.sh
+. "$FW/models/model.sh"
 
 ok() { n=$((n + 1)); }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL: $case: $*" >&2; cat "$T/out" "$T/log" >&2; }
@@ -52,7 +55,7 @@ kernel() { echo "Linux version 2.6.30.9 (root@ubuntu) (gcc version 4.4.6 (Realte
 setup() {
 	case=$1
 	echo "console=ttyS0 root=31:$2 rootfstype=squashfs" >"$R/proc/cmdline"
-	kernel '#221 Fri Jun 20 16:57:13 CST 2025 [V1.7.1]'
+	kernel "$MODEL_STOCK_KERNEL"
 	for m in 4 5 6 7; do
 		echo "old $m" >"$R/dev/mtd$m"
 		ln -sf "mtd$m" "$R/dev/mtdblock$m"
@@ -76,6 +79,13 @@ nothing_written() {
 	lacks '^erase' "$T/log"
 	for m in 4 5 6 7; do same "$R/dev/mtd$m" "$T/before.$m"; done
 }
+
+# The script runs alone on the stick, with its own copy of these.
+case="the script's copy of model.conf"
+: >"$T/out"; : >"$T/log"
+if grep -qxF "KERNEL='$MODEL_STOCK_KERNEL'" "$SCRIPT"; then ok; else
+	bad "KERNEL is not $MODEL's MODEL_STOCK_KERNEL ($MODEL_STOCK_KERNEL)"
+fi
 
 setup "sw_commit is the running bank (0)" 5 0
 flash 0
@@ -140,7 +150,7 @@ nothing_written
 setup "another model: the 2C3's kernel" 7 0
 kernel '#141 Fri Sep 23 19:36:10 CST 2022 [V1.0-]'
 flash 1
-has "^ERROR: this stick does not run the 2IY3's stock V1.1.4-250620.*#141 .*; nothing written$" "$T/out"
+has "^ERROR: this stick does not run the ${MODEL_NAME##*-}'s stock $MODEL_STOCK_VERSION, .*#141 .*; nothing written$" "$T/out"
 env_is sw_commit 0
 nothing_written
 

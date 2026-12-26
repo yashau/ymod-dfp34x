@@ -13,12 +13,12 @@ mkdir -p "$WORK"
 cp -R "$FW/odi" "$SRC"   # fw/ is mounted read-only; make writes next to the sources
 
 echo "odi: host tests (ASan, UBSan)"
-make -s -C "$SRC" clean   # nothing built outside this container (fw/lint.sh) is reused
-make -s -C "$SRC" test
+make -s -C "$SRC" MODELS="$FW/models" clean   # nothing built outside this container (fw/lint.sh) is reused
+make -s -C "$SRC" MODELS="$FW/models" test
 sh "$FW/scripts/test-debug.sh" "$SRC/build/debug/odi-host"
 
-make -s -C "$SRC" clean
-make -s -C "$SRC" odi DEBUG="${ODI_DEBUG:-}" CC="$T-gcc" \
+make -s -C "$SRC" MODELS="$FW/models" clean
+make -s -C "$SRC" MODELS="$FW/models" odi DEBUG="${ODI_DEBUG:-}" CC="$T-gcc" \
 	CFLAGS="-Os $RLX_CFLAGS -ffunction-sections -fdata-sections -DODI_VERSION=\\\"${ODI_VERSION:-dev}\\\"" \
 	LDFLAGS="-static -Wl,--gc-sections"
 mkdir -p "$OUT"

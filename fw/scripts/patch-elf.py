@@ -1,4 +1,4 @@
-"""Check a byte patch's result as an ELF file (fw/image/patches/*.patch).
+"""Check a byte patch's result as an ELF file (fw/models/<model>/patches/*.patch).
 
     patch-elf.py <spec> <root>   after patch-bin.py wrote <root>/<out>
 

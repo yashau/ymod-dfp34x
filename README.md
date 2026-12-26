@@ -314,7 +314,8 @@ odi config apply                       # reboot-class: used from the next boot
 ```text
 fw/                yMod: toolchain, BusyBox, dropbear, odi, image assembly (fw/README.md)
 fw/odi/            the odi program, its tests, fuzzers and YMOD-MIB (fw/odi/mib)
-fw/image/          files laid into the image (inittab, rcS, patches, keep list, debug overlay)
+fw/image/          files laid into the image (inittab, rcS, debug overlay)
+fw/models/         what is specific to a stick model: its values, keep list, patches
 tools/             host and stick scripts (telnet helpers, flashing, MD5, checks)
 docs/              the docs above
 ```

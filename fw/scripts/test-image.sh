@@ -73,7 +73,7 @@ done
 mksquashfs "$F" "$D/dump.bin" -comp lzma -b 262144 -all-root -noappend -quiet -no-progress
 echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake test' > "$D/keys"
 
-# The byte patches (fw/image/patches): the real one is for the stock
+# The byte patches ($MODEL_DIR/patches): the real one is for the stock
 # library, so these tests patch the fake one with a spec made for it: the
 # real patch's new bytes at the start of the fake's .text.
 EV=lib/omci/mib_ExtVlanTagOperCfgData.so
@@ -299,11 +299,11 @@ if python3 -I "$FW/scripts/patch-bin.py" "$D/nosh/sym.patch" "$D/nosh" > /dev/nu
 else
 	cat "$D/nosh.log" >&2; fail "a library without section headers: its dynamic symbols checked"
 fi
-# The real patches (fw/image/patches) each have a proof and a functional
+# The real patches ($MODEL_DIR/patches) each have a proof and a functional
 # test; the image build runs them on the stock files.
-for p in "$FW/image/patches"/*.patch; do
+for p in "$MODEL_DIR/patches"/*.patch; do
 	n=$(basename "$p" .patch)
-	if [ -s "$FW/image/patches/$n.proof" ] && grep -q '^emu ' "$p" &&
+	if [ -s "$MODEL_DIR/patches/$n.proof" ] && grep -q '^emu ' "$p" &&
 		grep -qF "\"$(sed -n 's/^emu  *//p' "$p")\": test_" "$FW/scripts/patch-emu.py"; then
 		pass "$n has a proof and a functional test"
 	else
@@ -314,7 +314,7 @@ done
 # A patch refuses a library that is not the one it is for: the real
 # patch on the fake library (md5), and one whose md5 matches but whose
 # bytes at the offset do not.
-if PATCHES=$FW/image/patches sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/md5.log" 2>&1; then
+if PATCHES=$MODEL_DIR/patches sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/md5.log" 2>&1; then
 	fail "patch on another build of the library rejected"
 elif grep -qF "$EV: md5 " "$D/md5.log" && grep -qF 'want 4476e9c85ba913fbdde74403dfff4c38' "$D/md5.log" &&
 	grep -qF 'patch ext-vlan-off.patch not applied' "$D/md5.log"; then
@@ -323,7 +323,7 @@ else
 	cat "$D/md5.log" >&2; fail "patch on another build of the library rejected (for the right reason)"
 fi
 mkdir -p "$D/patches.rl"
-cp "$FW/image/patches/rate-limiter-pir.patch" "$D/patches.rl/"
+cp "$MODEL_DIR/patches/rate-limiter-pir.patch" "$D/patches.rl/"
 if PATCHES=$D/patches.rl sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/rl.log" 2>&1; then
 	fail "rate-limiter patch on another build of the library rejected"
 elif grep -qF "$RL: md5 " "$D/rl.log" && grep -qF 'want ecb4b0bcd979fa17d838f3323efa547b' "$D/rl.log" &&
@@ -385,7 +385,7 @@ fi
 # The manifest: in the image and in the sidecar, with the build's values.
 M=$D/m
 rm -rf "$M" && unsquashfs -n -d "$M" "$D/rootfs.bin" etc/odi/manifest > /dev/null 2>&1 || true
-for want in 'device = "dfp-34x-2iy3"' "version = \"${ODI_VERSION:-dev}\"" \
+for want in "device = \"$MODEL_DEVICE\"" "version = \"${ODI_VERSION:-dev}\"" \
 	"build_time = ${SOURCE_DATE_EPOCH:-0}"; do
 	if grep -qxF "$want" "$M/etc/odi/manifest" 2>/dev/null; then pass "manifest has $want"; else fail "manifest has $want"; fi
 done
@@ -415,10 +415,10 @@ elif grep -q 'payload_sha256 .* but the image' "$D/payload.log"; then
 else
 	cat "$D/payload.log" >&2; fail "image with a changed file rejected (for the right reason)"
 fi
-repack device 's/^device = .*/device = "dfp-34x-2c3"/'
+repack device 's/^device = .*/device = "another-model"/'
 if sh "$FW/scripts/check-image.sh" "$D/device.bin" > "$D/device.log" 2>&1; then
 	fail "image for another device rejected"
-elif grep -q "manifest: device 'dfp-34x-2c3'" "$D/device.log"; then
+elif grep -q "manifest: device 'another-model'" "$D/device.log"; then
 	pass "image for another device rejected"
 else
 	cat "$D/device.log" >&2; fail "image for another device rejected (for the right reason)"
@@ -489,7 +489,7 @@ done
 # The checks must catch a keep list that ships something dropped, and one
 # that drops a library a vendor binary needs.
 for bad in bin/diag lib/libmib.so bin/telnetd home/httpd/web/index.html; do
-	{ cat "$FW/image/keep"; echo "$bad"; } > "$D/keep.bad"
+	{ cat "$MODEL_DIR/keep"; echo "$bad"; } > "$D/keep.bad"
 	if KEEP=$D/keep.bad sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/bad.log" 2>&1; then
 		fail "keep list with $bad rejected"
 	elif grep -q "must not ship:.* /$bad " "$D/bad.log"; then
@@ -498,7 +498,7 @@ for bad in bin/diag lib/libmib.so bin/telnetd home/httpd/web/index.html; do
 		cat "$D/bad.log" >&2; fail "keep list with $bad rejected (for the right reason)"
 	fi
 done
-grep -v '^lib/librtk.so$' "$FW/image/keep" > "$D/keep.nortk"
+grep -v '^lib/librtk.so$' "$MODEL_DIR/keep" > "$D/keep.nortk"
 if KEEP=$D/keep.nortk sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/rtk.log" 2>&1; then
 	fail "keep list without librtk.so rejected"
 elif grep -q 'bin/omci_app: NEEDED librtk.so missing' "$D/rtk.log"; then

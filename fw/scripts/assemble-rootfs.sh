@@ -9,8 +9,9 @@
 #
 #   assemble-rootfs.sh <stock-rootfs-dump> <authorized_keys> <rootfs.bin>
 #
-# KEEP overrides the keep list (fw/image/keep), PATCHES the directory of
-# byte patches (fw/image/patches: fw/scripts/patch-bin.py writes each one's
+# MODEL picks the stick model (fw/models). KEEP overrides its keep list
+# ($MODEL_DIR/keep), PATCHES its directory of byte patches
+# ($MODEL_DIR/patches: fw/scripts/patch-bin.py writes each one's
 # patched copy of a kept file next to the stock one, and fails the build
 # when the stock file is not the one the patch is for); MIN_FREE is the least free
 # space accepted in the partition (default 64 KiB). Prints a size breakdown
@@ -35,12 +36,11 @@ umask 022
 
 [ $# -eq 3 ] || { echo "usage: $0 <stock-rootfs-dump> <authorized_keys> <rootfs.bin>" >&2; exit 2; }
 DUMP=$1; KEYS=$2; IMG=$3
-KEEP=${KEEP:-$FW/image/keep}
-PATCHES=${PATCHES:-$FW/image/patches}
-PART=$((0x274000))            # r0/r1 partition size (2512 KiB)
+KEEP=${KEEP:-$MODEL_DIR/keep}
+PATCHES=${PATCHES:-$MODEL_DIR/patches}
+PART=$((MODEL_ROOTFS_SIZE))    # r0/r1 partition size
 MIN_FREE=${MIN_FREE:-65536}
 EPOCH=${SOURCE_DATE_EPOCH:-0}
-DEVICE=dfp-34x-2iy3
 VERSION=${ODI_VERSION:-dev}
 COMMIT=${ODI_COMMIT:-0000000000000000000000000000000000000000}
 SQ="-comp lzma -b 131072 -all-root -no-xattrs -noappend -quiet -no-progress -mkfs-time $EPOCH -all-time $EPOCH"
@@ -145,7 +145,7 @@ find "$R" -type d ! -path "$R/.ssh" -exec chmod 755 {} +
 payload=$(python3 -I "$FW/scripts/payload-sha256.py" "$R")
 {
 	echo "# odi image manifest (fw/scripts/assemble-rootfs.sh)"
-	echo "device = \"$DEVICE\""
+	echo "device = \"$MODEL_DEVICE\""
 	echo "version = \"$VERSION\""
 	echo "commit = \"$COMMIT\""
 	echo "build_time = $EPOCH"

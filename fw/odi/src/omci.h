@@ -63,9 +63,9 @@ struct omci_vers {
 	int omcc;
 };
 
-/* The stock 2IY3 /etc/version's first word (V1.1.4-250620), what
- * chk_swver.sh writes: a constant, not read from the image. */
-#define OMCI_STOCK_SW_VERSION "V1.1.4-250620"
+/* OMCI_STOCK_SW_VERSION is the first word of the model's stock
+ * /etc/version, what chk_swver.sh writes: a constant from the Makefile
+ * (fw/models/<model>/model.conf), not read from the image. */
 
 void omci_versions(const struct cfg *c, const char *const env_ver[2], struct omci_vers *v);
 

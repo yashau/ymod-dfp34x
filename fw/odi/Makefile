@@ -24,6 +24,10 @@
 # image's: formatting changes between clang-format versions, and mise pins
 # one that runs without Docker.
 #
+# MODEL picks the stick model, a directory of fw/models (default: the name in
+# fw/models/default); its model.conf gives odi the device id, the display
+# name and the stock version.
+#
 # Test builds use the host compilers (HOSTCC = GCC, CLANG).
 
 CC ?= cc
@@ -45,6 +49,19 @@ FUZZ_TIME ?= 60
 COV_MIN ?= 80
 FUZZER ?= toml
 
+# ---- stick model ----
+
+# fw/models; elsewhere when fw/odi is built from a copy
+MODELS ?= ../models
+MODEL ?= $(shell cat $(MODELS)/default)
+KNOWN_MODELS = $(patsubst $(MODELS)/%/model.conf,%,$(wildcard $(MODELS)/*/model.conf))
+ifeq ($(filter $(MODEL),$(KNOWN_MODELS)),)
+$(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
+endif
+include $(MODELS)/$(MODEL)/model.conf
+MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
+	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
+
 # ---- warnings: every build (host, cross, tests, fuzzers) uses them ----
 #
 # The GCC set must hold for the cross GCC 9.4 as well as the host GCC.
@@ -65,7 +82,7 @@ WARN_CLANG = -Wno-c11-extensions -Wcast-align -Wcomma -Wconditional-uninitialize
 	-Wassign-enum -Wextra-semi-stmt -Wtautological-constant-in-range-compare \
 	-Wimplicit-int-float-conversion -Wformat-type-confusion
 is_clang = $(shell $(1) --version 2>/dev/null | grep -q clang && echo y)
-warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DBG_DEF)
+warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DBG_DEF) $(MODEL_DEF)
 
 # DEBUG=1: the debug build (src/dbg.h, src/ladder.h): -DODI_DEBUG, src/dbg.c
 # and src/ladder.c in every build this make runs. A normal build has none
@@ -73,17 +90,18 @@ warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DB
 # exists. test and lint also cover the debug build (test-debug,
 # lint-debug).
 #
-# FLAVOUR_STAMP holds the flavour the build outputs were made with and
-# changes only when the flavour does, so that switching between DEBUG=1
-# and a normal make rebuilds them rather than reusing the other's.
+# FLAVOUR_STAMP holds the flavour and the model's values the build outputs
+# were made with and changes only when they do, so that switching between
+# DEBUG=1 and a normal make, or between models, rebuilds them rather than
+# reusing the other's.
 DEBUG ?=
 DBG_DEF = $(if $(filter 1,$(DEBUG)),-DODI_DEBUG)
 DBG_SRC = $(if $(filter 1,$(DEBUG)),src/dbg.c src/ladder.c)
-FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal)
+FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION)
 FLAVOUR_STAMP ?= build/flavour
 ifneq ($(FLAVOUR_STAMP),)
-$(shell mkdir -p $(dir $(FLAVOUR_STAMP)) && { [ "$$(cat $(FLAVOUR_STAMP) 2>/dev/null)" = $(FLAVOUR) ] || \
-	echo $(FLAVOUR) > $(FLAVOUR_STAMP); })
+$(shell mkdir -p $(dir $(FLAVOUR_STAMP)) && { [ "$$(cat $(FLAVOUR_STAMP) 2>/dev/null)" = "$(FLAVOUR)" ] || \
+	echo "$(FLAVOUR)" > $(FLAVOUR_STAMP); })
 endif
 
 # Host test builds: optimised enough for _FORTIFY_SOURCE, every UBSan
@@ -164,7 +182,7 @@ test: unit odi-host odi fuzz-replay
 	@$(if $(filter 1,$(DEBUG)),,$(MAKE) --no-print-directory test-debug)
 
 # Every suite again on the debug build (DEBUG=1) of odi-host.
-$(B)/debug/odi-host: $(HOST_SRC) src/dbg.c src/ladder.c $(TEST_HDR)
+$(B)/debug/odi-host: $(HOST_SRC) src/dbg.c src/ladder.c $(TEST_HDR) $(FLAVOUR_STAMP)
 	@mkdir -p $(B)/debug
 	$(HOSTCC) $(ASAN) $(call warn,$(HOSTCC)) -DODI_DEBUG $(FAKE) -o $@ \
 		$(filter-out src/dbg.c src/ladder.c,$(HOST_SRC)) src/dbg.c src/ladder.c -lm
@@ -274,7 +292,7 @@ scan-objs:
 
 CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-exitcode=1 \
 	--std=c99 --platform=unix64 --library=posix --inline-suppr --quiet \
-	--suppressions-list=cppcheck.supp -D_GNU_SOURCE $(DBG_DEF) -I src -I tests
+	--suppressions-list=cppcheck.supp -D_GNU_SOURCE $(DBG_DEF) $(MODEL_DEF) -I src -I tests
 # A fresh build dir per run (it holds the whole-program data that
 # unusedFunction needs): a cached result for an unchanged file would leave
 # that file's suppressions unmatched, and cppcheck reports those.

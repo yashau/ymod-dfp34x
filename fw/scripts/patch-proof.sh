@@ -1,7 +1,7 @@
 #!/bin/sh
-# The static proof of a byte patch (fw/image/patches/<name>.patch): the
+# The static proof of a byte patch (<name>.patch in fw/models/<model>/patches): the
 # patched code disassembled next to the stock code, and the difference
-# compared with fw/image/patches/<name>.proof, kept in the repo. Any
+# compared with <name>.proof next to it, kept in the repo. Any
 # instruction that changes and is not in that file, or a relocation that
 # moves, fails the build. Runs in the builder container after
 # fw/scripts/patch-bin.py wrote the copy (fw/scripts/assemble-rootfs.sh).
