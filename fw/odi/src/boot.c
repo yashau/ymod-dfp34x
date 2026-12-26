@@ -403,7 +403,8 @@ static int init_steps(const struct hw *h, FILE *o)
 	} else if (!parse_mac(cfg_str(c, K("identity.mac")), mac)) {
 		macp = mac;
 	}
-	init_fails += dp_start(h, c, safe, macp, o);
+	init_fails += dp_engine_start(h, c, macp, o);
+	init_fails += dp_modules_start(h, safe, o);
 
 	/* Management, in stock startup's order: br0 with eth0.2 and its
 	 * MAC (402088..402294), dev_port_mapping (4022f8), the RG LAN

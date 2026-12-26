@@ -65,6 +65,9 @@ What the 2C3 has that the 2IY3 has not, and the other way round:
 8. Its `diag` has `port get mac-force port 0`, whose Force, Speed, Duplex, Link,
    TX_FC, RX_FC and NWAY columns match the words of `odi probe`'s `macForce`
    blocks.
+9. Four of the 2IY3's seven byte patches have a 2C3 counterpart. The faults the
+   other three fix, and the pvid half of `libomci-mib`, are not in its files
+   ([its patches](../models/dfp-34x-2c3/patches.md)).
 
 ### SerDes modes
 
