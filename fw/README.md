@@ -19,7 +19,8 @@ This:
    is tagged `dfp34x-builder:<hash of fw/build/>` and reused until a file in
    `fw/build/` changes;
 2. builds static BusyBox (`fw/busybox/config`, with the patches in
-   `fw/busybox/*.patch`: ash's Tab completion of odi's words), dropbear
+   `fw/busybox/*.patch`: ash's Tab completion of odi's words, and upstream
+   fixes newer than the release), dropbear
    (`fw/dropbear/localoptions.h`; server, `dropbearkey` and `scp`),
    OpenSSH's `sftp-server` ([SFTP and scp](#sftp-and-scp)) and yash (below)
    into `fw/out/`; runs odi's host tests (`make -C fw/odi test`, under ASan
