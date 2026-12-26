@@ -371,5 +371,25 @@ done
 has '^state=' "$T/run/pon-recovery"
 down
 
+# -- RX and TX power, each with a value or none of its own
+power() { # <FAKE_RX> <FAKE_TX> <want>
+	reboot
+	run 0 init
+	export FAKE_RX="$1" FAKE_TX="$2"
+	[ -n "$1" ] || unset FAKE_RX
+	[ -n "$2" ] || unset FAKE_TX
+	up
+	run 0 __motd
+	has " rx/tx $3\$" "$T/out"
+	down
+	unset FAKE_RX FAKE_TX
+}
+power '' '' '-20.0 / 3.0 dBm'
+power off '' 'no light / 3.0 dBm'
+power fail '' 'not read / 3.0 dBm'
+power '' off '-20.0 dBm / no light'
+power '' fail '-20.0 dBm / not read'
+power off off 'no light'
+
 echo "attn: $n checks, $fails failed"
 [ "$fails" = 0 ]

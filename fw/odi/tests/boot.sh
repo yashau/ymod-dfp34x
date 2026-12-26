@@ -1908,6 +1908,7 @@ lacks 'ABCD12345678' "$T/run/applied.toml"
 has '10.9.9.9' "$T/cfg/odi.toml"
 run 0 show system
 has '^mode        SAFE MODE: 3 boots' "$T/out"
+has '^model       DFP-34X-2IY3$' "$T/out"
 has '^stock base  V2.0.0-odi$' "$T/out"
 lacks '^firmware ' "$T/out"
 run 0 show status

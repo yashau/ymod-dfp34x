@@ -96,6 +96,7 @@ struct at_head {
 	int first;          /* pon was so at the daemon's first look */
 	long long since;
 	int rx_ok, rx_cdbm; /* rx_ok 0 not read, 1 read, 2 no light */
+	int tx_ok, tx_cdbm; /* the same */
 	char vlan[40];
 };
 void at_publish(const struct at_head *h, long long now);

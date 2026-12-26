@@ -414,7 +414,9 @@ static void test_metrics_render(void)
 	m.octets = fake_octets;
 	n = metrics_render(out, sizeof(out), &m);
 	CHECK(n > 0 && n == strlen(out) && well_formed(out));
-	CHECK(has_line(out, "ymod_info{version=\"dev\",stock_base=\"V2\\\"x\\\\yz\"} 1"));
+	CHECK(has_line(
+	    out, "ymod_info{version=\"dev\",stock_base=\"V2\\\"x\\\\yz\",model=\"" ODI_MODEL_NAME
+		 "\"} 1"));
 	CHECK(has_line(out, "ymod_daemon_uptime_seconds 61"));
 	CHECK(has_line(out, "ymod_gpon_state 5"));
 	CHECK(has_line(out, "ymod_gpon_state_seconds 60"));
