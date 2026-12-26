@@ -59,9 +59,9 @@ ifeq ($(filter $(MODEL),$(KNOWN_MODELS)),)
 $(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
 endif
 include $(MODELS)/$(MODEL)/model.conf
-# src/board.h and src/datapath.h for this model
+# src/board.h and src/datapath.h (dp_<name>.c and dp_<name>_*.c) for this model
 BOARD_SRC = src/board_$(MODEL_BOARD).c
-DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c
+DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
 	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
 

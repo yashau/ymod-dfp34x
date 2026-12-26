@@ -23,6 +23,11 @@
 
 struct fake fake;
 
+const struct rtcall *fake_call(int k)
+{
+	return k < RT_NCALLS ? &rt_calls[k] : rt_rg_call((enum rg_call)k);
+}
+
 static void logf_(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 static void logf_(const char *fmt, ...)
@@ -52,10 +57,10 @@ static long root_file(const char *path, char *buf, unsigned long cap);
 static int rg_fail(int k)
 {
 	const char *f = getenv("FAKE_RG_FAIL");
-	size_t len = strlen(rt_calls[k].name);
+	size_t len = strlen(fake_call(k)->name);
 	unsigned nth = ++fake.rg_calls[k];
 
-	if (!f || strncmp(f, rt_calls[k].name, len))
+	if (!f || strncmp(f, fake_call(k)->name, len))
 		return 0;
 	if (!f[len])
 		return 1;
@@ -244,15 +249,15 @@ static int fk_rg(int k, uint8_t *b)
 
 	if (rec) {
 		fake.sets[fake.nsets].call = k;
-		memcpy(fake.sets[fake.nsets].buf, b, rt_calls[k].len);
+		memcpy(fake.sets[fake.nsets].buf, b, fake_call(k)->len);
 		fake.nsets++;
 	}
 	line[0] = 0;
-	for (o = 0; o + 4 <= rt_calls[k].len; o += 4)
+	for (o = 0; o + 4 <= fake_call(k)->len; o += 4)
 		if (rt_be32(b + o) && n < (int)sizeof(line) - 20)
 			n += snprintf(line + n, sizeof(line) - (size_t)n, " @%x=%08x", o,
 				      rt_be32(b + o));
-	logf_("rg %s%s", rt_calls[k].name, line);
+	logf_("rg %s%s", fake_call(k)->name, line);
 	/* $FAKE_ACL_ADD_FAILS=<n>: the first n ACL adds fail too. A failed
 	 * ACL add is not in the table (fk_acl_find). */
 	if (k == RT_RG_ACL_ADD &&
@@ -520,7 +525,7 @@ static int fk_gpon(int call, uint8_t *b)
 	uint32_t a = rt_be32(b), t = 0;
 	unsigned i, cls;
 
-	if (fail && str_num(fail, 0, 65535) == rt_calls[call].opt)
+	if (fail && str_num(fail, 0, 65535) == fake_call(call)->opt)
 		return 0x1003;
 	switch (call) {
 	case RT_GPON_CTR_GET:
@@ -529,7 +534,7 @@ static int fk_gpon(int call, uint8_t *b)
 		cls = call == RT_GPON_CTR_GET ? 0 : call == RT_GPON_FLOW_CTR_GET ? 1 : 2;
 		if (cls)
 			t = rt_be32(b + 4);
-		logf_("get opt %d %u/%u", rt_calls[call].opt, a, t);
+		logf_("get opt %d %u/%u", fake_call(call)->opt, a, t);
 		if (a >= RT_GPON_FLOWS || t >= 16)
 			return 12;
 		if (seen[cls][a][t]++)
@@ -595,12 +600,12 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 
 	(void)ctx;
 	fake.ngets++;
-	for (k = 0; k < RT_NCALLS; k++)
-		if ((rt_calls[k].dir == 'g' || rt_calls[k].dir == 'r') && rt_calls[k].opt == opt)
+	for (k = 0; k < RT_RG_END; k++)
+		if ((fake_call(k)->dir == 'g' || fake_call(k)->dir == 'r') && fake_call(k)->opt == opt)
 			break;
-	if (k == RT_NCALLS || rt_calls[k].len != len)
+	if (k == RT_RG_END || fake_call(k)->len != len)
 		return -EINVAL;
-	if (rt_calls[k].dir == 'r')
+	if (fake_call(k)->dir == 'r')
 		return fk_rg(k, b);
 	if (k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET)
 		return fk_gpon(k, b);
@@ -1052,10 +1057,10 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 	int k;
 
 	(void)ctx;
-	for (k = 0; k < RT_NCALLS; k++)
-		if (rt_calls[k].dir == 's' && rt_calls[k].opt == opt)
+	for (k = 0; k < RT_RG_END; k++)
+		if (fake_call(k)->dir == 's' && fake_call(k)->opt == opt)
 			break;
-	if (k == RT_NCALLS || rt_calls[k].len != len)
+	if (k == RT_RG_END || fake_call(k)->len != len)
 		return -EINVAL;
 	if (fake.nsets < FAKE_MAXSETS) {
 		fake.sets[fake.nsets].call = k;

@@ -179,8 +179,7 @@ int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails)
 void pin_port_status(const struct hw_ro *h, FILE *out)
 {
 	unsigned long fl;
-	char b[32], st[40];
-	long n;
+	char st[40];
 
 	port_fields(h->read_file, h->ctx, st, sizeof(st));
 	fprintf(out, "pin br0 port " PIN_PORT ": %s (%s",
@@ -188,20 +187,6 @@ void pin_port_status(const struct hw_ro *h, FILE *out)
 	if (!port_flags(h->read_file, h->ctx, &fl))
 		fprintf(out, " flags=0x%lx", fl);
 	fprintf(out, ", re-added %d times)\n", pin_port_readds());
-	/* omci_app's mib_EthUni.so echoes the mask there and ignores the
-	 * result; the 2IY3's kernel RG has no such entry (absent) */
-	n = h->read_file(h->ctx, "/proc/rg/hybrid_pptp_portmask", b, sizeof(b) - 1);
-	if (n == -ENOENT) {
-		fprintf(out, "pin hybrid_pptp_portmask: absent\n");
-		return;
-	}
-	if (n < 0) {
-		fprintf(out, "pin hybrid_pptp_portmask: unreadable (%s)\n", strerror((int)-n));
-		return;
-	}
-	b[n] = 0;
-	b[strcspn(b, "\r\n")] = 0;
-	fprintf(out, "pin hybrid_pptp_portmask: %s\n", b);
 }
 
 void pin_summary(const struct hw_ro *h, FILE *out)
