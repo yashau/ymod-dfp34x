@@ -65,6 +65,9 @@ for f in lib/omci/me_b.so lib/modules/features/me_00100000.ko lib/modules/omcidr
 	etc/omci_mib.cfg etc/omci_custom_opt.conf etc/version etc/buildtime; do
 	echo "fake $f" > "$F/$f"
 done
+# The stock-firmware check (fw/scripts/assemble-rootfs.sh) reads the first word
+# of etc/version; the synthetic dump carries the model's stock version.
+echo "$MODEL_STOCK_VERSION -- synthetic" > "$F/etc/version"
 # Never shipped.
 for f in bin/boa bin/diag bin/configd bin/telnetd bin/inetd bin/busybox lib/libmib.so \
 	home/httpd/web/index.html etc/scripts/flash etc/inittab; do
@@ -72,6 +75,19 @@ for f in bin/boa bin/diag bin/configd bin/telnetd bin/inetd bin/busybox lib/libm
 done
 mksquashfs "$F" "$D/dump.bin" -comp lzma -b 262144 -all-root -noappend -quiet -no-progress
 echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake test' > "$D/keys"
+
+# The stock-firmware check compares the kept files against a recorded sha256
+# list ($MODEL_DIR/stock.sha256). CI's dump is synthetic, so record a matching
+# list over the synthetic keep set and point the assembler at it (STOCK).
+# mkstock records the list for a given keep file, by the method the check uses.
+mkstock() { # <keep file> <out sha256>
+	grep -vE '^[[:space:]]*(#|$)' "$1" > "$D/stock.keep"
+	rm -rf "$D/stockr"
+	unsquashfs -n -d "$D/stockr" -ef "$D/stock.keep" "$D/dump.bin" > /dev/null 2>&1
+	(cd "$D/stockr" && find . -type f | LC_ALL=C sort | xargs -d '\n' sha256sum) > "$2"
+}
+mkstock "$MODEL_DIR/keep" "$D/stock.sha256"
+export STOCK="$D/stock.sha256"
 
 # The byte patches ($MODEL_DIR/patches): the real one is for the stock
 # library, so these tests patch the fake one with a spec made for it: the
@@ -486,11 +502,48 @@ for t in "nosftp:$SFTP_SERVER: not in the image" "sftpmode:$SFTP_SERVER: not exe
 	fi
 done
 
+# The stock-firmware check: the correct synthetic dump passes (the main
+# assemble above), a changed kept file fails naming the path, and a wrong
+# /etc/version fails. dumptamper repacks the dump after a command run in its
+# unpacked tree; STOCK still points at the list recorded for the pristine dump.
+dumptamper() { # <out name> <command run in the dump tree>
+	rm -rf "$D/dt" && unsquashfs -n -d "$D/dt" "$D/dump.bin" > /dev/null 2>&1 || true
+	(cd "$D/dt" && sh -c "$2")
+	mksquashfs "$D/dt" "$D/$1.bin" -comp lzma -b 262144 -all-root -noappend -quiet -no-progress
+}
+dumptamper changed 'echo tampered > etc/buildtime'
+if sh "$A" "$D/changed.bin" "$D/keys" "$D/bad.bin" > "$D/changed.log" 2>&1; then
+	fail "changed kept file rejected"
+elif grep -qF 'changed ./etc/buildtime' "$D/changed.log" &&
+	grep -qF "the dump is not the recorded stock firmware for $MODEL: 1 file(s) differ" "$D/changed.log"; then
+	pass "changed kept file rejected"
+else
+	cat "$D/changed.log" >&2; fail "changed kept file rejected (for the right reason)"
+fi
+dumptamper badver 'echo "V0.0.0-000000 synthetic" > etc/version'
+if sh "$A" "$D/badver.bin" "$D/keys" "$D/bad.bin" > "$D/badver.log" 2>&1; then
+	fail "wrong stock version rejected"
+elif grep -qF "stock /etc/version is 'V0.0.0-000000', want '$MODEL_STOCK_VERSION'" "$D/badver.log"; then
+	pass "wrong stock version rejected"
+else
+	cat "$D/badver.log" >&2; fail "wrong stock version rejected (for the right reason)"
+fi
+# A model must record a stock list; a missing one is a hard failure.
+if STOCK=$D/nosuch.sha256 sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/nostock.log" 2>&1; then
+	fail "missing stock.sha256 rejected"
+elif grep -qF "no stock checksum recorded for model $MODEL" "$D/nostock.log"; then
+	pass "missing stock.sha256 rejected"
+else
+	cat "$D/nostock.log" >&2; fail "missing stock.sha256 rejected (for the right reason)"
+fi
+
 # The checks must catch a keep list that ships something dropped, and one
-# that drops a library a vendor binary needs.
+# that drops a library a vendor binary needs. A keep list that differs from
+# the model's needs a stock list recorded for it too (mkstock).
 for bad in bin/diag lib/libmib.so bin/telnetd home/httpd/web/index.html; do
 	{ cat "$MODEL_DIR/keep"; echo "$bad"; } > "$D/keep.bad"
-	if KEEP=$D/keep.bad sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/bad.log" 2>&1; then
+	mkstock "$D/keep.bad" "$D/stock.bad"
+	if KEEP=$D/keep.bad STOCK=$D/stock.bad sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/bad.log" 2>&1; then
 		fail "keep list with $bad rejected"
 	elif grep -q "must not ship:.* /$bad " "$D/bad.log"; then
 		pass "keep list with $bad rejected"
@@ -499,7 +552,8 @@ for bad in bin/diag lib/libmib.so bin/telnetd home/httpd/web/index.html; do
 	fi
 done
 grep -v '^lib/librtk.so$' "$MODEL_DIR/keep" > "$D/keep.nortk"
-if KEEP=$D/keep.nortk sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/rtk.log" 2>&1; then
+mkstock "$D/keep.nortk" "$D/stock.nortk"
+if KEEP=$D/keep.nortk STOCK=$D/stock.nortk sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/rtk.log" 2>&1; then
 	fail "keep list without librtk.so rejected"
 elif grep -q 'bin/omci_app: NEEDED librtk.so missing' "$D/rtk.log"; then
 	pass "keep list without librtk.so rejected"
