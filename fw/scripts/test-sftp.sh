@@ -4,7 +4,7 @@
 #
 #   sudo sh fw/scripts/test-sftp.sh <fw/out> <work dir>
 #
-# Runs on the CI runner (.github/workflows/ci.yml, firmware job), not in the
+# Runs on the CI runner (.github/workflows/model.yml, firmware job), not in the
 # builder container: it needs root (chroot, device nodes), the MIPS binaries
 # run through binfmt_misc (qemu-user-static), the OpenSSH client and
 # python3-seccomp.
