@@ -339,13 +339,26 @@ static int safe_login_shell(const struct hw *h, FILE *o)
 	return 0;
 }
 
-/* The laser driver's setup may take longer than the hardware watchdog,
- * which U-Boot arms for a trial boot (about 43 s) and nothing feeds until
- * the last step below. While the trial guard is up it reboots a boot that
- * hangs, so the kernel may feed the watchdog from here on. */
-static int laser_watchdog(const struct hw *h, FILE *o)
+/* The laser chip's setup, if this board does it at this point; not in safe
+ * mode. It may take longer than the hardware watchdog, which U-Boot arms for
+ * a trial boot (about 43 s) and nothing feeds until odi init's last step.
+ * While the trial guard is up it reboots a boot that hangs, so the kernel may
+ * feed the watchdog from here on. Returns the failures to count: the
+ * watchdog's. */
+static int laser_step(const struct hw *h, enum laser_point at, int safe, FILE *o)
 {
-	return guard_active() ? init_wproc(h, o, WATCHDOG_FLAG, "1") : 0;
+	int fails = 0;
+
+	if (!board_laser_at(at))
+		return 0;
+	if (safe) {
+		fprintf(o, "odi init:   SAFE MODE: the laser driver's setup is left out\n");
+		return 0;
+	}
+	if (guard_active())
+		fails = init_wproc(h, o, WATCHDOG_FLAG, "1");
+	board_laser_driver(h, at, o);
+	return fails;
 }
 
 static int init_steps(const struct hw *h, FILE *o)
@@ -414,12 +427,7 @@ static int init_steps(const struct hw *h, FILE *o)
 		macp = mac;
 	}
 	init_fails += board_rg(h, c, macp, o);
-	if (safe) {
-		fprintf(o, "odi init:   SAFE MODE: the laser driver's setup is left out\n");
-	} else {
-		init_fails += laser_watchdog(h, o);
-		board_laser_driver(h, o);
-	}
+	init_fails += laser_step(h, LASER_BEFORE_MODULES, safe, o);
 	init_fails += board_drivers(h, safe, o);
 	init_fails += board_sfp_start(h, o);
 
@@ -497,6 +505,7 @@ static int init_steps(const struct hw *h, FILE *o)
 	} else {
 		fprintf(o, "odi init:   omci_app started\n");
 	}
+	init_fails += laser_step(h, LASER_AFTER_OMCI, safe, o);
 	init_fails += board_pon_led(h, o);
 	init_fails += board_laser_pins(h, o);
 	init_fails += board_switch_last(h, o);
@@ -516,7 +525,7 @@ static int init_steps(const struct hw *h, FILE *o)
 		}
 	}
 
-	/* Last, after the guard: until this write (or laser_watchdog's) a hang
+	/* Last, after the guard: until this write (or laser_step's) a hang
 	 * is the hardware watchdog's, which U-Boot arms for a trial boot. The
 	 * 2IY3's kernel never touches it before the write (its module init,
 	 * 806c9dcc, only makes the /proc files), so nothing kicks it either and

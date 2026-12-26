@@ -1178,11 +1178,18 @@ int board_rg(const struct hw *h, const struct cfg *c, const unsigned char *macp,
 #define LASER_SH "/etc/scripts/rtkbosa.sh"
 #define LASER_LIMIT_MS 60000
 
-void board_laser_driver(const struct hw *h, FILE *o)
+int board_laser_at(enum laser_point at)
+{
+	return at == LASER_BEFORE_MODULES;
+}
+
+void board_laser_driver(const struct hw *h, enum laser_point at, FILE *o)
 {
 	char *argv[] = { exec_arg("/bin/sh"), exec_arg(LASER_SH), NULL };
 	int rc;
 
+	if (!board_laser_at(at))
+		return;
 	init_step_start(o, "laser driver");
 	rc = h->run_tool(h->ctx, argv, LASER_LIMIT_MS, o);
 	if (rc == -ETIMEDOUT)

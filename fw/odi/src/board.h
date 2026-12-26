@@ -35,14 +35,21 @@ void board_host_eeprom_lines(const struct hw_ro *h, int w, FILE *out);
 
 /* ---- odi init's steps, in the order it runs them ---- */
 
-/* Three steps of their own. The forwarding engine's init, with storm
- * control (apply_storm) at the point stock sets it. macp: br0's MAC as it
- * will be; NULL: the kernel's. */
+/* A step of its own: the forwarding engine's init, with storm control
+ * (apply_storm) at the point stock sets it. macp: br0's MAC as it will be;
+ * NULL: the kernel's. */
 int board_rg(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o);
-/* The laser chip's setup, as the stock firmware does it. Not in safe
- * mode. What goes wrong is logged, not counted: stock goes on too. */
-void board_laser_driver(const struct hw *h, FILE *o);
-/* The kernel modules. safe: safe mode, with the stock ones only. */
+/* The laser chip's setup, a step of its own, done as the model's stock
+ * firmware does it and at the same point: odi init comes by each of these,
+ * and the board acts at one. board_laser_at: whether that is at. What goes
+ * wrong is logged, not counted: stock goes on too. */
+enum laser_point {
+	LASER_BEFORE_MODULES, /* board_rg is done, board_drivers is not */
+	LASER_AFTER_OMCI      /* omci_app has started; before the laser pins */
+};
+int board_laser_at(enum laser_point at);
+void board_laser_driver(const struct hw *h, enum laser_point at, FILE *o);
+/* A step of its own: the kernel modules. safe: safe mode, with the stock ones only. */
 int board_drivers(const struct hw *h, int safe, FILE *o);
 /* br0 is up, without an address: what lets c's management addresses
  * reach the CPU (vlan: management.vlan), and the management trap. */

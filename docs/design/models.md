@@ -44,7 +44,7 @@ What differs:
    The 2C3's is older: it knows the RTL8290B, the GN25L95 and the UX3320, runs
    as `rtkbosa -c /var/config/rtl-3320-backup.bin` in rc32, after `omci_app`
    has started, and has no `rtkbosa.sh`. An image keeps stock's tools and runs
-   them where that model's stock does (`board_laser_driver`). The calibration
+   them where that model's stock does (`board_laser_at`). The calibration
    files in `/var/config` are per stick: `odi` never writes or deletes them.
 2. `pf_rtk.ko` instead of `pf_rg.ko`, no `/proc/rg` writes, no RG init,
    LAN interface or gateway service ports, and storm control without the
