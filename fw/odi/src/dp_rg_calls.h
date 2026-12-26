@@ -9,7 +9,8 @@
 /* Numbered after rt_calls', so that one number names a call (the tests'
  * record of sets). */
 enum rg_call {
-	RT_RG_INIT_GET = RT_NCALLS,
+	RT_RG_FIRST = RT_NCALLS,
+	RT_RG_INIT_GET = RT_RG_FIRST,
 	RT_RG_INTF_FIND,
 	RT_RG_ACL_FIND,
 	RT_RG_PVID_GET,

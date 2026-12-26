@@ -4,19 +4,22 @@
 
 #include <string.h>
 
+/* a call's place in the table below */
+#define IX(c) ((c) - RT_RG_FIRST)
+
 /* A comment that starts with "kernel" is the proof, as in rtdrv.c's table. */
-static const struct rtcall calls[RT_RG_END - RT_NCALLS] = {
+static const struct rtcall calls[IX(RT_RG_END)] = {
 	/* RG: librtk issues every rtk_rg_* call as a getsockopt, the mutating
 	 * ones too ('r' below). Verified on yMod: diag's `rg get init`
 	 * matched the four flags @0x0.. and the three callback pointers
 	 * @0x5c..0x64 (diag prints no fwd_vlan words, @0x4..0x14, between
 	 * them); `rg get intf entry 0` the LAN interface (all but the
 	 * gateway MAC), entry 1 the same RG error, 0x10012. */
-	[RT_RG_INIT_GET - RT_NCALLS] = { "rtk_rg_initParam_get", 'g', 13218, 156, 1 },
-	[RT_RG_INTF_FIND - RT_NCALLS] = { "rtk_rg_intfInfo_find", 'g', 13235, 396, 1 },
+	[IX(RT_RG_INIT_GET)] = { "rtk_rg_initParam_get", 'g', 13218, 156, 1 },
+	[IX(RT_RG_INTF_FIND)] = { "rtk_rg_intfInfo_find", 'g', 13235, 396, 1 },
 	/* kernel 8017a800: every rule added comes back byte for byte with its index;
 	 * librtk d140c */
-	[RT_RG_ACL_FIND - RT_NCALLS] = { "rtk_rg_aclFilterAndQos_find", 'g', 13251, 424, 1 },
+	[IX(RT_RG_ACL_FIND)] = { "rtk_rg_aclFilterAndQos_find", 'g', 13251, 424, 1 },
 	/* The bridge-mode capture's (odi probe; the debug image's fast window).
 	 * portBasedCVlanId_get: port @0, pvid @4. cvlan_get: vid @0, isIVL @4,
 	 * member @8, untag @12 (addedAsCustomerVLAN @24 is never written). The
@@ -25,46 +28,44 @@ static const struct rtcall calls[RT_RG_END - RT_NCALLS] = {
 	 * @0x10), aclFilterAndQos (index @0x1a0). shareMeter_get: idx
 	 * @0, rate @4, ifg @8. */
 	/* kernel 8017b9e8: the VID rtk_rg_portBasedCVlanId_set gave the port */
-	[RT_RG_PVID_GET - RT_NCALLS] = { "rtk_rg_portBasedCVlanId_get", 'g', 13301, 8, 1 },
+	[IX(RT_RG_PVID_GET)] = { "rtk_rg_portBasedCVlanId_get", 'g', 13301, 8, 1 },
 	/* kernel 8017a374: what cvlan_add wrote; no such VLAN is 0x100a6 */
-	[RT_RG_CVLAN_GET - RT_NCALLS] = { "rtk_rg_cvlan_get", 'g', 13239, 28, 1 },
+	[IX(RT_RG_CVLAN_GET)] = { "rtk_rg_cvlan_get", 'g', 13239, 28, 1 },
 	/* kernel 8017b52c: two rules added come back in order; past the last, 0x1006b
 	 * and index -1 */
-	[RT_RG_STORM_FIND - RT_NCALLS] = { "rtk_rg_stormControl_find", 'g', 13288, 20, 1 },
+	[IX(RT_RG_STORM_FIND)] = { "rtk_rg_stormControl_find", 'g', 13288, 20, 1 },
 	/* kernel 8017b58c: reads back what the set wrote */
-	[RT_RG_METER_GET - RT_NCALLS] = { "rtk_rg_shareMeter_get", 'g', 13289, 12, 1 },
+	[IX(RT_RG_METER_GET)] = { "rtk_rg_shareMeter_get", 'g', 13289, 12, 1 },
 	/* switch.learning_limit (rt_enc_rg_salimit_set): the 2IY3's librtk
 	 * wrappers c9f9c (set) and cf494 (get), which its diag imports for
 	 * `rg add/get softwareSourceAddrLearningLimit`. The get matched diag
 	 * on a 2IY3 (port 0: -1, action 2). */
-	[RT_RG_SALIMIT_GET - RT_NCALLS] = { "rtk_rg_softwareSourceAddrLearningLimit_get", 'g',
-					    13275, 12, 1 },
+	[IX(RT_RG_SALIMIT_GET)] = { "rtk_rg_softwareSourceAddrLearningLimit_get", 'g', 13275, 12, 1 },
 	/* kernel 8017cbdc: limit and action per port; an action other than 2 is
 	 * refused (0x10007) */
-	[RT_RG_SALIMIT_SET - RT_NCALLS] = { "rtk_rg_softwareSourceAddrLearningLimit_set", 's',
-					    13239, 12, 1 },
+	[IX(RT_RG_SALIMIT_SET)] = { "rtk_rg_softwareSourceAddrLearningLimit_set", 's', 13239, 12, 1 },
 	/* stock Init_rg_api and Init_RG_ELan, and startup's gateway service
 	 * ports (dp_rg.c). The librtk wrappers (2IY3 d38a8, d3448, cd348)
 	 * copy the caller's struct in whole, getsockopt, and copy it back. */
 	/* kernel 80179c8c: the get returns it; the kernel prints word 0's flags and
 	 * the five VLANs by name (8024ca60..8024cb04) */
-	[RT_RG_INIT_SET - RT_NCALLS] = { "rtk_rg_initParam_set", 'r', 13219, 156, 1 },
+	[IX(RT_RG_INIT_SET)] = { "rtk_rg_initParam_set", 'r', 13219, 156, 1 },
 	/* kernel 80179cc8: each field changed in turn changes the MAC, routing, VLAN
 	 * or MTU tables as named (replace_subnet: none) */
-	[RT_RG_LAN_ADD - RT_NCALLS] = { "rtk_rg_lanInterface_add", 'r', 13220, 76, 1 },
+	[IX(RT_RG_LAN_ADD)] = { "rtk_rg_lanInterface_add", 'r', 13220, 76, 1 },
 	/* kernel 8017bc20: type 0 traps the port as a frame's destination, 1 as its
 	 * source (8020faac) */
-	[RT_RG_GWSVC_ADD - RT_NCALLS] = { "rtk_rg_gatewayServicePortRegister_add", 'r', 13308, 16, 1 },
+	[IX(RT_RG_GWSVC_ADD)] = { "rtk_rg_gatewayServicePortRegister_add", 'r', 13308, 16, 1 },
 	/* Init_rg_api's control-packet ACLs (dp_rg.c): the wrapper (2IY3
 	 * d1570) copies the 416-byte rule in with the index @0x1a0,
 	 * getsockopt 13250 with length 424, and copies both back */
 	/* kernel 8017a7a0: each field changed in turn changes that part of the
 	 * hardware rule; the higher weight goes first */
-	[RT_RG_ACL_ADD - RT_NCALLS] = { "rtk_rg_aclFilterAndQos_add", 'r', 13250, 424, 1 },
+	[IX(RT_RG_ACL_ADD)] = { "rtk_rg_aclFilterAndQos_add", 'r', 13250, 424, 1 },
 	/* rtk_rg_shareMeter_set(index, rate, ifg): setsockopt 13253, 12
 	 * bytes, the three arguments in order (2IY3 c956c) */
 	/* kernel 8017cf3c: the switch meter at the index takes the rate and ifg */
-	[RT_RG_METER_SET - RT_NCALLS] = { "rtk_rg_shareMeter_set", 's', 13253, 12, 1 },
+	[IX(RT_RG_METER_SET)] = { "rtk_rg_shareMeter_set", 's', 13253, 12, 1 },
 	/* rtk_rg_interface_del(idx): the wrapper (2IY3 cad1c) stores idx at
 	 * the start of its buffer and calls setsockopt (the same GOT slot
 	 * as shareMeter_set's) with 13219 and length 4: a set, whose
@@ -72,28 +73,28 @@ static const struct rtcall calls[RT_RG_END - RT_NCALLS] = {
 	 * RG_Del_All_LAN_Interfaces (334f0) calls it for every index
 	 * Init_RG_ELan recorded in /var/rg_lan_inf_idx. */
 	/* kernel 8017c75c: the interface is gone and its VLAN too */
-	[RT_RG_INTF_DEL - RT_NCALLS] = { "rtk_rg_interface_del", 's', 13219, 4, 1 },
+	[IX(RT_RG_INTF_DEL)] = { "rtk_rg_interface_del", 's', 13219, 4, 1 },
 	/* rtk_rg_cvlan_add(&info): the wrapper (2IY3 d1f3c) sends
 	 * rtk_rg_cvlan_get's 28 bytes, getsockopt 13238, and copies them
 	 * back. The kernel writes the masks and marks the VLAN a customer's */
 	/* kernel 8017a310: the masks land in the VLAN entry */
-	[RT_RG_CVLAN_ADD - RT_NCALLS] = { "rtk_rg_cvlan_add", 'r', 13238, 28, 1 },
+	[IX(RT_RG_CVLAN_ADD)] = { "rtk_rg_cvlan_add", 'r', 13238, 28, 1 },
 	/* rtk_rg_cvlan_del(vid): the wrapper (2IY3 cab08) is interface_del's
 	 * with 13222. The kernel deletes only a VLAN rtk_rg_cvlan_add wrote. */
 	/* kernel 8017c808: the VLAN entry goes; an interface's VLAN is refused
 	 * (0x1005f) */
-	[RT_RG_CVLAN_DEL - RT_NCALLS] = { "rtk_rg_cvlan_del", 's', 13222, 4, 1 },
+	[IX(RT_RG_CVLAN_DEL)] = { "rtk_rg_cvlan_del", 's', 13222, 4, 1 },
 	/* rtk_rg_aclFilterAndQos_del(idx): the wrapper (2IY3 ca8f8) stores
 	 * idx at the start of its buffer and calls setsockopt with 13227
 	 * and length 4, as interface_del. The debug build's ladder undoes
 	 * its own rule with it. */
 	/* kernel 8017c920: the rule at the index is gone */
-	[RT_RG_ACL_DEL - RT_NCALLS] = { "rtk_rg_aclFilterAndQos_del", 's', 13227, 4, 1 },
+	[IX(RT_RG_ACL_DEL)] = { "rtk_rg_aclFilterAndQos_del", 's', 13227, 4, 1 },
 };
 
 const struct rtcall *rt_rg_call(enum rg_call c)
 {
-	return &calls[c - RT_NCALLS];
+	return &calls[IX(c)];
 }
 
 void rt_enc_rg(uint8_t *buf, enum rg_call c)
