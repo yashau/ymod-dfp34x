@@ -9,13 +9,25 @@ ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 T=$(mktemp -d "${TMPDIR:-.}/odi-guard.XXXXXX") || exit 1
 R=$T/root
 SLEEPER=
+# within <command>: until it succeeds, 20 s at most
+within() {
+	i=0
+	while ! "$@"; do
+		[ $i -lt 200 ] || return 1
+		sleep 0.1
+		i=$((i + 1))
+	done
+}
+# no process has this test's run directory in its environment: the guard,
+# forked by odi init, is gone
+no_guard() { ! env -u ODI_RUN_DIR grep -qzxF "ODI_RUN_DIR=$T/run" /proc/[0-9]*/environ 2>/dev/null; }
 # edit the guard state as its writers do: under its lock (src/guard.c)
 gedit() { flock "$T/run/trial-guard.lock" sed -i "$1" "$T/run/trial-guard"; }
 cleanup() {
 	[ -n "$SLEEPER" ] && kill "$SLEEPER" 2>/dev/null
 	# stop any guard still armed, then let it see that
 	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
-	sleep 0.3
+	within no_guard
 	rm -rf "$T"
 }
 trap cleanup EXIT
@@ -40,26 +52,35 @@ run() {
 has() { if [ ! -e "$2" ]; then bad "no file $2 (has $1)"; elif grep -q -- "$1" "$2"; then ok; else bad "$2 lacks: $1"; cat "$2" >&2; fi; }
 lacks() { if [ ! -e "$2" ]; then bad "no file $2 (lacks $1)"; elif grep -q -- "$1" "$2"; then bad "$2 has: $1"; cat "$2" >&2; else ok; fi; }
 absent() { if [ -e "$1" ]; then bad "should not exist: $1"; else ok; fi; }
-# wait_state <state>: the guard reaches it within 5 s ("rebooting": and
-# has called reboot, which comes after it saves the state)
-wait_state() {
-	i=0
-	while [ $i -lt 50 ]; do
-		if grep -q "^state=$1\$" "$T/run/trial-guard" 2>/dev/null &&
-			{ [ "$1" != rebooting ] || grep -q '^reboot' "$T/log"; }; then
-			ok
-			return
-		fi
-		sleep 0.1
-		i=$((i + 1))
-	done
-	bad "guard state never became $1"
-	cat "$T/run/trial-guard" >&2
+# wait_state <state>: the guard reaches it ("rebooting": and has called
+# reboot, which comes after it saves the state)
+in_state() {
+	grep -q "^state=$1\$" "$T/run/trial-guard" 2>/dev/null &&
+		{ [ "$1" != rebooting ] || grep -q '^reboot' "$T/log"; }
 }
+wait_state() {
+	if within in_state "$1"; then ok; else
+		bad "guard state never became $1"
+		cat "$T/run/trial-guard" >&2
+	fi
+}
+# checks: the guard makes two whole checks from now on, as many as it needs
+# to call a boot healthy. fake/omci-looks gets a line in the middle of each
+# (tests/fake_hw.c): the first may have begun before, the fourth says that
+# the third is over.
+looked() { [ "$(wc -l <"$R/fake/omci-looks")" -ge 4 ]; }
+checks() {
+	mkdir -p "$R/fake"
+	: >"$R/fake/omci-looks"
+	if within looked; then ok; else bad "the guard makes no checks"; fi
+	rm "$R/fake/omci-looks"
+}
+# guard_ends: the guard's process is gone, so nothing changes any more
+guard_ends() { if within no_guard; then ok; else bad "the guard still runs"; fi; }
 # a fresh boot: RAM gone, empty log
 boot() {
 	[ -f "$T/run/trial-guard" ] && gedit 's/^state=armed$/state=committed/'
-	sleep 0.3
+	guard_ends
 	rm -rf "${T:?}/run"
 	: >"$T/log"
 	mkdir -p "$T/run"
@@ -102,7 +123,7 @@ printf '[identity]\ngpon_sn = "ABCD12345678"\n' >"$T/cfg/odi.toml"
 : >"$T/cfg/dropbear_ed25519_host_key"
 # the host's traffic reaches br0 unless a test says otherwise
 frames "host $BR0"
-sleep 600 &
+env -u ODI_RUN_DIR sleep 600 & # not taken for a guard
 SLEEPER=$!
 
 # -- the committed bank: no guard
@@ -154,10 +175,19 @@ wait_state rebooting
 has '^why=odi init died before finishing$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
 
+# -- odi init ends in the middle of a check: it finished, it did not die
+boot
+daemon_up
+mkdir -p "$R/fake"
+FAKE_GUARD_LATE=1 FAKE_OMCI=1 run 0 init
+absent "$R/fake/guard-late"
+wait_state healthy
+lacks '^reboot' "$T/log"
+
 # -- not healthy in time (no odi daemon): rebooted at the deadline, not before
 boot
 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 has '^state=armed$' "$T/run/trial-guard"
 lacks '^reboot' "$T/log"
 run 0 system firmware status
@@ -174,7 +204,7 @@ has '^reboot' "$T/log"
 boot
 daemon_up
 FAKE_HOST_DOWN=1 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 has '^state=armed$' "$T/run/trial-guard"
 FAKE_HOST_DOWN=1 run 0 system firmware status
 has '^  health    init ok, ssh ok, daemon ok, omci_app ok, host link down (port down), host unicast ok$' "$T/out"
@@ -191,26 +221,28 @@ has '^reboot' "$T/log"
 boot
 daemon_up
 FAKE_SDS_SEQ=d FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port up, SerDes status 0x00000000)$' "$T/run/trial-guard"
 boot
 daemon_up
 FAKE_LINK_FAIL=1 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port unreadable)$' "$T/run/trial-guard"
 
 # -- the host link comes up late, but in the window: armed while it is
-# down (the guard reads every 100 ms here), healthy once it is up
+# down, healthy once it is up
 boot
 daemon_up
-FAKE_PORT_SEQ=dddddddddddddddu FAKE_OMCI=1 run 0 init
-sleep 0.5
+: >"$R/fake/port-down"
+FAKE_OMCI=1 run 0 init
+checks
 has '^state=armed$' "$T/run/trial-guard"
 lacks '^reboot' "$T/log"
+rm "$R/fake/port-down"
 wait_state healthy
 lacks '^reboot' "$T/log"
 
@@ -222,7 +254,7 @@ boot
 daemon_up
 frames "other ff:ff:ff:ff:ff:ff" "other 01:00:5e:00:00:01" "other ff:ff:ff:ff:ff:ff"
 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 has '^state=armed$' "$T/run/trial-guard"
 has '^unicast=0$' "$T/run/trial-guard"
 run 0 system firmware status
@@ -237,7 +269,7 @@ boot
 daemon_up
 frames "host 02:00:00:00:00:99"
 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 has '^state=armed$' "$T/run/trial-guard"
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
@@ -246,7 +278,7 @@ has '^why=not healthy after 180 s: no unicast to br0 (link up, 1 other frame)$' 
 boot
 daemon_up
 FAKE_FRAME_FAIL=1 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no unicast to br0 (link up, br0 unreadable: No such device)$' "$T/run/trial-guard"
@@ -254,7 +286,7 @@ boot
 daemon_up
 frames
 FAKE_HOST_DOWN=1 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no host link (port down), no unicast to br0 (link down, 0 other frames)$' "$T/run/trial-guard"
@@ -265,7 +297,7 @@ boot
 daemon_up
 frames "other ff:ff:ff:ff:ff:ff"
 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 has '^state=armed$' "$T/run/trial-guard"
 printf 'host %s\n' "$BR0" >>"$R/fake/frames"
 wait_state healthy
@@ -277,11 +309,11 @@ boot
 daemon_up
 frames
 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 printf 'host %s\n' "$BR0" >>"$R/fake/frames"
-sleep 0.5
+guard_ends
 has '^state=rebooting$' "$T/run/trial-guard"
 has '^unicast=0$' "$T/run/trial-guard"
 has '^why=not healthy after 180 s: no unicast to br0 (link up, 0 other frames)$' "$T/run/trial-guard"
@@ -291,7 +323,7 @@ frames "host $BR0"
 boot
 daemon_up
 FAKE_OMCI=0 run 0 init
-sleep 0.5
+checks
 has '^state=armed$' "$T/run/trial-guard"
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
@@ -310,7 +342,7 @@ boot
 daemon_up
 mv "$R/proc/net/tcp" "$T/tcp"
 FAKE_OMCI=1 run 0 init
-sleep 0.5
+checks
 gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has 'nothing listening on the SSH port' "$T/run/trial-guard"
@@ -319,13 +351,13 @@ mv "$T/tcp" "$R/proc/net/tcp"
 # -- --commit stops an armed guard
 boot
 FAKE_OMCI=1 run 0 init
-sleep 0.3
+checks
 run 0 system firmware install --commit
 has '^committed: bank 1 boots from now on$' "$T/out"
 has '^trial guard stopped$' "$T/out"
 has '^state=committed$' "$T/run/trial-guard"
 gedit 's/^armed=.*/armed=-1000/'
-sleep 0.5
+guard_ends
 has '^state=committed$' "$T/run/trial-guard"
 lacks '^reboot' "$T/log"
 has '^run /bin/nv.real setenv sw_commit 1$' "$T/log"
@@ -386,12 +418,12 @@ rm "$R/fake/sw_commit"
 # -- sw_commit changed under the guard (the environment is re-read each check)
 boot
 FAKE_OMCI=1 run 0 init
-sleep 0.3
+checks
 mkdir -p "$R/fake"
 echo 1 >"$R/fake/sw_commit"
 wait_state committed
 gedit 's/^armed=.*/armed=-1000/'
-sleep 0.5
+guard_ends
 lacks '^reboot' "$T/log"
 rm "$R/fake/sw_commit"
 

@@ -155,7 +155,9 @@ directory's name is its device id:
 
 `MODEL=<model>` selects it for `fw/build.sh`, `fw/build-image.sh`,
 `fw/lint.sh` and `make -C fw/odi`; without it `fw/models/default` names the
-model. An unknown name fails with the list of known ones.
+model. An unknown name fails with the list of known ones. A directory without
+`model.conf` is not a model: it holds parts of one that can't be built yet,
+as `dfp-34x-2c3/` does, its [patches](../docs/models/dfp-34x-2c3/patches.md).
 
 A new model needs:
 

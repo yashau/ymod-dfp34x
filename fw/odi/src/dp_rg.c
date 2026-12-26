@@ -626,14 +626,12 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 	return acl_add(h, o, "management trap", &a) ? -1 : 1;
 }
 
-/* RG and the OMCI driver, in stock's order: rc3's initRGapi
- * (Init_rg_api: 371fc flood2CPU, 37358 initParam_set, 373c4
- * port_range, 37428 proc_to_pipe, 37448 storm control, 37474..
- * 37494 the control-packet ACLs), then
- * insdrv.sh (omcidrv.ko, pf_rg.ko). */
-int dp_start(const struct hw *h, const struct cfg *c, int safe, const unsigned char *macp, FILE *o)
+/* RG, in stock's order: rc3's initRGapi (Init_rg_api: 371fc flood2CPU,
+ * 37358 initParam_set, 373c4 port_range, 37428 proc_to_pipe, 37448 storm
+ * control, 37474..37494 the control-packet ACLs). */
+int dp_engine_start(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o)
 {
-	int r, fails = 0;
+	int fails = 0;
 
 	init_step_start(o, "RG and OMCI driver");
 #ifdef ODI_DEBUG
@@ -641,16 +639,13 @@ int dp_start(const struct hw *h, const struct cfg *c, int safe, const unsigned c
 	 * /proc/rg writes, no RG calls (initParam_set, the control-packet
 	 * ACLs and their share meter here; the LAN interface, the gateway
 	 * service ports and the management trap in dp_mgmt_start; the learning
-	 * limit; the daemon's trap check), no pf_rg.ko. Storm control is the
-	 * switch's. */
+	 * limit; the daemon's trap check), no pf_rg.ko (dp_modules_start).
+	 * Storm control is the switch's. */
 	if (dbg_skip_rg()) {
 		fprintf(
 		    o,
 		    "odi init:   debug: skip-rg: no /proc/rg writes, no RG calls, no pf_rg.ko\n");
-		fails += apply_storm(c, &h->rt, o) != 0;
-		if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
-			fails += init_bad(o, "insmod omcidrv.ko", r);
-		return fails;
+		return apply_storm(c, &h->rt, o) != 0;
 	}
 #endif
 	fails += init_wproc(h, o, "/proc/rg/layer2LookupMissFlood2CPU", "1");
@@ -659,8 +654,20 @@ int dp_start(const struct hw *h, const struct cfg *c, int safe, const unsigned c
 	fails += init_wproc(h, o, "/proc/rg/proc_to_pipe", "1");
 	fails += apply_storm(c, &h->rt, o) != 0;
 	fails += step_rg_acls(h, o, macp);
+	return fails;
+}
+
+/* rc3's insdrv.sh: omcidrv.ko, pf_rg.ko. */
+int dp_modules_start(const struct hw *h, int safe, FILE *o)
+{
+	int r, fails = 0;
+
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
 		fails += init_bad(o, "insmod omcidrv.ko", r);
+#ifdef ODI_DEBUG
+	if (dbg_skip_rg())
+		return fails;
+#endif
 	/* the patched copy, but the stock module in safe mode */
 	if (!safe)
 		fails += rg_sync(h, "odi init:   ", o) != 0;
