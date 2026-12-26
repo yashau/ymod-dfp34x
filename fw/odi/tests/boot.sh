@@ -1338,17 +1338,24 @@ has '^br0 port    eth0.2 missing (re-added 2 times)$' "$T/out"
 : >"$T/log"
 FAKE_NOPROMISC=1 run 0 daemon --passes 1
 has '^odi daemon: eth0.2 is back in br0 but not promiscuous (flags 0x1003)$' "$T/out"
-# omci_app's delif while the daemon runs: added back within a pass
+# omci_app's delif while the daemon runs (its first pass, over once
+# run/attention is there, finds the port): added back within a pass
 : >"$T/log"
-ODI_DAEMON_TICK_MS=20 "$ODI" daemon --passes 100 >"$T/out" 2>&1 </dev/null 9>&- &
+rm -f "$T/run/attention"
+ODI_DAEMON_TICK_MS=20 "$ODI" daemon --passes 2000 >"$T/out" 2>&1 </dev/null 9>&- &
 dpid=$!
 i=0
-while ! grep -q 'odi daemon: started' "$T/out" 2>/dev/null && [ $i -lt 100 ]; do
-	sleep 0.05
+while [ ! -e "$T/run/attention" ] && [ $i -lt 200 ]; do
+	sleep 0.1
 	i=$((i + 1))
 done
-sleep 0.3
 : >"$R/fake/brport-gone"
+while ! grep -q 'added it back' "$T/out" && [ $i -lt 400 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+sleep 0.3 # passes in which it must not be added again
+kill $dpid
 wait $dpid
 has 'added it back (time 4 since boot): eth0.2 brport=yes promisc=yes ' "$T/out"
 absent "$R/fake/brport-gone"

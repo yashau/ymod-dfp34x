@@ -784,12 +784,12 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 	case RT_MACFORCE_ST_GET:
 		rt_put32(b + 0x18, getenv("FAKE_FORCED") || sds_force ? 1 : 0);
 		break;
-	/* the host port link: up, down with $FAKE_HOST_DOWN, or read by
-	 * read from $FAKE_PORT_SEQ ('u' up, 'd' down, the last one repeats);
+	/* the host port link: up, down with $FAKE_HOST_DOWN or while the
+	 * file fake/port-down is there;
 	 * with $FAKE_PORT_NEEDS_FIBER_REG down until boa's 0x021808 write;
 	 * $FAKE_LINK_FAIL fails it */
 	case RT_PORT_LINK_GET: {
-		static unsigned reads;
+		char down[1];
 
 		if (getenv("FAKE_LINK_FAIL"))
 			return -EIO;
@@ -798,9 +798,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 			break;
 		}
 		rt_put32(b + 4, getenv("FAKE_HOST_DOWN") ||
+					root_file("/fake/port-down", down, sizeof(down)) >= 0 ||
 					(getenv("FAKE_PORT_NEEDS_FIBER_REG") && !fiber_reg)
 				    ? 0
-				    : (uint32_t)seq_up("FAKE_PORT_SEQ", reads++));
+				    : 1);
 		break;
 	}
 	/* the host SerDes status register: 0x111 (linked), or read by read
@@ -1457,6 +1458,69 @@ static int fk_omci_send(void *ctx, const struct omci_msg *m)
 	return 0;
 }
 
+/* $FAKE_GUARD_LATE: odi init ends in the middle of one of the trial guard's
+ * checks, after it read that init is not done. init waits at its first
+ * insmod for a check (guard_late_init), which goes on once init has ended
+ * (guard_late_check). 20 s at most, each. */
+static int guard_late(char *p, size_t cap)
+{
+	const char *root = getenv("ODI_FAKE_ROOT");
+
+	if (!root || !getenv("FAKE_GUARD_LATE"))
+		return 0;
+	snprintf(p, cap, "%s/fake/guard-late", root);
+	return 1;
+}
+
+static void guard_late_init(void)
+{
+	const struct timespec ms = { 0, 1000000 };
+	static int done;
+	char p[512];
+	int fd, i;
+
+	if (done || !guard_late(p, sizeof(p)))
+		return;
+	done = 1;
+	if ((fd = open(p, O_WRONLY | O_CREAT, 0600)) < 0)
+		abort();
+	close(fd);
+	for (i = 0; i < 20000 && access(p, F_OK) == 0; i++)
+		nanosleep(&ms, NULL);
+}
+
+static void guard_late_check(void)
+{
+	const struct timespec ms = { 0, 1000000 };
+	pid_t init = getppid();
+	char p[512];
+	int i;
+
+	if (!guard_late(p, sizeof(p)) || unlink(p))
+		return;
+	for (i = 0; i < 20000 && getppid() == init; i++)
+		nanosleep(&ms, NULL);
+}
+
+/* A line for each look at omci_app in the file fake/omci-looks, when a test
+ * made one: the trial guard looks once a check, so the test can wait for its
+ * checks. */
+static void note_look(void)
+{
+	const char *root = getenv("ODI_FAKE_ROOT");
+	char p[512];
+	int fd;
+
+	if (!root)
+		return;
+	snprintf(p, sizeof(p), "%s/fake/omci-looks", root);
+	if ((fd = open(p, O_WRONLY | O_APPEND)) < 0)
+		return;
+	if (write(fd, "look\n", 5) != 5)
+		abort();
+	close(fd);
+}
+
 static int fk_find_pid(void *ctx, const char *comm)
 {
 	const char *e = getenv("FAKE_OMCI");
@@ -1464,6 +1528,8 @@ static int fk_find_pid(void *ctx, const char *comm)
 	(void)ctx;
 	if (strcmp(comm, "omci_app"))
 		return 0;
+	note_look();
+	guard_late_check();
 	if (e)
 		return strcmp(e, "0") ? 1234 : 0;
 	return fake.omci_down ? 0 : 1234;
@@ -1555,6 +1621,7 @@ static int fk_insmod(void *ctx, const char *path)
 {
 	(void)ctx;
 	logf_("insmod %s", path);
+	guard_late_init();
 	if (strstr(path, "pf_rg.ko")) {
 		const char *d = getenv("ODI_RUN_DIR");
 		char p[512];
