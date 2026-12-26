@@ -23,11 +23,11 @@ image](../../design/image.md).
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/omci_app` | 134,808 | the stock `omci_app` with 8 bytes patched: the OLT's Synchronize time never sets the clock ([Patched stock binaries](patches.md)) |
-| new: `bin/odi` | 431,164 | CLI, init helper, daemon, `flash`, `nv` and `mib` shims |
+| new: `bin/odi` | 524,664 | CLI, init helper, daemon, `flash`, `nv` and `mib` shims |
 | new: `lib/libmib.so.0` | 1,144 | an empty library: `rtkbosa` is linked against the vendor's `libmib` and uses nothing in it; `fw/scripts/check-image.sh` refuses one with code or symbols |
 | new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([`[ssh]`](../../odi-toml.md#ssh)); `scp` for legacy `scp -O` |
 | new: `usr/libexec/sftp-server` | 163,308 | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem ([SSH file transfer](../../design/ssh.md#ssh-file-transfer)) |
-| new: `bin/busybox` + applet links | 826,972 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
+| new: `bin/busybox` + applet links | 826,988 | static, from source (`fw/busybox/config`): shell, `mount`, `mdev`, `insmod`, `ifconfig`, `brctl`, `flash_eraseall` …; replaces the stock `busybox`, `brctl` and `flash_eraseall` |
 | new: `bin/yash`, `usr/share/yash` | 583,088 + 57,608 | root's SSH login shell, static with ncurses' `libtinfo`, and its completion scripts ([Login shell](../../design/ssh.md)) |
 
 ## What is dropped
@@ -62,18 +62,18 @@ Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
 The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
-blocks, one ed25519 key) measures **1,929,216 bytes, 643,072 free** (25 %
-of the partition; main 24d049b), and the debug image 1,949,696 bytes,
-622,592 free. Each
+blocks, one ed25519 key) measures **2,076,672 bytes, 495,616 free** (19 %
+of the partition), and the debug image 2,101,248 bytes, 471,040 free. Each
 part packed on its own (LZMA, 128 KiB blocks; the build log prints these):
 
 | Part | Bytes |
 |---|---|
-| Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 999,424 |
-| `busybox` (826,972 uncompressed) | 331,776 |
+| Vendor keep set (libraries, OMCI, modules, `/etc` files, the `/lib/odi` copies) | 1,056,768 |
+| Vendor laser tools (`rtkbosa`, `europacli`, their scripts, `europa_drv.ko`) | 110,592 |
+| `busybox` (826,988 uncompressed) | 331,776 |
 | `dropbearmulti` (386,624) | 155,648 |
 | `sftp-server` (163,308) | 65,536 |
-| `odi` (431,164) | 167,936 |
+| `odi` (524,664) | 204,800 |
 | `yash` with `libtinfo` (583,088; [Login shell](../../design/ssh.md)) | 204,800 |
 | yash's completion scripts, `/usr/share/yash` (9 files, 57,608) | 12,288 |
 | `fw/image/root` + keys | 4,096 |

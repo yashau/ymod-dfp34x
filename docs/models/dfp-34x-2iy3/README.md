@@ -29,7 +29,7 @@ The commands, over stock's telnet: [first-flash.md, Look](first-flash.md#1-look)
 
 | | Stock | yMod |
 |---|---|---|
-| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 1,929,216 bytes, 643 KB free ([sizes](image.md#image-size)) |
+| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 2,076,672 bytes, 496 KB free ([sizes](image.md#image-size)) |
 | Resident processes | configd, omci_app, pondetect, sfpapp, systemd, spppd, boa, udhcpd, dnsmasq, inetd, login | omci_app, dropbear, `odi` daemon, init, console shell |
 | Settings | `lastgood.xml` + `lastgood_hs.xml`, read through configd | `/var/config/odi.toml` |
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |

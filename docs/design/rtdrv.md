@@ -211,5 +211,5 @@ stick with about 1 MB free, 2.6 MB of code pushes out the page cache that
 `omci_app` and the C library live in, and everything stalls while it's read
 back. A burst of `diag` calls is enough to delay OMCI past the OLT's timeouts.
 
-`odi` makes the same calls directly: a static MIPS-I binary of 431,164 bytes
+`odi` makes the same calls directly: a static MIPS-I binary of 524,664 bytes
 (stripped), no shared libraries, one syscall per value.
