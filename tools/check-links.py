@@ -6,8 +6,8 @@ For each tracked *.md file: every inline link `[text](target)` and every
 reference definition `[label]: target` that is not a URL (http:, https:,
 mailto:) must name a tracked file or directory, relative to the linking
 file, and a `#anchor` on a Markdown target (or on the file itself) must be
-one of that file's headings, slugged as GitHub does. Code spans and fenced
-code blocks are skipped.
+one of that file's headings, slugged as GitHub does. An empty target fails.
+Code spans and fenced code blocks are skipped.
 
 For each other tracked text file (sources, scripts, patches, workflows, the
 MIB): a path to a Markdown file under docs/, in a comment or a string, must
@@ -26,8 +26,8 @@ import sys
 
 FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-CODE_SPAN = re.compile(r"(`+)(.+?)\1")
-INLINE = re.compile(r"!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
+INLINE = re.compile(r"!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*<?([^)\s>]*)>?(?:\s+\"[^\"]*\")?\s*\)")
 REFDEF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 DOC_PATH = re.compile(r"(?<![\w-])docs/[\w./-]*?\.md\b")
 EXTERNAL = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -45,16 +45,32 @@ def slug(text):
 
 
 def scan(path):
-    """The file's anchors and its links (line, target), code excluded."""
+    """The file's anchors and its links (line, target), code excluded. A link
+    or a code span may wrap onto the next line, but not past a blank one."""
     anchors, links, seen = set(), [], {}
     fenced = False
+    para = []
+
+    def end_para(last):
+        text = CODE_SPAN.sub(lambda m: "\n" * m.group().count("\n"), "".join(para))
+        first = last - len(para) + 1
+        links.extend((first + text.count("\n", 0, m.start(1)), m.group(1))
+                     for m in INLINE.finditer(text))
+        para.clear()
+
+    n = 0
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             if FENCE.match(line):
                 fenced = not fenced
+                end_para(n - 1)
                 continue
             if fenced:
                 continue
+            if not line.strip():
+                end_para(n - 1)
+                continue
+            para.append(line)
             m = HEADING.match(line)
             if m:
                 base = slug(m.group(2))
@@ -67,8 +83,8 @@ def scan(path):
             m = REFDEF.match(text)
             if m:
                 links.append((n, m.group(1)))
-            links.extend((n, t) for t in INLINE.findall(text))
-    return anchors, links
+    end_para(n)
+    return anchors, sorted(links)
 
 
 def doc_paths(path):
@@ -110,6 +126,10 @@ def main():
             if EXTERNAL.match(target):
                 continue
             count += 1
+            if not target:
+                print(f"{src}:{n}: a link without a target")
+                bad += 1
+                continue
             ref, _, anchor = target.partition("#")
             if ref:
                 dest = os.path.normpath(os.path.join(os.path.dirname(src), ref))
