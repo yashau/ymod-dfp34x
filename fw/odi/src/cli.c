@@ -31,6 +31,31 @@ static const struct cli_opt counters_opts[] = {
 	OPT_END,
 };
 
+/* the groups: rt_gpon_groups (rtdrv.h; a unit test compares) */
+static const struct cli_opt gpon_opts[] = {
+	OPT("active", NULL, "serial number and ranging requests", 0, 1),
+	OPT("ds-phy", NULL, "BIP and FEC, with --clear only", 0, 1),
+	OPT("ds-plm", NULL, "downstream PLOAM", 0, 1),
+	OPT("ds-bw", NULL, "bandwidth maps", 0, 1),
+	OPT("ds-gem", NULL, "downstream GEM", 0, 1),
+	OPT("ds-eth", NULL, "downstream Ethernet", 0, 1),
+	OPT("ds-omci", NULL, "downstream OMCI", 0, 1),
+	OPT("us-phy", NULL, "upstream bursts", 0, 1),
+	OPT("us-dbr", NULL, "upstream DBRu", 0, 1),
+	OPT("us-plm", NULL, "upstream PLOAM", 0, 1),
+	OPT("us-gem", NULL, "upstream GEM", 0, 1),
+	OPT("us-eth", NULL, "none: per flow, --all", 0, 1),
+	OPT("us-omci", NULL, "upstream OMCI", 0, 1),
+	OPT("--all", NULL, "each GEM flow and T-CONT too", 0, 0),
+	OPT("--clear", NULL, "take the counts the BER check and the OLT read too", CF_FULL, 0),
+	OPT_END,
+};
+
+static const struct cli_node counters_subs[] = {
+	NODE("gpon", "GPON MAC counters since the last read", NULL, gpon_opts, 0, CA_NONE, NULL),
+	NODE_END,
+};
+
 static const struct cli_node show_subs[] = {
 	NODE("status", "summary, the default", NULL, NULL, 0, CA_NONE, NULL),
 	NODE("system", "odi, firmware banks, safe mode", NULL, NULL, 0, CA_NONE, NULL),
@@ -40,7 +65,7 @@ static const struct cli_node show_subs[] = {
 	NODE("omci", "OMCI: omci_app and the OLT's settings", NULL, NULL, 0, CA_NONE, NULL),
 	NODE("time", "clock and NTP", NULL, NULL, 0, CA_NONE, NULL),
 	NODE("dns", "resolvers; resolve a name once", NULL, NULL, 0, CA_FREE, NULL),
-	NODE("counters", "port counters", NULL, counters_opts, 0, CA_NONE, NULL),
+	NODE("counters", "port and GPON counters", counters_subs, counters_opts, 0, CA_NONE, NULL),
 	NODE_END,
 };
 
@@ -168,7 +193,8 @@ static const struct cli_node commands[] = {
 	NODE("show", "the stick's state", show_subs, NULL, 0, CA_NONE,
 	     "odi show [status|system|identity|pon|optics|omci|time]\n"
 	     "odi show dns [<name>]         resolvers; resolve a name once\n"
-	     "odi show counters [lan|pon] [--all] [--clear]\n"),
+	     "odi show counters [lan|pon] [--all] [--clear]\n"
+	     "odi show counters gpon [<group>] [--all] [--clear]  (reading clears them)\n"),
 	NODE("log", "the log ring", NULL, log_opts, 0, CA_NONE,
 	     "odi log [-f] [-n <lines>]     the log ring (odi daemon keeps it in RAM)\n"),
 	NODE("set", "change the pending config", NULL, NULL, 0, CA_KEYVAL,
@@ -429,24 +455,6 @@ static void walk_init(struct walk *s)
 	s->key = -1;
 }
 
-static int n_subs(const struct cli_node *n)
-{
-	int i = 0;
-
-	while (n->subs && n->subs[i].name)
-		i++;
-	return i;
-}
-
-static int n_opts(const struct cli_node *n)
-{
-	int i = 0;
-
-	while (n->opts && n->opts[i].name)
-		i++;
-	return i;
-}
-
 static int has_opt(const struct cli_node *n, int dash)
 {
 	int i;
@@ -513,42 +521,33 @@ static int step(struct walk *s, const char *w, const char **full, char *err, siz
 			*full = vals[c];
 		return 0;
 	}
-	if (dash ? has_opt(n, 1) : !n->subs && has_opt(n, 0)) {
-		int no = n_opts(n);
+	if (n->subs || has_opt(n, dash)) {
+		/* a subcommand comes before any option */
+		int ns = 0, no = 0;
 
-		for (i = 0; i < no; i++) {
-			names[i] = n->opts[i].name;
-			flags[i] = n->opts[i].flags;
+		for (i = 0; !s->used && n->subs && n->subs[i].name; i++, ns++) {
+			names[ns] = n->subs[i].name;
+			flags[ns] = n->subs[i].flags;
 		}
-		c = cli_pick(w, names, flags, no, err, cap);
+		for (i = 0; n->opts && n->opts[i].name; i++, no++) {
+			names[ns + no] = n->opts[i].name;
+			flags[ns + no] = n->opts[i].flags;
+		}
+		c = cli_pick(w, names, flags, ns + no, err, cap);
 		if (c == CLI_AMBIG || c == CLI_INFULL)
 			return -1;
 		if (c < 0) {
 			s->stop = 1;
 			return 0;
 		}
-		s->used |= 1u << c;
-		s->optarg = n->opts[c].arg ? &n->opts[c] : NULL;
-		*full = n->opts[c].name;
-		return 0;
-	}
-	if (n->subs) {
-		int ns = n_subs(n);
-
-		for (i = 0; i < ns; i++) {
-			names[i] = n->subs[i].name;
-			flags[i] = n->subs[i].flags;
-		}
-		c = cli_pick(w, names, flags, ns, err, cap);
-		if (c == CLI_AMBIG || c == CLI_INFULL)
-			return -1;
-		if (c < 0) {
-			s->stop = 1;
+		*full = names[c];
+		if (c < ns) {
+			s->node = &n->subs[c];
+			s->used = 0;
 			return 0;
 		}
-		s->node = &n->subs[c];
-		s->used = 0;
-		*full = n->subs[c].name;
+		s->used |= 1u << (c - ns);
+		s->optarg = n->opts[c - ns].arg ? &n->opts[c - ns] : NULL;
 		return 0;
 	}
 	if (n->arg != CA_FREE)
@@ -684,7 +683,7 @@ void cli_complete(int argc, char *const *argv, FILE *o)
 			complete_value(o, p, s.key);
 		return;
 	}
-	if (n->subs)
+	if (n->subs && !s.used)
 		for (i = 0; n->subs[i].name; i++)
 			if (!(n->subs[i].flags & CF_HIDDEN))
 				cand(o, p, n->subs[i].name, NULL, n->subs[i].help);

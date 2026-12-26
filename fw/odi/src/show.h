@@ -36,6 +36,11 @@ int show_optics(const struct hw_ro *h, FILE *out);
 int sff_ascii(const uint8_t *p, char out[SFF_ASCII_LEN + 1]);
 /* ports: bit 0 lan, bit 1 pon. */
 int show_counters(const struct hw_ro *h, unsigned ports, int all, FILE *out);
+/* The GPON MAC's counters: group (rt_gpon_groups), or -1 for all; flows:
+ * each GEM flow and T-CONT in use too. Reading clears them; shared: also
+ * those the driver's BER check and the OLT's history count from. Returns
+ * 0, or 1 if a read failed. */
+int show_gpon_counters(const struct hw_ro *h, int group, int flows, int shared, FILE *out);
 int show_omci(const struct hw_ro *h, const struct cfg *c, FILE *out);
 
 /* Every RTDRV get the design uses, raw bytes next to decoded values.

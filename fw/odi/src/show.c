@@ -474,9 +474,139 @@ static void recovery_line(FILE *out)
 	fprintf(out, "; %lld action%s since odi daemon started\n", actions, actions == 1 ? "" : "s");
 }
 
+/* One of the plain GPON gets whose answer starts with a word or two */
+static int gpon_words(const struct hw_ro *h, enum rt_call c, uint32_t *a, uint32_t *b)
+{
+	uint8_t buf[8];
+	int rc;
+
+	memset(buf, 0, sizeof(buf));
+	if (!(rc = rt_do_get(&h->rt, c, buf))) {
+		*a = rt_be32(buf);
+		*b = rt_be32(buf + 4);
+	}
+	return rc;
+}
+
+static int reg_word(const struct hw_ro *h, uint32_t addr, uint32_t *v)
+{
+	uint8_t b[8];
+	int rc;
+
+	rt_enc_reg_get(b, addr);
+	if (!(rc = rt_do_get(&h->rt, RT_REG_GET, b)))
+		*v = rt_dec_reg(b);
+	return rc;
+}
+
+/* Flow fl of a direction (c): 1 if in use, 0 if not, -1 if the read
+ * failed (said so). */
+static int gpon_flow(const struct hw_ro *h, enum rt_call c, int fl, struct rt_gpon_flow *f, FILE *out)
+{
+	uint8_t b[20];
+	int rc;
+
+	rt_enc_gpon_flow(b, c, fl);
+	if (!(rc = rt_do_get(&h->rt, c, b))) {
+		rt_dec_gpon_flow(b, c, f);
+		return 1;
+	}
+	if (rc == 1) /* the driver's answer for an entry it lacks (80187ee0) */
+		return 0;
+	fprintf(out, "%-12s(%s)\n", c == RT_GPON_USFLOW_GET ? "us flows" : "ds flows", rterr(rc));
+	return -1;
+}
+
+/* An upstream flow's queue in the PON scheduler */
+static void flow_queue(const struct hw_ro *h, int fl, FILE *out)
+{
+	struct rt_pon_queue q;
+	uint32_t sched, queue;
+	uint8_t b[100];
+	int rc;
+
+	rt_enc_flowq(b, fl);
+	if ((rc = rt_do_get(&h->rt, RT_PON_FLOWQ_GET, b))) {
+		fprintf(out, ", queue (%s)", rterr(rc));
+		return;
+	}
+	rt_dec_flowq(b, &sched, &queue);
+	fprintf(out, ", queue %u/%u", sched, queue);
+	rt_enc_pon_queue(b, sched, queue);
+	if ((rc = rt_do_get(&h->rt, RT_PON_QUEUE_GET, b))) {
+		fprintf(out, " (%s)", rterr(rc));
+		return;
+	}
+	rt_dec_pon_queue(b, &q);
+	if (q.strict)
+		fprintf(out, " strict");
+	else
+		fprintf(out, " wfq weight %u", q.weight);
+	fprintf(out, ", cir %llu pir %llu kbit/s", 8ull * q.cir, 8ull * q.pir);
+}
+
+static void gpon_lines(const struct hw_ro *h, FILE *out)
+{
+	static const struct {
+		const char *label, *no, *yes;
+		enum rt_call c;
+	} flag[] = {
+		{ "ds fec", "off", "on", RT_GPON_DSFEC_GET },
+		{ "us fec", "off", "on", RT_GPON_USFEC_GET },
+		{ "rdi", "not sent", "sent to the OLT", RT_GPON_RDI_GET },
+	};
+	struct rt_gpon_flow f;
+	uint32_t a = 0, b = 0;
+	unsigned i;
+	int rc, fl, r;
+
+	for (i = 0; i < sizeof(flag) / sizeof(flag[0]); i++) {
+		if ((rc = gpon_words(h, flag[i].c, &a, &b)))
+			fprintf(out, "%-12s(%s)\n", flag[i].label, rterr(rc));
+		else
+			fprintf(out, "%-12s%s%s\n", flag[i].label, a ? flag[i].yes : flag[i].no,
+				UNV(flag[i].c));
+	}
+	if ((rc = reg_word(h, RT_EQD_REG, &a)) || (rc = reg_word(h, RT_EQD_FIXED_REG, &b)))
+		fprintf(out, "%-12s(%s)\n", "eqd", rterr(rc));
+	else if (!(a = rt_eqd_bits(a, b)))
+		fprintf(out, "%-12snone (not ranged)  [unverified]\n", "eqd");
+	else
+		fprintf(out, "%-12s%u bits, %.1f us  [unverified]\n", "eqd", a,
+			a * 125.0 / RT_US_FRAME_BITS);
+	if ((rc = gpon_words(h, RT_GPON_BER_GET, &a, &b)))
+		fprintf(out, "%-12s(%s)\n", "ber check", rterr(rc));
+	else
+		fprintf(out, "%-12severy %u ms%s\n", "ber check", a, UNV(RT_GPON_BER_GET));
+	if ((rc = gpon_words(h, RT_GPON_ROGUE_GET, &a, &b)))
+		fprintf(out, "%-12s(%s)\n", "rogue sd", rterr(rc));
+	else
+		fprintf(out, "%-12s%u too long, %u mismatch%s\n", "rogue sd", a, b,
+			UNV(RT_GPON_ROGUE_GET));
+	for (fl = 0; fl < RT_GPON_FLOWS; fl++) {
+		if ((r = gpon_flow(h, RT_GPON_USFLOW_GET, fl, &f, out)) < 0)
+			break;
+		if (!r)
+			continue;
+		fprintf(out, "us flow %-4dgem port %u %s, t-cont %u", fl, f.port,
+			rt_gpon_flow_type(f.type), f.tcont);
+		flow_queue(h, fl, out);
+		fprintf(out, "%s\n", UNV(RT_GPON_USFLOW_GET));
+	}
+	for (fl = 0; fl < RT_GPON_FLOWS; fl++) {
+		if ((r = gpon_flow(h, RT_GPON_DSFLOW_GET, fl, &f, out)) < 0)
+			break;
+		if (r)
+			fprintf(out, "ds flow %-4dgem port %u %s%s%s%s\n", fl, f.port,
+				rt_gpon_flow_type(f.type), f.multicast ? ", multicast" : "",
+				f.aes ? ", aes" : "", UNV(RT_GPON_DSFLOW_GET));
+	}
+}
+
 int show_pon(const struct hw_ro *h, FILE *out)
 {
 	pon_lines(h, out);
+	gpon_lines(h, out);
 	recovery_line(out);
 	return 0;
 }
@@ -535,6 +665,122 @@ int show_counters(const struct hw_ro *h, unsigned ports, int all, FILE *out)
 		fprintf(out, "\n");
 	}
 	return 0;
+}
+
+static void gpon_value(FILE *out, const char *where, const char *name, uint64_t v)
+{
+	fprintf(out, "%-12s%-28s%20llu\n", where, name, (unsigned long long)v);
+}
+
+static int flow_counters(const struct hw_ro *h, const char *where, int fl, enum rt_flow_ctr type,
+			 const char *n0, const char *n1, FILE *out)
+{
+	uint8_t b[24];
+	uint64_t v[2];
+	int rc;
+
+	rt_enc_flow_ctr(b, fl, type);
+	if ((rc = rt_do_get(&h->rt, RT_GPON_FLOW_CTR_GET, b))) {
+		fprintf(out, "%-12s%s: (%s)\n", where, n0, rterr(rc));
+		return 1;
+	}
+	rt_dec_flow_ctr(b, type, v);
+	gpon_value(out, where, n0, v[0]);
+	if (n1)
+		gpon_value(out, where, n1, v[1]);
+	return 0;
+}
+
+/* Each GEM flow and T-CONT in use */
+static int gpon_flow_counters(const struct hw_ro *h, int shared, FILE *out)
+{
+	unsigned char tcont[64] = { 0 }; /* the chip has 32 */
+	struct rt_gpon_flow f;
+	char where[24];
+	uint8_t b[16];
+	int fl, r, rc, bad = 0;
+
+	for (fl = 0; fl < RT_GPON_FLOWS; fl++) {
+		if ((r = gpon_flow(h, RT_GPON_USFLOW_GET, fl, &f, out)) < 0) {
+			bad = 1;
+			break;
+		}
+		if (!r)
+			continue;
+		if (f.tcont < sizeof(tcont))
+			tcont[f.tcont] = 1;
+		snprintf(where, sizeof(where), "us flow %d", fl);
+		bad |= flow_counters(h, where, fl, RT_FLOW_US_ETH, "frames", NULL, out);
+		if (shared)
+			bad |= flow_counters(h, where, fl, RT_FLOW_US_GEM, "GEM blocks",
+					     "GEM bytes", out);
+	}
+	for (fl = 0; fl < (int)sizeof(tcont); fl++) {
+		if (!tcont[fl])
+			continue;
+		snprintf(where, sizeof(where), "t-cont %d", fl);
+		rt_enc_tcont_ctr(b, fl);
+		if ((rc = rt_do_get(&h->rt, RT_GPON_TCONT_CTR_GET, b))) {
+			fprintf(out, "%-12s(%s)\n", where, rterr(rc));
+			bad = 1;
+		} else {
+			gpon_value(out, where, "idle bytes", rt_dec_tcont_ctr(b));
+		}
+	}
+	for (fl = 0; fl < RT_GPON_FLOWS; fl++) {
+		if ((r = gpon_flow(h, RT_GPON_DSFLOW_GET, fl, &f, out)) < 0) {
+			bad = 1;
+			break;
+		}
+		if (!r)
+			continue;
+		snprintf(where, sizeof(where), "ds flow %d", fl);
+		bad |= flow_counters(h, where, fl, RT_FLOW_DS_ETH, "frames", "frames forwarded", out);
+		if (shared)
+			bad |= flow_counters(h, where, fl, RT_FLOW_DS_GEM, "GEM blocks",
+					     "GEM bytes", out);
+	}
+	if (!shared)
+		fprintf(out, "GEM blocks and bytes per flow not read: the OLT's GEM port history "
+			     "counts from them (--clear reads them)\n");
+	return bad;
+}
+
+int show_gpon_counters(const struct hw_ro *h, int group, int flows, int shared, FILE *out)
+{
+	uint8_t b[52];
+	int g, i, n, rc, bad = 0;
+
+	fprintf(out, "GPON counters since the last read, which cleared them%s\n",
+		UNV(RT_GPON_CTR_GET));
+	for (g = 0; g < RT_GPON_NGROUPS; g++) {
+		if (group >= 0 && g != group)
+			continue;
+		if (RT_GPON_SHARED(g) && !shared) {
+			fprintf(out,
+				"%-12snot read: the BER check and the OLT's FEC history count "
+				"from it (--clear reads it)\n",
+				rt_gpon_groups[g]);
+			continue;
+		}
+		for (i = 0, n = 0; i < rt_gpon_nctrs; i++) {
+			if (rt_gpon_ctrs[i].group != g)
+				continue;
+			if (!n++) {
+				rt_enc_gpon_ctr(b, g);
+				if ((rc = rt_do_get(&h->rt, RT_GPON_CTR_GET, b))) {
+					fprintf(out, "%-12s(%s)\n", rt_gpon_groups[g], rterr(rc));
+					bad = 1;
+					break;
+				}
+			}
+			gpon_value(out, rt_gpon_groups[g], rt_gpon_ctrs[i].name,
+				   rt_dec_gpon_ctr(b, &rt_gpon_ctrs[i]));
+		}
+		if (!n)
+			fprintf(out, "%-12snone kept: per flow with --all\n", rt_gpon_groups[g]);
+	}
+	return flows ? bad | gpon_flow_counters(h, shared, out) : bad;
 }
 
 int show_omci(const struct hw_ro *h, const struct cfg *c, FILE *out)

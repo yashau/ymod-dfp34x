@@ -592,6 +592,31 @@ static int show_system(const struct hw_ro *ro)
 	return fw_status(ro, stdout);
 }
 
+/* argv: the words after gpon */
+static int show_counters_gpon(const struct hw_ro *ro, int argc, char **argv)
+{
+	int group = -1, all = 0, clear = 0, i, g;
+
+	for (i = 0; i < argc; i++) {
+		for (g = 0; g < RT_GPON_NGROUPS && strcmp(argv[i], rt_gpon_groups[g]) != 0; g++)
+			;
+		if (g < RT_GPON_NGROUPS && group < 0)
+			group = g;
+		else if (!strcmp(argv[i], "--all"))
+			all = 1;
+		else if (!strcmp(argv[i], "--clear"))
+			clear = 1;
+		else
+			return usage();
+	}
+	if (group >= 0 && RT_GPON_SHARED(group) && !clear)
+		return err1("%s: reading clears these counts, and the driver's BER check (SF, SD, "
+			    "RDI, the REI it sends) and the OLT's FEC history count from them; "
+			    "--clear reads them anyway",
+			    rt_gpon_groups[group]);
+	return show_gpon_counters(ro, group, all, clear, stdout);
+}
+
 static int cmd_show(int argc, char **argv)
 {
 	struct hw *hw = odi_hw();
@@ -603,6 +628,8 @@ static int cmd_show(int argc, char **argv)
 		int all = 0, clear = 0, i, rc;
 
 		for (i = 1; i < argc; i++) {
+			if (i == 1 && !strcmp(argv[i], "gpon"))
+				return show_counters_gpon(&ro, argc - 2, argv + 2);
 			if (!strcmp(argv[i], "lan"))
 				ports |= 1;
 			else if (!strcmp(argv[i], "pon"))

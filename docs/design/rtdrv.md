@@ -26,7 +26,17 @@ read](models.md#the-2c3-against-the-2iy3); the ones the design needs:
 | `rtk_gpon_alarmStatus_get(type, &st)` | get | 12520 | 8 | type @0, status @4 |
 | `rtk_gpon_serialNumber_get(&sn)` | get | 12517 | 8 | 4 vendor characters @0, 4 serial bytes @4 |
 | `rtk_gpon_activate(state)`, `rtk_gpon_deActivate()` | set | 12519, 12520 | 4 | the initial state @0 (activate); the [PON stall recovery](daemon.md#pon-stall-recovery)'s reset |
-| `rtk_gpon_flowCounter_get(flow, type, &c)` | get | 12549 | 24 | flow @0 |
+| `rtk_gpon_globalCounter_get(type, &c)` | get | 12545 | 52 | type @0 (the group), 48 bytes @4; [clears](#gpon-counters) |
+| `rtk_gpon_flowCounter_get(flow, type, &c)` | get | 12549 | 24 | flow @0, type @4 (0 downstream GEM, 1 downstream Ethernet, 2 upstream GEM, 3 upstream Ethernet), 16 bytes @8: two words, but type 2 has its byte count as a u64 @0x10; [clears](#gpon-counters) |
+| `rtk_gpon_tcontCounter_get(tcont, type, &c)` | get | 12547 | 16 | T-CONT @0, type @4 (2, idle bytes; 0 and 1 are always 0), u64 @8; [clears](#gpon-counters) |
+| `rtk_gpon_usFlow_get(flow, &f)` | get | 12524 | 20 | flow @0, GEM port @4, type @8 (0 OMCI, 1 ETH, 2 TDM), T-CONT @0xc, channel (one byte) @0x10; 1 for a flow not set up |
+| `rtk_gpon_dsFlow_get(flow, &f)` | get | 12523 | 20 | flow @0, GEM port @4, type @8, multicast @0xc, AES @0x10; 1 for a flow not set up |
+| `rtk_gpon_rdi_get(&on)` | get | 12531 | 4 | the int itself |
+| `rtk_gpon_dsFecSts_get(&on)`, `rtk_gpon_usFecSts_get(&on)` | get | 12536, 12557 | 4 | the int itself: bit 2 of `0x701008`, `0x705008` |
+| `rtk_gpon_berInterval_get(&ms)` | get | 12556 | 4 | the BER timer's period in ms (1000 by default) |
+| `rtk_gpon_rogueSdCnt_get(&c)` | get | 12559 | 8 | too long @0, mismatch @4 |
+| `rtk_ponmac_flow2Queue_get(flow, &q)` | get | 11320 | 100 | flow @0x1c, scheduler @0, queue @4 |
+| `rtk_ponmac_queue_get(&q, &cfg)` | get | 11319 | 100 | scheduler @0, queue @4; CIR @8, PIR @0xc (8 kbit/s), type @0x10 (0 WFQ, 1 strict), weight @0x14 |
 | `rtk_ponmac_mode_get(&mode)` | get | 11322 | 100 | mode @0x40 |
 | `rtk_ponmac_linkState_get(mode, &sd, &sync)` | get | 11323 | 100 | mode @0x40 (from `rtk_ponmac_mode_get`, as `pondetect` does), sd @0x44, sync @0x48. In GPON mode from `GPON_GTC_DS_INTR_STS` (`0x701008`): sd = no LOS, sync = neither LOS nor LOM |
 | `rtk_ponmac_serdesCdr_reset()` | set | 11325 | 100 | none |
@@ -130,7 +140,53 @@ it (the 2IY3's proofs):
   four `rtk_l2_*` gets, `rtk_port_link_get`,
   `rtk_l2_portLookupMissAction_set`, `rtk_pon_led_SpecType_set`.
 
-Every call in `rtdrv.c`'s table is proven for the 2IY3.
+Every call in `rtdrv.c`'s table is proven for the 2IY3. The GPON counter,
+flow, queue, FEC, RDI, BER and rogue gets have no reading of `odi`'s from a
+stick yet, so `odi` tags their values `[unverified]`. Their options, lengths
+and layouts are the same on the 2C3 (`librtk.so` and kernel).
+
+## GPON counters
+
+Reading one clears it. All three counter gets end in registers that the MAC
+clears on read (2IY3 kernel):
+
+- device init zeroes every flow, T-CONT, downstream and GEM counter by reading
+  it and dropping the value (8018a530..8018a670);
+- the driver's BER timer compares each reading with limit × period, never with
+  the reading before (80186ad0);
+- two upstream counters share a register, and the driver keeps the half it was
+  not asked for and adds the next reading to it (8018715c..8018729c).
+
+`rtk_gpon_globalCounter_get` also writes 0 to the driver's own words of the
+group: PLOAMs processed and unknown, OMCI processed. The OMCI byte and frame
+counts are switch registers (`0x0329b8`..`0x0329cc`) that init does not touch;
+whether they clear is not proven, so `odi` treats them as clearing.
+
+Who else counts from them:
+
+| Counters | Reader |
+|---|---|
+| `ds-phy`: BIP blocks and bits, uncorrected codewords | the driver's BER timer: the REI PLOAM to the OLT, SF and SD, RDI |
+| `ds-phy`, whole | `pf_rg.ko` `pf_rtl96xx_GetDsFecStat`, the OLT's FEC history |
+| per-flow GEM blocks and bytes | `pf_rg.ko` `GetDsFlowStat`, `GetUsFlowStat`, the OLT's GEM port history |
+
+`odi` reads these only with `--clear`; nothing else holds the same counts. The
+other groups, the per-flow Ethernet frames and the T-CONT idle bytes have no
+other reader on yMod.
+
+The other GPON gets change nothing: they return the driver's own words, status
+registers `0x701008` and `0x705008` (the latched bits are in other registers),
+or configuration registers.
+
+**EqD**: no `rtk_*` call returns it. The driver writes it with
+`rtk_gpon_eqd_set` (8013d318) to `0x705044`: whole 155,520-bit upstream frames
+in bits 24–26, the rest in bits 0–17, with the fixed delay of `0x705040`
+(bits 7–15) and the manual offset added. `odi show pon` reads both registers
+and takes the fixed delay off. `rtk_gpon_eqdOffset_get` (12553) is only the
+manual offset.
+
+**SF and SD thresholds**: the driver has a set (`rtk_gponapp_signal_parameter_set`),
+no get.
 
 Cheap `/proc` interfaces already exposing state (one `open`/`read` each):
 

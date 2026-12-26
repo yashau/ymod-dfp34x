@@ -15,6 +15,7 @@ the config file, [monitoring.md](monitoring.md) SNMP, /metrics and syslog, and
 odi show [status|system|identity|pon|optics|omci|time]
 odi show dns [<name>]         resolvers; resolve a name once
 odi show counters [lan|pon] [--all] [--clear]
+odi show counters gpon [<group>] [--all] [--clear]  (reading clears them)
 odi log [-f] [-n <lines>]     the log ring (odi daemon keeps it in RAM)
 odi set <key> <value>...      change the pending config (values literal: -15)
 odi unset <key>               back to the default
