@@ -88,6 +88,20 @@ enum rt_call {
 	RT_ACL_STATE_GET,
 	/* switch.learning_limit: RG's software learning limit */
 	RT_RG_SALIMIT_GET,
+	/* odi show pon and odi show counters gpon. The three counter gets
+	 * clear what they read (rt_gpon_groups). */
+	RT_GPON_CTR_GET,
+	RT_GPON_TCONT_CTR_GET,
+	RT_GPON_FLOW_CTR_GET,
+	RT_GPON_DSFLOW_GET,
+	RT_GPON_USFLOW_GET,
+	RT_GPON_RDI_GET,
+	RT_GPON_DSFEC_GET,
+	RT_GPON_USFEC_GET,
+	RT_GPON_BER_GET,
+	RT_GPON_ROGUE_GET,
+	RT_PON_QUEUE_GET,
+	RT_PON_FLOWQ_GET,
 	/* sets */
 	RT_CDR_RESET,
 	RT_STAT_RESET,
@@ -481,6 +495,73 @@ uint32_t rt_dec_l2_aging(const uint8_t *buf); /* 0.1 s units */
 uint32_t rt_dec_l2_limit(const uint8_t *buf);
 uint32_t rt_dec_l2_limact(const uint8_t *buf);
 uint32_t rt_dec_l2_flush(const uint8_t *buf);
+
+/* ---- GPON MAC counters and state (odi show counters gpon, show pon) ----
+ *
+ * Reading a counter clears it: the driver itself zeroes them at init by
+ * reading each one and dropping the value (2IY3 kernel 8018a530..8018a670),
+ * and rtk_gpon_globalCounter_get also writes 0 to the driver's own words
+ * of a group (8017ffd8 and on). docs/design/rtdrv.md, "GPON counters". */
+#define RT_GPON_NGROUPS 13
+#define RT_GPON_FLOWS 128
+/* Something else on the stick counts from it: a read takes counts away. */
+#define RT_GPON_SHARED(g) ((g) == RT_GPON_DS_PHY)
+#define RT_GPON_DS_PHY 1
+/* the groups in the order of rtk_gpon_globalCounter_get's type */
+extern const char *const rt_gpon_groups[RT_GPON_NGROUPS];
+struct rt_gpon_ctr {
+	const char *name;
+	unsigned char group, off, size; /* offset in the 48 bytes @4; 2 or 4 */
+};
+extern const struct rt_gpon_ctr rt_gpon_ctrs[];
+extern const int rt_gpon_nctrs;
+void rt_enc_gpon_ctr(uint8_t *buf, int group);
+uint32_t rt_dec_gpon_ctr(const uint8_t *buf, const struct rt_gpon_ctr *c);
+
+/* rtk_gpon_flowCounter_get's types. The GEM ones are the OLT's GEM port
+ * history (pf_rg.ko GetDsFlowStat, GetUsFlowStat). */
+enum rt_flow_ctr {
+	RT_FLOW_DS_GEM, /* v[0] GEM blocks, v[1] bytes */
+	RT_FLOW_DS_ETH, /* v[0] frames received, v[1] forwarded */
+	RT_FLOW_US_GEM, /* v[0] GEM blocks, v[1] bytes */
+	RT_FLOW_US_ETH, /* v[0] frames */
+};
+void rt_enc_flow_ctr(uint8_t *buf, int flow, enum rt_flow_ctr type);
+void rt_dec_flow_ctr(const uint8_t *buf, enum rt_flow_ctr type, uint64_t v[2]);
+/* A T-CONT's idle GEM bytes */
+void rt_enc_tcont_ctr(uint8_t *buf, int tcont);
+uint64_t rt_dec_tcont_ctr(const uint8_t *buf);
+
+/* A GEM flow; type: rt_gpon_flow_type. The get answers 1 for a flow the
+ * OLT has not set up. */
+struct rt_gpon_flow {
+	uint32_t port, type;
+	uint32_t tcont;          /* upstream only */
+	uint32_t multicast, aes; /* downstream only */
+};
+void rt_enc_gpon_flow(uint8_t *buf, enum rt_call c, int flow);
+void rt_dec_gpon_flow(const uint8_t *buf, enum rt_call c, struct rt_gpon_flow *f);
+const char *rt_gpon_flow_type(uint32_t type);
+
+/* The PON queue an upstream flow goes to, and a queue's settings */
+void rt_enc_flowq(uint8_t *buf, int flow);
+void rt_dec_flowq(const uint8_t *buf, uint32_t *sched, uint32_t *queue);
+struct rt_pon_queue {
+	uint32_t cir, pir; /* in 8 kbit/s */
+	uint32_t strict;   /* 1 strict priority, 0 WFQ with the weight */
+	uint32_t weight;
+};
+void rt_enc_pon_queue(uint8_t *buf, uint32_t sched, uint32_t queue);
+void rt_dec_pon_queue(const uint8_t *buf, struct rt_pon_queue *q);
+
+/* The equalisation delay: no rtk call returns it. The driver writes it to
+ * the MAC with its own fixed delay added (rtk_gpon_eqd_set, 8013d318):
+ * RT_EQD_REG has whole upstream frames in bits 24-26 and the rest, in
+ * bits, in 0-17; RT_EQD_FIXED_REG the fixed delay in bits 7-15. */
+#define RT_EQD_REG 0xbb705044u
+#define RT_EQD_FIXED_REG 0xbb705040u
+#define RT_US_FRAME_BITS 155520u /* 125 us at 1.24416 Gbit/s */
+uint32_t rt_eqd_bits(uint32_t eqd_reg, uint32_t fixed_reg); /* 0: none */
 
 /* Transceiver words as SFF-8472 values (the 2-byte word at the start
  * of the 24 bytes). Returns 0 and sets *v, or -1 if not applicable. */

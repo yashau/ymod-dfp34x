@@ -592,6 +592,93 @@ has '^etherStatsRxOversizePkts ' "$T/out"
 run 0 show counters --all
 lacks 'RT_ERR' "$T/out"
 lacks '^dot3StatsFcsErrors' "$T/out"
+# the GPON MAC: reading its counters clears them, so what something else
+# counts from is read only with --clear
+: >"$T/log"
+run 0 show counters gpon
+has '^GPON counters since the last read, which cleared them  \[unverified\]$' "$T/out"
+has '^active      serial number requests *17$' "$T/out"
+has '^active      ranging requests *18$' "$T/out"
+has '^ds-phy      not read: the BER check and' "$T/out"
+has '^ds-omci     OMCI bytes *22$' "$T/out"
+has '^us-eth      none kept: per flow with --all$' "$T/out"
+has '^us-omci     OMCI sent *1507352$' "$T/out"
+lacks 'flow' "$T/log"
+has 'get opt 12545 0/0' "$T/log"
+has 'get opt 12545 12/0' "$T/log"
+lacks 'get opt 12545 1/0' "$T/log"
+lacks 'get opt 12549' "$T/log"
+: >"$T/log"
+run 0 show counters gpon ds-plm
+has '^ds-plm      PLOAMs received *1114130$' "$T/out"
+lacks '^ds-bw' "$T/out"
+if [ "$(grep -c 'get opt 125' "$T/log")" = 1 ]; then ok; else bad "ds-plm read other counters"; fi
+: >"$T/log"
+run 1 show counters gpon ds-phy
+has '^odi: ds-phy: reading clears these counts.*--clear reads them anyway$' "$T/out"
+lacks 'get opt 125' "$T/log"
+run 0 show counters gpon ds-phy --clear
+has '^ds-phy      FEC corrected bits *1114130$' "$T/out"
+has '^ds-phy      superframe LOS *0$' "$T/out"
+has 'get opt 12545 1/0' "$T/log"
+: >"$T/log"
+run 0 show counters gpon --all
+has '^us flow 1   frames *4001$' "$T/out"
+has '^us flow 127 frames *4127$' "$T/out"
+has '^t-cont 0    idle bytes *4294967298$' "$T/out"
+has '^t-cont 8    idle bytes *4294967306$' "$T/out"
+has '^ds flow 2   frames forwarded *4002$' "$T/out"
+has '^GEM blocks and bytes per flow not read: ' "$T/out"
+lacks 'get opt 12549 [0-9]*/[02]$' "$T/log"
+lacks 'get opt 12545 1/0' "$T/log"
+run 0 show counters gpon --all --clear
+has '^us flow 1   GEM blocks *3001$' "$T/out"
+has '^us flow 1   GEM bytes *8589934597$' "$T/out"
+has '^ds flow 1   GEM bytes *2001$' "$T/out"
+has '^ds-phy      BIP error bits ' "$T/out"
+lacks 'not read' "$T/out"
+FAKE_GPON_FAIL=12545 run 1 show counters gpon
+has '^active      (RT_ERR 0x1003)$' "$T/out"
+FAKE_GPON_FAIL=12549 run 1 show counters gpon us-eth --all
+has '^us flow 1   frames: (RT_ERR 0x1003)$' "$T/out"
+FAKE_GPON_FAIL=12547 run 1 show counters gpon us-eth --all
+has '^t-cont 8    (RT_ERR 0x1003)$' "$T/out"
+FAKE_GPON_FAIL=12524 run 1 show counters gpon us-eth --all
+has '^us flows    (RT_ERR 0x1003)$' "$T/out"
+FAKE_GPON_FAIL=12523 run 1 show counters gpon us-eth --all
+has '^ds flows    (RT_ERR 0x1003)$' "$T/out"
+run 2 show counters gpon ds-phy us-phy
+run 2 show counters gpon lan
+run 2 show counters lan gpon
+: >"$T/log"
+run 0 show pon
+has '^ds fec      on  \[unverified\]$' "$T/out"
+has '^us fec      off  ' "$T/out"
+has '^rdi         not sent  ' "$T/out"
+has '^eqd         156264 bits, 125.6 us  ' "$T/out"
+has '^ber check   every 1000 ms  ' "$T/out"
+has '^rogue sd    3 too long, 4 mismatch  ' "$T/out"
+has '^us flow 1   gem port 1001 ETH, t-cont 8, queue 8/0 strict, cir 16 pir 1048568 kbit/s  \[unverified\]$' "$T/out"
+has '^us flow 127 gem port 1127 OMCI, t-cont 0, queue (RT_ERR 0x1)  ' "$T/out"
+has '^ds flow 1   gem port 1001 ETH, aes  ' "$T/out"
+has '^ds flow 2   gem port 1002 ETH, multicast  ' "$T/out"
+has '^recovery ' "$T/out"
+lacks 'get opt 125' "$T/log"
+FAKE_GPON_WFQ=1 run 0 show pon
+has 'queue 8/1 wfq weight 7, cir 16' "$T/out"
+FAKE_GPON_IDLE=1 run 0 show pon
+has '^eqd         none (not ranged)  ' "$T/out"
+lacks ' flow ' "$T/out"
+for k in '12536 ds fec' '12557 us fec' '12531 rdi' '12556 ber check' '12559 rogue sd' '12524 us flows' '12523 ds flows'; do
+	FAKE_GPON_FAIL=${k%% *} run 0 show pon
+	has "^${k#* } *(RT_ERR 0x1003)\$" "$T/out"
+done
+FAKE_GPON_FAIL=11319 run 0 show pon
+has 'queue 8/0 (RT_ERR 0x1003)  ' "$T/out"
+FAKE_REG_FAIL=1 run 0 show pon
+has '^eqd         (Input/output error)$' "$T/out"
+run 0 show status
+lacks '^eqd' "$T/out"
 run 0 probe
 has 'value state=5' "$T/out"
 has 'pvid=1' "$T/out"
@@ -720,6 +807,8 @@ sh co = show counters
 sh co l = show counters lan
 sh co p --a = show counters pon --all
 sh co --al lan = show counters --all lan
+sh co g = show counters gpon
+sh co g us-g --al = show counters gpon us-gem --all
 l = log
 l -n 5 = log -n 5
 se vl.mo pv = set vlan.mode pvid
@@ -826,7 +915,7 @@ else
 	bad "__complete exit code"
 fi
 absent "$T/none"
-printf 'lan\tthe LAN port only\npon\tthe PON port only\n--all\tevery counter, zeros too\n--clear\tzero them after showing\n' >"$T/want"
+printf 'gpon\tGPON MAC counters since the last read\nlan\tthe LAN port only\npon\tthe PON port only\n--all\tevery counter, zeros too\n--clear\tzero them after showing\n' >"$T/want"
 if cmp -s "$T/out" "$T/want"; then ok; else bad "__complete sh co ''"; diff "$T/out" "$T/want" >&2; fi
 "$ODI" __complete set vlan.m >"$T/out" 2>&1
 has '^vlan\.mode	' "$T/out"

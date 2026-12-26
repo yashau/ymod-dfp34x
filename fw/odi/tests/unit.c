@@ -1051,6 +1051,168 @@ static void test_rtdrv_pin(void)
 	CHECK(rt_dec_vlan_accept(b) == 2 && rt_dec_vlan_igrflt(b) == 1);
 }
 
+/* One field of a group: its value in the union the 2IY3 kernel's own code
+ * filled in from registers numbered 0x<n>..<n> (hex, 48 bytes @4). */
+static uint32_t gpon_field(const uint8_t *b, int group, const char *name)
+{
+	int i = 0;
+
+	while (i < rt_gpon_nctrs &&
+	       (rt_gpon_ctrs[i].group != group || strcmp(rt_gpon_ctrs[i].name, name) != 0))
+		i++;
+	CHECK(i < rt_gpon_nctrs);
+	return i < rt_gpon_nctrs ? rt_dec_gpon_ctr(b, &rt_gpon_ctrs[i]) : 0;
+}
+
+static void put_words(uint8_t *p, const uint32_t *w, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		rt_put32(p + 4 * (size_t)i, w[i]);
+}
+
+static void test_rtdrv_gpon(void)
+{
+	static const struct {
+		enum rt_call c;
+		int opt;
+		unsigned len;
+	} call[] = {
+		{ RT_GPON_CTR_GET, 12545, 52 },      { RT_GPON_TCONT_CTR_GET, 12547, 16 },
+		{ RT_GPON_FLOW_CTR_GET, 12549, 24 }, { RT_GPON_DSFLOW_GET, 12523, 20 },
+		{ RT_GPON_USFLOW_GET, 12524, 20 },   { RT_GPON_RDI_GET, 12531, 4 },
+		{ RT_GPON_DSFEC_GET, 12536, 4 },     { RT_GPON_USFEC_GET, 12557, 4 },
+		{ RT_GPON_BER_GET, 12556, 4 },       { RT_GPON_ROGUE_GET, 12559, 8 },
+		{ RT_PON_QUEUE_GET, 11319, 100 },    { RT_PON_FLOWQ_GET, 11320, 100 },
+	};
+	static const uint32_t phy[8] = { 0x11020102, 0x11030103, 0x11040104, 0x11050105,
+					 0x11010101, 0x11000100, 0x01061106, 0x00000112 };
+	static const uint32_t plm[4] = { 0x11070107, 0, 0x01080590, 0x110805b0 };
+	static const uint32_t bw[3] = { 0x110c010c, 0x01091109, 0x010a110a };
+	static const uint32_t gem[6] = { 0x110d010d, 0x110e010e, 0x110f010f,
+					 0x11110111, 0x55000005, 0x01101110 };
+	static const uint32_t usgem[2] = { 0x22010000, 0x220357ff };
+	static const uint32_t active = 0x010b110b;
+	struct rt_gpon_flow f;
+	struct rt_pon_queue q;
+	uint8_t b[RT_BUF_MAX];
+	uint32_t s, n;
+	uint64_t v[2];
+	unsigned i;
+	int k;
+
+	for (i = 0; i < sizeof(call) / sizeof(call[0]); i++)
+		CHECK(rt_calls[call[i].c].opt == call[i].opt &&
+		      rt_calls[call[i].c].len == call[i].len && rt_calls[call[i].c].dir == 'g');
+	memset(b, 0xee, sizeof(b));
+	rt_enc_gpon_ctr(b, 4);
+	BUF_IS(b, RT_GPON_CTR_GET, { 0, 4 });
+	put_words(b + 4, &active, 1);
+	CHECK(gpon_field(b, 0, "serial number requests") == 0x010b &&
+	      gpon_field(b, 0, "ranging requests") == 0x110b);
+	put_words(b + 4, phy, 8);
+	CHECK(gpon_field(b, 1, "FEC corrected bits") == 0x11020102 &&
+	      gpon_field(b, 1, "FEC corrected bytes") == 0x11030103 &&
+	      gpon_field(b, 1, "FEC corrected codewords") == 0x11040104 &&
+	      gpon_field(b, 1, "FEC uncorrected codewords") == 0x11050105 &&
+	      gpon_field(b, 1, "BIP error blocks") == 0x11010101 &&
+	      gpon_field(b, 1, "BIP error bits") == 0x11000100 &&
+	      gpon_field(b, 1, "superframe LOS") == 0x0106 &&
+	      gpon_field(b, 1, "PLEN fail") == 0x1106 && gpon_field(b, 1, "PLEN correct") == 0x112);
+	put_words(b + 4, plm, 4);
+	CHECK(gpon_field(b, 2, "PLOAMs received") == 0x11070107 &&
+	      gpon_field(b, 2, "PLOAM CRC errors") == 0x0108 &&
+	      gpon_field(b, 2, "PLOAMs processed") == 0x0590 &&
+	      gpon_field(b, 2, "PLOAM overflows") == 0x1108 &&
+	      gpon_field(b, 2, "unknown PLOAMs") == 0x05b0);
+	put_words(b + 4, bw, 3);
+	CHECK(gpon_field(b, 3, "BW maps received") == 0x110c010c &&
+	      gpon_field(b, 3, "BW map CRC errors") == 0x0109 &&
+	      gpon_field(b, 3, "BW map overflows") == 0x1109 &&
+	      gpon_field(b, 3, "invalid BW maps 0") == 0x010a &&
+	      gpon_field(b, 3, "invalid BW maps 1") == 0x110a);
+	put_words(b + 4, gem, 6);
+	CHECK(gpon_field(b, 4, "GEM LOS") == 0x110d010d &&
+	      gpon_field(b, 4, "HEC corrected") == 0x110e010e &&
+	      gpon_field(b, 4, "idle GEM frames") == 0x110f010f &&
+	      gpon_field(b, 4, "non-idle GEM frames") == 0x11110111 &&
+	      gpon_field(b, 4, "over interleave") == 0x55000005 &&
+	      gpon_field(b, 4, "GEM length mismatches") == 0x0110 &&
+	      gpon_field(b, 4, "multi-flow matches") == 0x1110);
+	put_words(b + 4, usgem, 2);
+	CHECK(gpon_field(b, 10, "GEM blocks") == 0x2201 &&
+	      gpon_field(b, 10, "GEM bytes") == 0x220357ff);
+	/* every counter lies in the 48 bytes; the table is in group order */
+	for (k = 0; k < rt_gpon_nctrs; k++) {
+		const struct rt_gpon_ctr *c = &rt_gpon_ctrs[k];
+
+		CHECK((c->size == 2 || c->size == 4) && c->off + c->size <= 48 &&
+		      c->off % c->size == 0 && c->group < RT_GPON_NGROUPS);
+		CHECK(!k || c->group >= rt_gpon_ctrs[k - 1].group);
+	}
+
+	memset(b, 0xee, sizeof(b));
+	rt_enc_flow_ctr(b, 5, RT_FLOW_US_GEM);
+	BUF_IS(b, RT_GPON_FLOW_CTR_GET, { 0, 5 }, { 4, 2 });
+	rt_put32(b + 8, 7);
+	rt_put32(b + 0xc, 0xbad);
+	rt_put32(b + 0x10, 1);
+	rt_put32(b + 0x14, 0xaabbccdd);
+	rt_dec_flow_ctr(b, RT_FLOW_US_GEM, v);
+	CHECK(v[0] == 7 && v[1] == 0x1aabbccddull);
+	rt_dec_flow_ctr(b, RT_FLOW_DS_ETH, v);
+	CHECK(v[0] == 7 && v[1] == 0xbad);
+	memset(b, 0xee, sizeof(b));
+	rt_enc_tcont_ctr(b, 9);
+	BUF_IS(b, RT_GPON_TCONT_CTR_GET, { 0, 9 }, { 4, 2 });
+	rt_put32(b + 8, 5);
+	rt_put32(b + 0xc, 0x01020304);
+	CHECK(rt_dec_tcont_ctr(b) == 0x501020304ull);
+
+	memset(b, 0xee, sizeof(b));
+	rt_enc_gpon_flow(b, RT_GPON_USFLOW_GET, 6);
+	BUF_IS(b, RT_GPON_USFLOW_GET, { 0, 6 });
+	rt_put32(b + 4, 1025);
+	rt_put32(b + 8, 1);
+	rt_put32(b + 0xc, 8);
+	rt_put32(b + 0x10, 0x03000000); /* the channel, one byte: not shown */
+	rt_dec_gpon_flow(b, RT_GPON_USFLOW_GET, &f);
+	CHECK(f.port == 1025 && f.type == 1 && f.tcont == 8 && !f.multicast && !f.aes);
+	rt_put32(b + 0xc, 0);
+	rt_put32(b + 0x10, 1);
+	rt_dec_gpon_flow(b, RT_GPON_DSFLOW_GET, &f);
+	CHECK(f.port == 1025 && f.type == 1 && !f.tcont && !f.multicast && f.aes);
+	CHECK_STR(rt_gpon_flow_type(0), "OMCI");
+	CHECK_STR(rt_gpon_flow_type(1), "ETH");
+	CHECK_STR(rt_gpon_flow_type(2), "TDM");
+	CHECK_STR(rt_gpon_flow_type(3), "?");
+
+	memset(b, 0xee, sizeof(b));
+	rt_enc_flowq(b, 6);
+	BUF_IS(b, RT_PON_FLOWQ_GET, { 0x1c, 6 });
+	rt_put32(b, 8);
+	rt_put32(b + 4, 3);
+	rt_dec_flowq(b, &s, &n);
+	CHECK(s == 8 && n == 3);
+	memset(b, 0xee, sizeof(b));
+	rt_enc_pon_queue(b, 8, 3);
+	BUF_IS(b, RT_PON_QUEUE_GET, { 0, 8 }, { 4, 3 });
+	for (i = 0; i < 4; i++)
+		rt_put32(b + 8 + (size_t)4 * i, 10 + i);
+	rt_dec_pon_queue(b, &q);
+	CHECK(q.cir == 10 && q.pir == 11 && q.strict == 12 && q.weight == 13);
+
+	/* rtk_gpon_eqd_set, run: 100 + 8 with no fixed delay gave 0x6c; 7
+	 * frames and 5 bits 0x07000005; the fixed delay alone 0xff80 */
+	CHECK(rt_eqd_bits(0x6c, 0) == 108);
+	CHECK(rt_eqd_bits(0x07000005, 0) == 7 * 155520 + 5);
+	CHECK(rt_eqd_bits(0x00025f7f, 0) == 155519);
+	CHECK(rt_eqd_bits(0xff80, 0xffffffff) == 0);
+	CHECK(rt_eqd_bits(0x0000ff90, 0xffffffff) == 0x10);
+	CHECK(rt_eqd_bits(0, 0x100) == 0);
+}
+
 static void test_rtdrv(void)
 {
 	uint8_t b[RT_BUF_MAX];
@@ -1072,10 +1234,11 @@ static void test_rtdrv(void)
 	      rt_calls[RT_RG_INTF_FIND].dir == 'g');
 	CHECK(rt_calls[RT_RG_ACL_FIND].opt == 13251 && rt_calls[RT_RG_ACL_FIND].len == 424 &&
 	      rt_calls[RT_RG_ACL_FIND].dir == 'g');
-	/* every call is proven: rtdrv.c, docs/models/dfp-34x-2iy3/kernel.md */
+	/* every call is proven: rtdrv.c, docs/models/dfp-34x-2iy3/kernel.md;
+	 * the GPON ones carry values no stick has shown yet: [unverified] */
 	for (k = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
-		CHECK(rt_calls[k].verified == 1);
+		CHECK(rt_calls[k].verified == !(k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET));
 	}
 
 	memset(b, 0xee, sizeof(b));
@@ -2905,6 +3068,7 @@ int main(void)
 	test_plan();
 	test_argv();
 	test_confirm();
+	test_rtdrv_gpon();
 	test_rtdrv();
 	test_apply_port();
 	test_apply_storm();

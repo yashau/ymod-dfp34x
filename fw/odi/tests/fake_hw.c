@@ -504,6 +504,89 @@ static int seq_up(const char *name, unsigned n)
 	return q[n < l ? n : l - 1] != 'd';
 }
 
+/* The GPON MAC (odi show pon, odi show counters gpon). Counters clear on
+ * read, as the chip's: the second read of one is 0. Each read is logged.
+ * Two flows a direction: 1 Ethernet and 127 OMCI, downstream 2 multicast
+ * instead. $FAKE_GPON_FAIL=<opt>: that get fails; $FAKE_GPON_IDLE: before
+ * ranging, with no flow. */
+static int fk_gpon(int call, uint8_t *b)
+{
+	static const uint32_t words[12] = { 0x00110012, 0x00000013, 0x00000014, 0x00000015,
+					    0x00000016, 0x00170018, 0x00000019, 0,
+					    0,          0,          0,          0 };
+	static unsigned char seen[3][RT_GPON_FLOWS][16];
+	const char *fail = getenv("FAKE_GPON_FAIL");
+	int idle = getenv("FAKE_GPON_IDLE") != NULL;
+	uint32_t a = rt_be32(b), t = 0;
+	unsigned i, cls;
+
+	if (fail && str_num(fail, 0, 65535) == rt_calls[call].opt)
+		return 0x1003;
+	switch (call) {
+	case RT_GPON_CTR_GET:
+	case RT_GPON_TCONT_CTR_GET:
+	case RT_GPON_FLOW_CTR_GET:
+		cls = call == RT_GPON_CTR_GET ? 0 : call == RT_GPON_FLOW_CTR_GET ? 1 : 2;
+		if (cls)
+			t = rt_be32(b + 4);
+		logf_("get opt %d %u/%u", rt_calls[call].opt, a, t);
+		if (a >= RT_GPON_FLOWS || t >= 16)
+			return 12;
+		if (seen[cls][a][t]++)
+			break;
+		if (cls == 2) {
+			rt_put32(b + 8, 1);
+			rt_put32(b + 12, 2 + a);
+		} else if (cls == 1) {
+			rt_put32(b + 8, 1000 * (t + 1) + a);
+			rt_put32(b + 12, t == RT_FLOW_US_GEM ? 0 : 2000 * (t + 1) + a);
+			if (t == RT_FLOW_US_GEM) {
+				rt_put32(b + 16, 2);
+				rt_put32(b + 20, 5);
+			}
+		} else {
+			for (i = 0; i < 12; i++)
+				rt_put32(b + 4 + (size_t)4 * i, words[i]);
+		}
+		break;
+	case RT_GPON_USFLOW_GET:
+	case RT_GPON_DSFLOW_GET:
+		if (a >= RT_GPON_FLOWS)
+			return 12;
+		if (idle || (a != 1 && a != (call == RT_GPON_USFLOW_GET ? 127 : 2)))
+			return 1;
+		rt_put32(b + 4, 1000 + a);
+		rt_put32(b + 8, a == 127 ? 0 : 1);
+		rt_put32(b + 12, call == RT_GPON_USFLOW_GET ? (a == 1 ? 8 : 0) : a == 2);
+		rt_put32(b + 16, call == RT_GPON_DSFLOW_GET && a == 1);
+		break;
+	case RT_GPON_RDI_GET: rt_put32(b, 0); break;
+	case RT_GPON_DSFEC_GET: rt_put32(b, 1); break;
+	case RT_GPON_USFEC_GET: rt_put32(b, 0); break;
+	case RT_GPON_BER_GET: rt_put32(b, 1000); break;
+	case RT_GPON_ROGUE_GET:
+		rt_put32(b, 3);
+		rt_put32(b + 4, 4);
+		break;
+	case RT_PON_FLOWQ_GET: /* flow 127: past the table, as the driver says */
+		if (rt_be32(b + 0x1c) == 127)
+			return 1;
+		rt_put32(b, 8);
+		rt_put32(b + 4, getenv("FAKE_GPON_WFQ") ? 1 : 0);
+		break;
+	case RT_PON_QUEUE_GET:
+		if (a != 8)
+			return 0x1c;
+		rt_put32(b + 8, 2);
+		rt_put32(b + 12, 0x1ffff);
+		rt_put32(b + 16, rt_be32(b + 4) ? 0 : 1);
+		rt_put32(b + 20, 7);
+		break;
+	default: return -EINVAL;
+	}
+	return 0;
+}
+
 static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 {
 	uint8_t *b = vbuf;
@@ -519,6 +602,8 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		return -EINVAL;
 	if (rt_calls[k].dir == 'r')
 		return fk_rg(k, b);
+	if (k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET)
+		return fk_gpon(k, b);
 	switch (k) {
 	case RT_PON_STATUS: { /* fake.pon, ODI_FAKE_ROOT/fake/pon_state, $FAKE_PON, or O5 */
 		char st[8];
@@ -715,6 +800,13 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		logf_("reg get 0x%08x", (unsigned)rt_be32(b));
 		if (getenv("FAKE_REG_FAIL"))
 			return -EIO;
+		if (rt_be32(b) == RT_EQD_REG || rt_be32(b) == RT_EQD_FIXED_REG) {
+			/* 1 frame and 1000 bits, 256 of them the driver's own */
+			rt_put32(b + 4, getenv("FAKE_GPON_IDLE")   ? 0
+					: rt_be32(b) == RT_EQD_REG ? 0x010003e8
+								   : 0x100);
+			break;
+		}
 		if (rt_be32(b) == RT_LINERATE_REG) {
 			rt_put32(b + 4, sds_rate ? RT_LINERATE_2500M | 5 : 5);
 			break;
