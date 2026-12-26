@@ -1,0 +1,26 @@
+BusyBox awk: CVE-2023-42366, a read past the end of the program
+
+Upstream commit 94e9f5bc5d4e747af1e065f9d35ffafa044c66b6 ("awk: fix 1-byte
+heap-buffer-overflow in regexp token parsing", usomi, 2026-12-21), without
+the comments it adds; after 1.38.0. The CVE names 1.36.1, but the code is
+the same in 1.38.0. Drop this file with the first BusyBox release that has it.
+
+A program ending in a backslash inside a regexp was read on past its end.
+fw/scripts/smoke.sh has a reproducer.
+
+--- a/editors/awk.c
++++ b/editors/awk.c
+@@ -1228,9 +1228,11 @@
+ 					s[-1] = bb_process_escape_sequence((const char **)&pp);
+ 					if (*p == '\\')
+ 						*s++ = '\\';
+-					if (pp == p)
++					if (pp == p) {
++						if (*p == '\0')
++							syntax_error(EMSG_UNEXP_EOS);
+ 						*s++ = *p++;
+-					else
++					} else
+ 						p = pp;
+ 				}
+ 			}
