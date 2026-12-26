@@ -82,13 +82,20 @@ static void child(char *const argv[], const int p[2])
 	int in = open("/dev/null", O_RDONLY);
 
 	setpgid(0, 0);
-	if (in < 0 || dup2(in, 0) < 0 || dup2(p[1], 1) < 0 || dup2(p[1], 2) < 0)
-		_exit(127);
-	if (in > 2)
-		close(in);
+	dup2(p[1], 1);
+	dup2(p[1], 2);
 	close(p[0]);
 	close(p[1]);
-	execv(argv[0], argv);
+	if (in >= 0) {
+		dup2(in, 0);
+		if (in > 2)
+			close(in);
+		execv(argv[0], argv);
+	}
+	/* not run: leave nothing open, as Valgrind counts what dup2 made */
+	close(0);
+	close(1);
+	close(2);
 	_exit(127);
 }
 
