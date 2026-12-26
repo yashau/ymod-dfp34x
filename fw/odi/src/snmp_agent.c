@@ -336,14 +336,6 @@ static void alarms_now(char *b, size_t cap)
 			o += (size_t)snprintf(b + o, cap - o, "%s%s", o ? ", " : "", alarm_ids[t]);
 }
 
-/* 0.01 dBm as "-21.60". */
-static void dbm(int v, char *b, size_t cap)
-{
-	unsigned a = (unsigned)(v < 0 ? -v : v);
-
-	snprintf(b, cap, "%s%u.%02u", v < 0 ? "-" : "", a / 100, a % 100);
-}
-
 static char rolled_why[128]; /* the last config rollback's reason */
 
 /* Trap receivers may be host names, resolved by odi daemon's
@@ -625,7 +617,7 @@ static void report(const struct ev *ev, unsigned grace)
 		const char *id = ev->trap == TRAP_RX_LOW ? "rxPowerLow" : "rxPowerNormal";
 
 		snprintf(v1, sizeof(v1), "%d", s->rx_cdbm);
-		dbm(s->rx_cdbm, v2, sizeof(v2));
+		ev_fmt_dbm(s->rx_cdbm, v2, sizeof(v2));
 		if (ev->trap == TRAP_RX_LOW) {
 			log_sd(sd, sizeof(sd), id, "rx_cdbm", v1, LOG_SD_END);
 			odi_log(LS_ERR, id, sd,
@@ -746,7 +738,7 @@ static void own_items(unsigned grace)
 	at_set(AT_OMCI, det.c[EC_OMCI].active,
 	       "omci_app is not running: the OLT gets no answer; odi daemon starts it again, once "
 	       "a minute at most");
-	dbm(s->rx_cdbm, v, sizeof(v));
+	ev_fmt_dbm(s->rx_cdbm, v, sizeof(v));
 	at_set(AT_RXLOW, det.c[EC_RXLOW].active,
 	       "optical RX power %s dBm is below snmp.rx_power_low (%s)", v, cfg_str(&ca, k_rxlow));
 	t = det.c[EC_VLAN].active ? s->vlan_fault : 0;

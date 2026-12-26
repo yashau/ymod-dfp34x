@@ -18,8 +18,10 @@
 #include "../src/backup.h"
 #include "../src/clock.h"
 #include "../src/dns.h"
+#include "../src/events.h"
 #include "../src/l2hint.h"
 #include "../src/log.h"
+#include "../src/logd.h"
 #include "../src/md5.h"
 #include "../src/omci.h"
 #include "../src/pvid.h"
@@ -724,6 +726,127 @@ static void test_odi_log(void)
 	rmtree(dir);
 }
 
+/* omci_app's lines through its pipe: n times the ANI-G one, or text. */
+static void omci_out(struct logd *l, int fd, int n, const char *text)
+{
+	const char *line = text ? text : "Send alarm notify fail: Anig, 0x8001\n";
+	const size_t len = strlen(line);
+
+	while (n--)
+		CHECK(write(fd, line, len) == (ssize_t)len);
+	logd_input(l, l->omci);
+}
+
+/* The records not read yet; *b is the last. */
+static int records(const struct logd *l, uint32_t *pos, struct lrec *b)
+{
+	int n = 0;
+
+	while (ring_get(&l->ring, pos, b, NULL))
+		n++;
+	return n;
+}
+
+#define ANIG_FIRST                                                                          \
+	"Rx power, Tx power or laser bias crossed an ANI-G threshold; not sent to the OLT " \
+	"(omci.custom.me). omci_app doesn't say which or when, and its output comes late; "
+
+static void test_anig(struct logd *l, int fd)
+{
+	static const char *const other[] = {
+		"Send alarm notify fail: Ontg, 0x0",      "Send alarm notify fail: Anig, 0x8002",
+		"Send alarm notify fail: Anig, 0x80011",  "Send alarm notify fail: Anig, 0x800",
+		"Send alarm notify fail: Anig, 0x8001 x", "Send alarm notify fail:",
+	};
+	static struct cfg c;
+	const struct odi_stat was = ev_stat;
+	uint32_t pos;
+	struct lrec b;
+	char line[64], err[160], me_v[] = "32832", *me[] = { me_v };
+	long long t;
+	size_t i;
+	int k;
+
+	memset(&b, 0, sizeof(b));
+	cfg_init(&c);
+	logd_config(l, &c);
+	pos = ring_head(&l->ring);
+	/* the first line, before odi has read the optics */
+	memset(&ev_stat, 0, sizeof(ev_stat));
+	omci_out(l, fd, 1, NULL);
+	CHECK(records(l, &pos, &b) == 1 && !strcmp(b.msg, ANIG_FIRST "odi has no reading"));
+	logd_forward(l, NULL, l->anig_ms + 3600000);
+	CHECK(records(l, &pos, &b) == 0 && !l->anig_ms);
+	/* a full buffer of them: the first with the readings, nothing more
+	 * for an hour, then the count */
+	ev_stat.t = 1;
+	ev_stat.rx_cdbm = -2540;
+	ev_stat.tx_cdbm = 263;
+	ev_stat.bias_ua = 12054;
+	omci_out(l, fd, 111, NULL);
+	CHECK(records(l, &pos, &b) == 1 &&
+	      !strcmp(b.msg, ANIG_FIRST "odi last read Rx -25.40 dBm, Tx 2.63 dBm, bias 12.05 mA"));
+	CHECK(!strcmp(b.app, "omci_app") && b.pri == (LF_DAEMON << 3 | LS_INFO));
+	t = l->anig_ms;
+	logd_forward(l, NULL, t + 3599999);
+	CHECK(records(l, &pos, &b) == 0);
+	logd_forward(l, NULL, t + 3600000);
+	CHECK(records(l, &pos, &b) == 1 &&
+	      !strcmp(b.msg, "ANI-G threshold crossings: 110 more read from omci_app in the last "
+			     "1h 0m; they may be older"));
+	/* it goes on: one line an hour */
+	for (k = 2; k < 5; k++) {
+		omci_out(l, fd, 60, NULL);
+		logd_forward(l, NULL, t + k * 3600000LL);
+		CHECK(records(l, &pos, &b) == 1 && strstr(b.msg, ": 60 more read "));
+	}
+	/* an hour without one ends it: the next is a first one again */
+	logd_forward(l, NULL, t + 5 * 3600000LL);
+	CHECK(records(l, &pos, &b) == 0);
+	omci_out(l, fd, 1, NULL);
+	CHECK(records(l, &pos, &b) == 1 && !strncmp(b.msg, ANIG_FIRST, sizeof(ANIG_FIRST) - 1));
+	/* another ME, class or line: always as it is */
+	for (i = 0; i < sizeof(other) / sizeof(other[0]); i++) {
+		snprintf(line, sizeof(line), "%s\n", other[i]);
+		omci_out(l, fd, 2, line);
+		CHECK(records(l, &pos, &b) == 2 && !strcmp(b.msg, other[i]));
+	}
+	CHECK(l->anig_more == 0);
+	/* omci.custom.me without the bit that keeps them: a send that failed */
+	CHECK(cfg_set_args(&c, reg_find("omci.custom.me"), 1, me, err, sizeof(err)) == 0);
+	logd_config(l, &c);
+	omci_out(l, fd, 2, NULL);
+	CHECK(records(l, &pos, &b) == 2 && !strcmp(b.msg, "Send alarm notify fail: Anig, 0x8001"));
+	ev_stat = was;
+}
+
+static void test_omci_lines(void)
+{
+	static struct logd l;
+	char dir[256], path[300];
+	int fresh, p[2];
+
+	memset(&l, 0, sizeof(l));
+	l.h = fake_hw();
+	l.devlog = l.kmsg = l.udp = -1;
+	l.ring_kb = 16; /* the default: logd_config keeps this ring */
+	tmpdir(dir, sizeof(dir), "odi-anig");
+	snprintf(path, sizeof(path), "%s/log", dir);
+	if (pipe(p)) {
+		CHECK(0);
+		return;
+	}
+	CHECK(fcntl(p[0], F_SETFL, O_NONBLOCK) == 0);
+	CHECK(ring_open(&l.ring, path, 16384, &fresh) == 0);
+	l.omci = p[0];
+	if (l.ring.map)
+		test_anig(&l, p[1]);
+	ring_close(&l.ring);
+	close(p[0]);
+	close(p[1]);
+	rmtree(dir);
+}
+
 void test_log(void)
 {
 	test_ring();
@@ -733,6 +856,7 @@ void test_log(void)
 	test_l2_dump();
 	test_l2_one_dump();
 	test_odi_log();
+	test_omci_lines();
 }
 
 /* ---- DNS ---- */

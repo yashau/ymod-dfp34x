@@ -247,6 +247,13 @@ static unsigned word(const uint8_t *raw)
 	return (unsigned)raw[0] << 8 | raw[1];
 }
 
+void ev_fmt_dbm(int v, char *b, size_t cap)
+{
+	unsigned a = (unsigned)(v < 0 ? -v : v);
+
+	snprintf(b, cap, "%s%u.%02u", v < 0 ? "-" : "", a / 100, a % 100);
+}
+
 void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long now, uint32_t ticks)
 {
 	uint32_t st, v;
