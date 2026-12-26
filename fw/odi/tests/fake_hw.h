@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+#include "../src/dp_rg_calls.h"
 #include "../src/hw.h"
 
 #define FAKE_MAXSETS 64
@@ -41,7 +42,7 @@ struct fake {
 		int valid;
 		uint8_t conf[RT_RG_LAN_CONF];
 	} rgif[FAKE_RG_INTF];
-	unsigned rg_calls[RT_NCALLS]; /* calls of each RG wrapper ($FAKE_RG_FAIL=<call>@<n>) */
+	unsigned rg_calls[RT_RG_END]; /* calls of each RG wrapper ($FAKE_RG_FAIL=<call>@<n>) */
 	int rg_acl;     /* RG ACLs added; the next one's index is rg_acl + 2 */
 	int rg_dead[FAKE_MAXSETS]; /* that set's RG ACL was deleted (rtk_rg_aclFilterAndQos_del) */
 	int acl_gone; /* 1: the trap at RG ACL index 0 is gone; 2: every ACL ($FAKE_RG_ACL_GONE);
@@ -91,6 +92,8 @@ extern struct fake fake;
 
 struct hw *fake_hw(void);
 void fake_reset(void);
+/* The call sets[].call names: an enum rt_call or enum rg_call. */
+const struct rtcall *fake_call(int k);
 /* s seconds go by for a clock that runs ppb fast on its own (without
  * ODI_FAKE_ROOT). */
 void fake_clock_run(long long s, long ppb);

@@ -37,6 +37,7 @@
 #ifdef ODI_DEBUG
 
 #include <stddef.h>
+#include <stdio.h>
 
 #define DBG_DIR "odi-debug"
 #define DBG_TOTAL_MAX 90112u /* everything under odi-debug: 88 KiB */
@@ -107,8 +108,18 @@ void dbg_reboot(const char *why);
  * error. */
 int dbg_append(int kind, const char *data, size_t len, int fresh);
 
-/* odi-debug/skip-rg exists: odi init leaves pf_rg.ko and /proc/rg alone. */
-int dbg_skip_rg(void);
+/* Runs of equal lines, for a table's dump: "<what> <first>-<last>: <line>"
+ * once per run. dbg_run_add(r, i, line) for i = first, first + 1, ...,
+ * dbg_run_end at the end. */
+struct dbg_run {
+	FILE *out;
+	const char *what;
+	unsigned first, last;
+	int have;
+	char line[160];
+};
+void dbg_run_add(struct dbg_run *r, unsigned i, const char *line);
+void dbg_run_end(struct dbg_run *r);
 
 /* `odi debug-probe state|switch|pon|counters`: read-only RTDRV gets
  * for debug.sh.
@@ -120,8 +131,8 @@ int dbg_skip_rg(void);
  * CPU ports.
  * pon: the O5 capture's state dump: switch plus each port's VLAN ingress
  * (accepted frames, filtering) and ACL state, the whole VLAN table of
- * the switch and of RG as ranges of equal VLANs, every switch and RG
- * share meter, and the switch ACL entries in use.
+ * the switch and of the engine as ranges of equal VLANs, every share
+ * meter as each has it, and the switch ACL entries in use.
  * counters: one line, the O5 capture's 1 s counters (eth0.2 and br0
  * rx/tx, the LAN and CPU ports' in/out/drops, ICMP echoes in and
  * replies out). */

@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "apply.h"
@@ -11,11 +12,23 @@
 #include "boot.h"
 #include "datapath.h"
 #include "dbg.h"
-#include "rtdrv.h"
+#include "dp_rg_calls.h"
 #include "util.h"
 
 #ifndef ODI_MODDIR
 #define ODI_MODDIR "/lib/modules"
+#endif
+
+#ifdef ODI_DEBUG
+/* odi-debug/skip-rg exists: odi init leaves pf_rg.ko and /proc/rg alone. */
+int dp_dbg_off(void)
+{
+	char p[320];
+	struct stat st;
+
+	snprintf(p, sizeof(p), "%s/" DBG_DIR "/skip-rg", odi_path(P_CFGDIR));
+	return stat(p, &st) == 0;
+}
 #endif
 
 /* RG (the Realtek "Rome Gateway" engine in this kernel) decides what
@@ -193,7 +206,7 @@ static int step_rg_acls(const struct hw *h, FILE *o, const unsigned char *macp)
 	fails += acl_add(h, o, "DHCP", &a);
 	/* DHCPv6 server to client and back: metered, then priority 7 */
 	rt_enc_rg_meter(buf, RG_ACL_METER, RG_ACL_METER_RATE, 1);
-	if ((rc = rt_do_set(&h->rt, RT_RG_METER_SET, buf))) {
+	if ((rc = rt_do_rg_set(&h->rt, RT_RG_METER_SET, buf))) {
 		fprintf(o, "odi init:   rtk_rg_shareMeter_set %d failed: %s\n", RG_ACL_METER,
 			rt_strerr(rc, e, sizeof(e)));
 		fails++;
@@ -281,7 +294,7 @@ static int rg_lan_add(const struct hw *h, FILE *o, const char *pfx, const unsign
 	rc = rt_do_rg(&h->rt, RT_RG_LAN_ADD, buf);
 	if (rc == RT_RG_ERR_USED_BY_CVLAN && !vlan && free4009) {
 		rt_enc_rg_cvlan_del(buf, RG_LAN_VLAN);
-		if ((rc = rt_do_set(&h->rt, RT_RG_CVLAN_DEL, buf))) {
+		if ((rc = rt_do_rg_set(&h->rt, RT_RG_CVLAN_DEL, buf))) {
 			fprintf(o, "%srtk_rg_cvlan_del %d failed: %s\n", pfx, RG_LAN_VLAN,
 				rt_strerr(rc, e, sizeof(e)));
 			return 1;
@@ -367,7 +380,7 @@ static int rg_lan_set(const struct hw *h, const struct cfg *c, int vlan, const u
 
 	for (i = 0; i < nold; i++) {
 		rt_enc_rg_intf_del(buf, old[i]);
-		if ((rc = rt_do_set(&h->rt, RT_RG_INTF_DEL, buf))) {
+		if ((rc = rt_do_rg_set(&h->rt, RT_RG_INTF_DEL, buf))) {
 			fprintf(o, "%srtk_rg_interface_del %d failed: %s\n", pfx, (int)old[i],
 				rt_strerr(rc, e, sizeof(e)));
 			if (n < RG_LAN_MAX)
@@ -419,7 +432,7 @@ int dp_mgmt_change(const struct hw *h, const struct cfg *c, int vlan, const char
 
 #ifdef ODI_DEBUG
 	/* skip-rg: odi init made no RG calls */
-	if (dbg_skip_rg()) {
+	if (dp_dbg_off()) {
 		fprintf(o, "%sdebug: skip-rg: the RG LAN interfaces left alone\n", pfx);
 		return 0;
 	}
@@ -573,7 +586,7 @@ static int32_t rg_acl_find(const struct rtio *rt, const struct rt_rg_acl *want)
 
 	for (n = 0; n < RG_ACL_WALK; n++) {
 		rt_enc_rg_acl_find(buf, idx);
-		if (rt_do_get(rt, RT_RG_ACL_FIND, buf))
+		if (rt_do_rg_get(rt, RT_RG_ACL_FIND, buf))
 			return -1;
 		if ((got = rt_dec_rg_acl_idx(buf)) < idx)
 			return -1;
@@ -641,7 +654,7 @@ int dp_engine_start(const struct hw *h, const struct cfg *c, const unsigned char
 	 * service ports and the management trap in dp_mgmt_start; the learning
 	 * limit; the daemon's trap check), no pf_rg.ko (dp_modules_start).
 	 * Storm control is the switch's. */
-	if (dbg_skip_rg()) {
+	if (dp_dbg_off()) {
 		fprintf(
 		    o,
 		    "odi init:   debug: skip-rg: no /proc/rg writes, no RG calls, no pf_rg.ko\n");
@@ -666,7 +679,7 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
 		fails += init_bad(o, "insmod omcidrv.ko", r);
 #ifdef ODI_DEBUG
-	if (dbg_skip_rg())
+	if (dp_dbg_off())
 		return fails;
 #endif
 	/* the patched copy, but the stock module in safe mode */
@@ -685,7 +698,7 @@ int dp_mgmt_start(const struct hw *h, const struct cfg *c, int vlan, const unsig
 	int fails;
 
 #ifdef ODI_DEBUG
-	if (dbg_skip_rg())
+	if (dp_dbg_off())
 		return 0;
 #endif
 	fails = rg_lan_set(h, c, vlan, macp, "odi init:   ", o);
@@ -739,7 +752,7 @@ int dp_learn_apply(const struct cfg *from, const struct cfg *to, const struct rt
 	if ((from && cfg_key_equal(from, to, K("switch.learning_limit"))) || (!from && !lim))
 		return 0;
 	rt_enc_rg_salimit_set(buf, RT_PORT_LAN, lim ? (int32_t)lim : RT_RG_SA_UNLIMITED);
-	if ((rc = rt_do_set(rt, RT_RG_SALIMIT_SET, buf))) {
+	if ((rc = rt_do_rg_set(rt, RT_RG_SALIMIT_SET, buf))) {
 		fprintf(out, "  rtk_rg_softwareSourceAddrLearningLimit_set failed: %s\n",
 			rt_strerr(rc, e, sizeof(e)));
 		return -1;
@@ -761,8 +774,92 @@ int dp_learn_drift(const struct cfg *c, const struct rtio *ro)
 	if (!lim)
 		return 0;
 	rt_enc_rg_salimit_get(buf, RT_PORT_LAN);
-	if (rt_do_get(ro, RT_RG_SALIMIT_GET, buf))
+	if (rt_do_rg_get(ro, RT_RG_SALIMIT_GET, buf))
 		return -1;
 	rt_dec_rg_salimit(buf, &got, &act);
 	return got != (int32_t)lim || act != RT_RG_SA_DROP;
 }
+
+#ifdef ODI_DEBUG
+/* ---- the ladder (ladder.h) ---- */
+
+/* Above every other rule odi adds (MGMT_TRAP_WEIGHT, RG_ACL_WEIGHT). */
+#define DBG_RULE_WEIGHT 1000
+
+static void dbg_rule(struct rt_rg_acl *a, const unsigned char mac[6])
+{
+	trap_rule(a, mac, RT_ACL_TRAP);
+	a->weight = DBG_RULE_WEIGHT;
+}
+
+int dp_dbg_rule_add(const struct hw *h, const unsigned char mac[6], int32_t *id, char *err, size_t cap)
+{
+	uint8_t b[RT_BUF_MAX];
+	struct rt_rg_acl a;
+	char e[48];
+	int rc;
+
+	dbg_rule(&a, mac);
+	rt_enc_rg_acl(b, &a);
+	if ((rc = rt_do_rg(&h->rt, RT_RG_ACL_ADD, b))) {
+		snprintf(err, cap, "rtk_rg_aclFilterAndQos_add: %s", rt_strerr(rc, e, sizeof(e)));
+		return -1;
+	}
+	*id = rt_dec_rg_acl_idx(b);
+	return 0;
+}
+
+/* By its filter, port mask, DMAC and action (the weight RG may not echo
+ * back). */
+int dp_dbg_rule_present(const struct hw *h, int32_t id, const unsigned char mac[6])
+{
+	uint8_t b[RT_BUF_MAX];
+	struct rt_rg_acl a, want;
+
+	rt_enc_rg_acl_find(b, id);
+	if (rt_do_rg_get(&h->rt.ro, RT_RG_ACL_FIND, b) || rt_dec_rg_acl_idx(b) != id)
+		return 0;
+	rt_dec_rg_acl(b, &a);
+	dbg_rule(&want, mac);
+	return a.fields_lo == want.fields_lo && a.port_mask == want.port_mask &&
+	       a.action == want.action && !memcmp(a.dmac, want.dmac, 6);
+}
+
+int dp_dbg_rule_del(const struct hw *h, int32_t id, char *err, size_t cap)
+{
+	uint8_t b[RT_BUF_MAX];
+	char e[48];
+	int rc;
+
+	/* the index, 4 bytes (dp_rg_calls.c) */
+	rt_enc_rg(b, RT_RG_ACL_DEL);
+	rt_put32(b, (uint32_t)id);
+	if (!(rc = rt_do_rg_set(&h->rt, RT_RG_ACL_DEL, b)))
+		return 0;
+	snprintf(err, cap, "rtk_rg_aclFilterAndQos_del: %s", rt_strerr(rc, e, sizeof(e)));
+	return -1;
+}
+
+int dp_dbg_meter_get(const struct hw *h, uint32_t i, uint32_t *rate, uint32_t *ifg)
+{
+	uint8_t b[RT_BUF_MAX];
+	int rc;
+
+	*rate = *ifg = 0;
+	rt_enc_rg(b, RT_RG_METER_GET);
+	rt_put32(b, i);
+	if ((rc = rt_do_rg_get(&h->rt.ro, RT_RG_METER_GET, b)))
+		return rc;
+	*rate = rt_be32(b + 4);
+	*ifg = rt_be32(b + 8);
+	return 0;
+}
+
+int dp_dbg_meter_set(const struct hw *h, uint32_t i, uint32_t rate, uint32_t ifg)
+{
+	uint8_t b[RT_BUF_MAX];
+
+	rt_enc_rg_meter(b, i, rate, ifg);
+	return rt_do_rg_set(&h->rt, RT_RG_METER_SET, b);
+}
+#endif

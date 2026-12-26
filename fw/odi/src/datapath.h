@@ -1,8 +1,9 @@
 /* The datapath: the forwarding engine between the PON, the host port and
- * the CPU, which differs between stick models. Shared code starts it, and
- * sets management and the learning limit in it, only through this header;
- * dp_<MODEL_DATAPATH>.c (fw/models/<model>/model.conf) implements all of
- * it. What else differs between models is the board's (board.h).
+ * the CPU, which differs between stick models. Shared code starts it, sets
+ * management and the learning limit in it and shows its state only through
+ * this header; dp_<MODEL_DATAPATH>.c and dp_<MODEL_DATAPATH>_*.c
+ * (fw/models/<model>/model.conf) implement all of it, and the engine's own
+ * calls and files are named nowhere else (make boundary). What else differs between models is the board's (board.h).
  *
  * As a board, a datapath decides how a setting is carried out, never
  * whether it is valid: the config code does not include this header
@@ -13,6 +14,8 @@
 #ifndef ODI_DATAPATH_H
 #define ODI_DATAPATH_H
 
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "cfg.h"
@@ -60,5 +63,44 @@ int dp_learn_apply(const struct cfg *from, const struct cfg *to, const struct rt
  * can change it), else 0; -1 if it can't be read.
  * dp_learn_apply(cfg_defaults(), c, ...) sets it again. */
 int dp_learn_drift(const struct cfg *c, const struct rtio *ro);
+
+/* ---- output (show.h has the helpers the shared part uses too) ---- */
+
+/* odi show status: the "mac table" line, the limit in force. */
+void dp_mac_table_line(const struct hw_ro *h, FILE *out);
+/* odi probe calls it at each of these points for the engine's own gets, in
+ * probe_call's form; a point the engine has nothing for prints nothing. */
+enum dp_probe_at {
+	DP_PROBE_LEARN, /* after the switch's learning limit and ageing */
+	DP_PROBE_CALLS, /* after the switch's storm control */
+	DP_PROBE_PORT,  /* after br0's port (pin_port_status) */
+	DP_PROBE_SETUP, /* after dp_state and the switch's ACLs */
+};
+void dp_probe(const struct hw_ro *h, enum dp_probe_at at, int verbose, FILE *out);
+/* What decides whether a frame for br0 gets to the CPU, one compact line
+ * each (probe_bridge, show.h). */
+void dp_state(const struct hw_ro *h, FILE *out);
+
+#ifdef ODI_DEBUG
+/* ---- the debug image ---- */
+
+/* 1: odi-debug/ holds the file that keeps the engine off, so odi init
+ * did not set it up and nothing may be asked of it. */
+int dp_dbg_off(void);
+/* The ladder's rule: frames from the LAN port to mac go to the CPU, ahead
+ * of every other rule. add: 0 and its id, or -1 and why in err. present: 1
+ * if the rule at id is it. del: 0, or -1 and why. */
+int dp_dbg_rule_add(const struct hw *h, const unsigned char mac[6], int32_t *id, char *err,
+		    size_t cap);
+int dp_dbg_rule_present(const struct hw *h, int32_t id, const unsigned char mac[6]);
+int dp_dbg_rule_del(const struct hw *h, int32_t id, char *err, size_t cap);
+/* A share meter as the engine sets it; 0 or the call's error. */
+int dp_dbg_meter_get(const struct hw *h, uint32_t i, uint32_t *rate, uint32_t *ifg);
+int dp_dbg_meter_set(const struct hw *h, uint32_t i, uint32_t rate, uint32_t ifg);
+/* odi debug-probe pon: the engine's VLAN table, and its view of the first
+ * n share meters, each after the switch's own, as runs (dbg.h). */
+void dp_dbg_vlans(const struct hw_ro *h, FILE *out);
+void dp_dbg_meters(const struct hw_ro *h, uint32_t n, FILE *out);
+#endif
 
 #endif

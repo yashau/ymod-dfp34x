@@ -30,7 +30,7 @@ jobs:
         check: [static, sanitize, fuzz, coverage, static-debug, sanitize-debug]
         include:
           - check: static
-            targets: analyze tidy scan cppcheck
+            targets: boundary analyze tidy scan cppcheck
           - check: sanitize
             targets: sanitize
           - check: fuzz
