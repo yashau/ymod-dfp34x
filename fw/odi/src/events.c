@@ -22,6 +22,7 @@ static int emit(struct ev *out, int n, int max, int trap, int arg, uint32_t repe
 		out[n].arg = (uint8_t)arg;
 		out[n].repeat = repeat;
 		out[n].after = after;
+		out[n].count = 0;
 		n++;
 	}
 	return n;
@@ -47,6 +48,42 @@ static int cond(struct ev_det *d, int k, int active, int up, int down, int arg, 
 		d->c[k].sent = now;
 		return emit(out, n, max, up, arg, ++d->c[k].repeats, 0);
 	}
+	return n;
+}
+
+/* Alarm type t: raised at once and cleared at once, unless it came back
+ * within EV_FLAP s; then it stays raised until it has been clear that
+ * long. One raised and cleared between two passes counts too. */
+static int alarm_ev(struct ev_det *d, const struct odi_stat *s, int t, const struct ev_cfg *c,
+		    long long now, struct ev *out, int n, int max)
+{
+	int k = EC_ALARM + t - 1, i = n, on = (int)(s->alarms >> t & 1), stay;
+	unsigned up = s->alarm_n[t] - d->f[t - 1].n;
+
+	if (s->alarm_rc || (!on && !up && !d->c[k].active))
+		return n;
+	d->f[t - 1].n = s->alarm_n[t];
+	if (!d->c[k].active) {
+		d->f[t - 1].count = 0;
+		d->f[t - 1].held = d->f[t - 1].cleared && now - d->f[t - 1].cleared < EV_FLAP;
+		up = up ? up : 1;
+	}
+	d->f[t - 1].count += up;
+	if (d->f[t - 1].count > 1)
+		d->f[t - 1].held = 1;
+	if (on || up)
+		d->f[t - 1].last = now;
+	stay = on || (d->f[t - 1].held && now - d->f[t - 1].last < EV_FLAP);
+	if (stay || !d->c[k].active)
+		n = cond(d, k, 1, TRAP_ALARM_RAISED, 0, t, 1, c, now, out, n, max);
+	if (!stay) {
+		n = cond(d, k, 0, 0, TRAP_ALARM_CLEARED, t, 1, c, now, out, n, max);
+		if (d->f[t - 1].held && n > i)
+			out[n - 1].after = d->f[t - 1].last - d->c[k].since;
+		d->f[t - 1].cleared = now ? now : 1;
+	}
+	for (; i < n; i++)
+		out[i].count = d->f[t - 1].count;
 	return n;
 }
 
@@ -83,8 +120,7 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 	if (s->pon_rc == 0 && s->pon == 5)
 		d->pon_bad = -1;
 	for (t = 1; t <= 7; t++)
-		n = cond(d, EC_ALARM + t - 1, s->alarm_rc ? -1 : (int)(s->alarms >> t & 1),
-			 TRAP_ALARM_RAISED, TRAP_ALARM_CLEARED, t, 1, c, now, out, n, max);
+		n = alarm_ev(d, s, t, c, now, out, n, max);
 	/* omci_app: gone at a check; back, or a new pid between checks
 	 * (not after a restart the recovery made: it has its own trap). */
 	if (s->omci_planned != d->omci_planned) {
@@ -247,6 +283,28 @@ static unsigned word(const uint8_t *raw)
 	return (unsigned)raw[0] << 8 | raw[1];
 }
 
+static void alarm_set(struct odi_stat *s, int t, int on)
+{
+	if ((int)(s->alarm_last >> t & 1) == on)
+		return;
+	s->alarm_last ^= 1u << t;
+	s->alarm_n[t] += (unsigned)on;
+	if (t == 4 || t == 5)
+		s->sdsf_changes++;
+}
+
+void ev_alarm(struct odi_stat *s, const uint8_t *msg, size_t n)
+{
+	uint32_t t, on;
+
+	if (n < 8)
+		return;
+	t = rt_be32(msg);
+	on = rt_be32(msg + 4);
+	if ((t == 4 || t == 5) && on <= 1)
+		alarm_set(s, (int)t, (int)on);
+}
+
 void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long now, uint32_t ticks)
 {
 	uint32_t st, v;
@@ -270,6 +328,8 @@ void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long n
 		if ((s->alarm_rc = rt_alarm(&h->rt, t, &v)) == 0 && v)
 			s->alarms |= 1u << t;
 	}
+	for (t = 1; t <= 7 && !s->alarm_rc; t++)
+		alarm_set(s, t, (int)(s->alarms >> t & 1));
 	{
 		uint32_t mode;
 

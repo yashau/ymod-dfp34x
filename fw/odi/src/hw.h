@@ -97,6 +97,11 @@ struct hw {
 	 * (at least 1: an empty one reads as one 0 byte), 0 when none is
 	 * pending, or -errno. */
 	long (*sfp_app_recv)(void *ctx, unsigned char *buf, unsigned long cap);
+	/* The same for user app 16, odi's own: the patched pf_rg
+	 * (pf-rg-untag.patch) sends each change of the GPON driver's SD or
+	 * SF there, {u32 type 5 or 4, u32 state}, big-endian. Always silent
+	 * with the stock module. */
+	long (*gpon_alarm_recv)(void *ctx, unsigned char *buf, unsigned long cap);
 };
 
 /* The read-only part, for `odi probe` and `odi show`. */

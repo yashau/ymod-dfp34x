@@ -547,7 +547,9 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		fake.pon_now = (int)rt_be32(b);
 		break;
 	}
-	case RT_ALARM: rt_put32(b + 4, rt_be32(b) == 5 ? 1 : 0); break; /* SD raised */
+	case RT_ALARM:
+		rt_put32(b + 4, rt_be32(b) == 5 && !getenv("FAKE_NO_ALARM"));
+		break; /* SD raised */
 	case RT_SERIAL: memcpy(b, "ABCD\x12\x34\x56\x78", 8); break;
 	case RT_PON_MODE: rt_put32(b + 0x40, 1); break;
 	case RT_LINK: /* FAKE_NOSYNC: signal without sync (CDR reset case) */
@@ -1823,6 +1825,39 @@ static long fk_sfp_app_recv(void *ctx, unsigned char *buf, unsigned long cap)
 	}
 }
 
+/* The GPON driver's SD and SF changes: ODI_FAKE_ROOT/fake/gpon-alarm
+ * holds words, each served once per process: "<type>:<state>", or "x" for
+ * a message too short; "err" fails the registration. */
+static long fk_gpon_alarm_recv(void *ctx, unsigned char *buf, unsigned long cap)
+{
+	static unsigned served;
+	char b[4096], *sp;
+	const char *w;
+	long n = root_file("/fake/gpon-alarm", b, sizeof(b) - 1);
+	unsigned k = 0;
+
+	(void)ctx;
+	if (n <= 0 || cap < 8)
+		return 0;
+	b[n] = 0;
+	if (!strncmp(b, "err", 3))
+		return -EPROTONOSUPPORT;
+	for (w = strtok_r(b, " \n", &sp); w; w = strtok_r(NULL, " \n", &sp)) {
+		const char *c = strchr(w, ':');
+
+		if (k++ != served)
+			continue;
+		served++;
+		memset(buf, 0, 8);
+		if (!c)
+			return 3;
+		buf[3] = (unsigned char)strtoul(w, NULL, 10);
+		buf[7] = (unsigned char)strtoul(c + 1, NULL, 10);
+		return 8;
+	}
+	return 0;
+}
+
 static long fk_frame_recv(void *ctx, const char *ifname, unsigned char *buf, unsigned long cap,
 			  int *host)
 {
@@ -1909,6 +1944,7 @@ struct hw *fake_hw(void)
 	h.clock_rate_set = fk_clock_rate_set;
 	h.frame_recv = fk_frame_recv;
 	h.sfp_app_recv = fk_sfp_app_recv;
+	h.gpon_alarm_recv = fk_gpon_alarm_recv;
 	return &h;
 }
 

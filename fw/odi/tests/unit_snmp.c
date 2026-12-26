@@ -580,7 +580,7 @@ static void test_trap(void)
 {
 	static uint8_t out[SNMP_MSG_MAX];
 	struct mib_ctx c;
-	struct ev ev = { TRAP_ALARM_RAISED, 5, 2, 0 };
+	struct ev ev = { TRAP_ALARM_RAISED, 5, 2, 0, 0 };
 	size_t n;
 
 	ctx_init(&c);
@@ -684,6 +684,132 @@ static struct ev evs[EV_MAX];
 static int detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c, long long t)
 {
 	return ev_detect(d, s, c, t, evs, EV_MAX);
+}
+
+/* The driver's message for one change (pf-rg-untag.patch). */
+static void drv(struct odi_stat *s, uint8_t type, uint8_t state)
+{
+	const uint8_t m[8] = { 0, 0, 0, type, 0, 0, 0, state };
+
+	ev_alarm(s, m, sizeof(m));
+	if (type == 4 || type == 5) /* what the next read gives */
+		s->alarms = (s->alarms & ~(1u << type)) | (unsigned)state << type;
+}
+
+static void test_alarm_msgs(void)
+{
+	const uint8_t raise[8] = { 0, 0, 0, 5, 0, 0, 0, 1 };
+	uint8_t m[8];
+	struct odi_stat s;
+
+	memset(&s, 0, sizeof(s));
+	/* too short, no SD or SF, no state: ignored */
+	ev_alarm(&s, raise, 0);
+	ev_alarm(&s, raise, 7);
+	memcpy(m, raise, 8);
+	m[3] = 1;
+	ev_alarm(&s, m, 8);
+	m[3] = 5;
+	m[0] = 1;
+	ev_alarm(&s, m, 8);
+	m[0] = 0;
+	m[7] = 2;
+	ev_alarm(&s, m, 8);
+	CHECK(s.alarm_last == 0 && s.sdsf_changes == 0 && s.alarm_n[5] == 0);
+	/* the driver tells both types at a change of either */
+	drv(&s, 5, 1);
+	drv(&s, 4, 0);
+	drv(&s, 5, 1);
+	drv(&s, 4, 1);
+	CHECK(s.alarm_last == 0x30 && s.sdsf_changes == 2 && s.alarm_n[5] == 1 && s.alarm_n[4] == 1);
+	drv(&s, 5, 0);
+	drv(&s, 4, 1);
+	CHECK(s.alarm_last == 0x10 && s.sdsf_changes == 3 && s.alarm_n[5] == 1);
+}
+
+static void test_alarm_flap(void)
+{
+	struct ev_det d;
+	struct odi_stat s;
+	struct ev_cfg c = { 300, 0, 0 };
+	int n, t, raised = 0, cleared = 0;
+
+	memset(&s, 0, sizeof(s));
+	s.pon = 5;
+	s.omci_pid = -1;
+	ev_init(&d, 1000);
+	CHECK(detect(&d, &s, &c, 1000) == 1); /* coldStart */
+	/* raised and cleared between two passes: both events */
+	drv(&s, 5, 1);
+	drv(&s, 5, 0);
+	n = detect(&d, &s, &c, 1001);
+	CHECK(n == 2 && evs[0].trap == TRAP_ALARM_RAISED && evs[0].arg == 5 && evs[0].count == 1 &&
+	      evs[1].trap == TRAP_ALARM_CLEARED && evs[1].arg == 5 && evs[1].count == 1);
+	/* long after it: a new one, cleared at once */
+	drv(&s, 5, 1);
+	CHECK(detect(&d, &s, &c, 1001 + EV_FLAP) == 1 && evs[0].count == 1);
+	drv(&s, 5, 0);
+	n = detect(&d, &s, &c, 1003 + EV_FLAP);
+	CHECK(n == 1 && evs[0].trap == TRAP_ALARM_CLEARED && evs[0].after == 2);
+	/* an hour of 10 s of SD every minute: the first raise and clear, the
+	 * second raise, then one report every trap_repeat, no clear */
+	for (t = 0; t < 3600; t++) {
+		int k;
+
+		if (t % 60 == 0)
+			drv(&s, 5, 1);
+		if (t % 60 == 10)
+			drv(&s, 5, 0);
+		n = detect(&d, &s, &c, 10000 + t);
+		for (k = 0; k < n; k++) {
+			CHECK(evs[k].arg == 5);
+			raised += evs[k].trap == TRAP_ALARM_RAISED;
+			cleared += evs[k].trap == TRAP_ALARM_CLEARED;
+		}
+	}
+	CHECK(raised == 13 && cleared == 1);
+	/* the last raise ended at 13550: over EV_FLAP s after it was last seen
+	 * raised, with the count and how long it went on */
+	CHECK(detect(&d, &s, &c, 13549 + EV_FLAP - 1) <= 1 && evs[0].trap != TRAP_ALARM_CLEARED);
+	n = detect(&d, &s, &c, 13549 + EV_FLAP);
+	CHECK(n == 1 && evs[0].trap == TRAP_ALARM_CLEARED && evs[0].count == 59 &&
+	      evs[0].after == 13549 - 10060);
+	/* raised without a clear: one report every trap_repeat, one count */
+	drv(&s, 4, 1);
+	CHECK(detect(&d, &s, &c, 20000) == 1 && evs[0].arg == 4 && evs[0].count == 1);
+	CHECK(detect(&d, &s, &c, 20299) == 0);
+	CHECK(detect(&d, &s, &c, 20300) == 1 && evs[0].repeat == 1 && evs[0].count == 1);
+	/* odi daemon starts again while it is raised: the read alone says so */
+	{
+		struct odi_stat s2;
+
+		memset(&s2, 0, sizeof(s2));
+		s2.pon = 5;
+		s2.omci_pid = -1;
+		s2.alarms = 1u << 4;
+		ev_init(&d, 20400);
+		n = detect(&d, &s2, &c, 20400);
+		CHECK(n == 2 && evs[1].trap == TRAP_ALARM_RAISED && evs[1].arg == 4 &&
+		      evs[1].count == 1);
+		drv(&s2, 4, 0);
+		n = detect(&d, &s2, &c, 20405);
+		CHECK(n == 1 && evs[0].trap == TRAP_ALARM_CLEARED && evs[0].after == 5);
+	}
+	/* trap_repeat 0: a raise, then the clear with the count */
+	c.repeat = 0;
+	memset(&s, 0, sizeof(s));
+	s.pon = 5;
+	s.omci_pid = -1;
+	ev_init(&d, 1000);
+	CHECK(detect(&d, &s, &c, 1000) == 1);
+	for (t = raised = 0; t < 3000; t++) {
+		if (t % 20 < 2)
+			drv(&s, 5, t % 20 == 0);
+		raised += detect(&d, &s, &c, 2000 + t);
+	}
+	CHECK(raised == 3); /* raised, cleared, raised */
+	n = detect(&d, &s, &c, 2000 + 2980 + EV_FLAP);
+	CHECK(n == 1 && evs[0].trap == TRAP_ALARM_CLEARED && evs[0].count == 149);
 }
 
 static void test_events(void)
@@ -1019,7 +1145,7 @@ static void test_agent_fake(void)
 		      !strcmp(r->app, "odi"));
 		r = ev_find("alarmRaised");
 		CHECK(r && r->pri == 3 * 8 + LS_ERR &&
-		      !strcmp(r->sd, "[alarmRaised@1187710599 alarm=\"SD\"]") &&
+		      !strcmp(r->sd, "[alarmRaised@1187710599 alarm=\"SD\" count=\"1\"]") &&
 		      !strcmp(r->msg, "GPON alarm SD (signal degrade) raised, in O5"));
 	}
 }
@@ -1031,6 +1157,8 @@ static void test_snmp(void)
 	test_ber_malformed();
 	test_mib();
 	test_trap();
+	test_alarm_msgs();
+	test_alarm_flap();
 	test_events();
 	test_linkdrop();
 	test_snmp_cfg();

@@ -1051,6 +1051,31 @@ static void pass_sfp_app(const struct hw *h, int n)
 	atomic_write(odi_path(P_SFPAPP), line, strlen(line));
 }
 
+/* The GPON driver's changes of SD and SF (hw.h gpon_alarm_recv) not taken
+ * yet: every pass, before agent_pass reads the state they led to, and
+ * before omci_app's lines are read (logd.c anig_line). The BER interval is
+ * at least a timer tick (10 ms), so a pass has at most 100 changes of
+ * each. A failed registration is tried again every 60 passes. */
+static void gpon_alarms(const struct hw *h, int again)
+{
+	static int err;
+	unsigned char b[8];
+	long r = 0;
+	int k, e;
+
+	if (!h->gpon_alarm_recv || (err && !again))
+		return;
+	for (k = 0; k < 512 && (r = h->gpon_alarm_recv(h->ctx, b, sizeof(b))) > 0; k++)
+		ev_alarm(&ev_stat, b, r < (long)sizeof(b) ? (size_t)r : sizeof(b));
+	e = r < 0 ? (int)-r : 0;
+	if (e && e != err)
+		odi_log(LS_WARNING, "gponAlarm", NULL,
+			"the GPON driver's SD and SF changes are not received: %s; odi reads the "
+			"alarms once a second, and misses the short ones",
+			strerror(e));
+	err = e;
+}
+
 /* One pass: the timed work, every tick. */
 static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 {
@@ -1099,6 +1124,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 		ladder_pass(h, &d->ladder, 0, o);
 #endif
 	pass_sfp_app(h, n);
+	gpon_alarms(h, n % 60 == 0);
 	attnd_pass(h, n, locked ? &s : NULL, &logs, &ntp);
 	agent_pass(h, n, locked ? &s : NULL, reloaded, o);
 	if (n % 5 == 0)
@@ -1220,8 +1246,10 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo)
 			pf[np++].revents = 0;
 		}
 		metrics_pollfd(&pf[np]); /* last, and not input()'s: fd -1 when none */
-		if (poll(pf, (nfds_t)np + 1, next > now ? (int)(next - now) : 0) > 0)
+		if (poll(pf, (nfds_t)np + 1, next > now ? (int)(next - now) : 0) > 0) {
+			gpon_alarms(h, 0);
 			input(h, pf, np);
+		}
 		metrics_io(&pf[np]);
 		if ((now = mono_ms()) >= next) {
 			pass(h, &d, n++, o);

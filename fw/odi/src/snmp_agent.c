@@ -324,16 +324,18 @@ static const char *const alarm_text[8] = { "",
 					   "TxTooLong",
 					   "TxMismatch" };
 
-/* "LOS, SD": the alarms raised now. */
-static void alarms_now(char *b, size_t cap)
+/* "LOS, SD": the alarms raised now (bit t of on), and those of held
+ * that are clear between two times. */
+static void alarms_now(char *b, size_t cap, unsigned on, unsigned held)
 {
 	size_t o = 0;
 	int t;
 
 	snprintf(b, cap, "%s", ev_stat.alarm_rc ? "not read" : "none");
 	for (t = 1; t <= 7 && !ev_stat.alarm_rc && o < cap; t++)
-		if (ev_stat.alarms >> t & 1)
-			o += (size_t)snprintf(b + o, cap - o, "%s%s", o ? ", " : "", alarm_ids[t]);
+		if ((on | held) >> t & 1)
+			o += (size_t)snprintf(b + o, cap - o, "%s%s%s", o ? ", " : "", alarm_ids[t],
+					      on >> t & 1 ? "" : " (comes and goes)");
 }
 
 /* 0.01 dBm as "-21.60". */
@@ -432,7 +434,7 @@ static void resolve_receivers(void)
 			continue;
 		cold_pending &= ~(1u << k);
 		if (rc == 0 && sock >= 0) {
-			const struct ev cold = { TRAP_COLDSTART, 0, 0, 0 };
+			const struct ev cold = { TRAP_COLDSTART, 0, 0, 0, 0 };
 			size_t len = encode_trap(&cold);
 
 			if (len)
@@ -537,7 +539,7 @@ static void report(const struct ev *ev, unsigned grace)
 {
 	const struct odi_stat *s = &ev_stat;
 	char sd[LOG_SD_MAX + 1], rep[40] = "", v1[24], v2[24], af[24], as[24], al[48];
-	int t = ev->arg < 8 ? ev->arg : 0;
+	int t = ev->arg < 8 ? ev->arg : 0, a = t ? t - 1 : 0;
 
 	sd[0] = 0;
 	fmt_dur(ev->after, af, sizeof(af));
@@ -562,7 +564,7 @@ static void report(const struct ev *ev, unsigned grace)
 			char was[40] = ", no O5 since odi daemon started";
 			char st[24], dn[24];
 
-			alarms_now(al, sizeof(al));
+			alarms_now(al, sizeof(al), s->alarms, 0);
 			if (s->pon_changed)
 				snprintf(was, sizeof(was), ", %s before that",
 					 rt_pon_state_names[s->pon_prev & 7]);
@@ -583,15 +585,31 @@ static void report(const struct ev *ev, unsigned grace)
 		}
 		break;
 	case TRAP_ALARM_RAISED:
-		log_sd(sd, sizeof(sd), "alarmRaised", "alarm", alarm_ids[t], LOG_SD_END);
-		odi_log(LS_ERR, "alarmRaised", sd, "GPON alarm %s raised, in O%u%s", alarm_text[t],
-			(unsigned)s->pon, rep);
+		snprintf(v1, sizeof(v1), "%u", (unsigned)ev->count);
+		log_sd(sd, sizeof(sd), "alarmRaised", "alarm", alarm_ids[t], "count", v1, LOG_SD_END);
+		fmt_dur(s->t - det.c[EC_ALARM + a].since, v2, sizeof(v2));
+		if (ev->count > 1)
+			odi_log(LS_ERR, "alarmRaised", sd,
+				"GPON alarm %s comes and goes: raised %s times in %s, %s now, in "
+				"O%u%s",
+				alarm_text[t], v1, v2, s->alarms >> t & 1 ? "raised" : "clear",
+				(unsigned)s->pon, rep);
+		else
+			odi_log(LS_ERR, "alarmRaised", sd, "GPON alarm %s raised, in O%u%s",
+				alarm_text[t], (unsigned)s->pon, rep);
 		break;
 	case TRAP_ALARM_CLEARED:
-		log_sd(sd, sizeof(sd), "alarmCleared", "alarm", alarm_ids[t], "after", as,
-		       LOG_SD_END);
-		odi_log(LS_NOTICE, "alarmCleared", sd, "GPON alarm %s cleared after %s",
-			alarm_text[t], af);
+		snprintf(v1, sizeof(v1), "%u", (unsigned)ev->count);
+		fmt_dur(s->t - det.f[a].last, v2, sizeof(v2));
+		log_sd(sd, sizeof(sd), "alarmCleared", "alarm", alarm_ids[t], "after", as, "count",
+		       v1, LOG_SD_END);
+		if (det.f[a].held)
+			odi_log(LS_NOTICE, "alarmCleared", sd,
+				"GPON alarm %s cleared: raised %s times in %s, and clear for %s",
+				alarm_text[t], v1, af, v2);
+		else
+			odi_log(LS_NOTICE, "alarmCleared", sd, "GPON alarm %s cleared after %s",
+				alarm_text[t], af);
 		break;
 	case TRAP_OMCI_DOWN:
 		log_sd(sd, sizeof(sd), "omciAppDown", LOG_SD_END);
@@ -734,13 +752,14 @@ static void own_items(unsigned grace)
 	int t, a = 0;
 	unsigned k;
 
-	alarms_now(al, sizeof(al));
+	alarms_now(al, sizeof(al), s->alarms, 0);
 	at_set(AT_PON, det.c[EC_GPON].active, "PON down: %s, not O5; alarms: %s",
 	       rt_pon_state_names[s->pon & 7], al);
 	if (det.c[EC_GPON].active)
 		at_since(AT_PON, det.c[EC_GPON].since);
 	for (t = 0; t < 7; t++)
-		a |= det.c[EC_ALARM + t].active;
+		a |= det.c[EC_ALARM + t].active << (t + 1);
+	alarms_now(al, sizeof(al), s->alarms, (unsigned)a);
 	/* with the PON down they are in its line */
 	at_set(AT_ALARM, a && !det.c[EC_GPON].active, "GPON alarms: %s", al);
 	at_set(AT_OMCI, det.c[EC_OMCI].active,

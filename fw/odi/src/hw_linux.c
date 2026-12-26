@@ -789,11 +789,14 @@ static long lx_frame_recv(void *ctx, const char *ifname, unsigned char *buf, uns
 /* Stock libpr (lib/libpr.so), what sfpapp links: a NETLINK_USERSOCK (2)
  * raw socket bound to the thread's id, then one message to the kernel
  * (pid 0): a 16-byte netlink header and {u16 cmd 1 = register, u16 app,
- * u32 pid, u8 1, u8 pad, u16 mtu}, native byte order. sfpapp registers
- * app 5 with mtu 1600. A message from the kernel is the netlink header
+ * u32 pid, u8 1, u8 pad, u16 mtu}, native byte order. The pid is the
+ * socket's address: odi's second socket, for app 16, has another.
+ * sfpapp registers app 5 with mtu 1600. A message from the kernel is the netlink header
  * and the payload (ptk_redirect_userApp_recvPkt). */
 #define PR_PROTO 2
 #define PR_APP_SFP 5
+#define PR_APP_ALARM 16 /* odi's own: pf-rg-untag.patch */
+#define PR_PID2 0x40000000u
 #define PR_MTU 1600
 
 struct pr_reg {
@@ -804,48 +807,45 @@ struct pr_reg {
 	uint16_t mtu;
 };
 
-static int pr_fd = -1;
-
-static long lx_sfp_app_recv(void *ctx, unsigned char *buf, unsigned long cap)
+static long pr_recv(int *fd, uint16_t app, uint32_t pid, unsigned char *buf, unsigned long cap)
 {
 	static unsigned char m[NLMSG_HDRLEN + PR_MTU];
 	struct sockaddr_nl a;
 	ssize_t n;
 	size_t len;
 
-	(void)ctx;
-	if (pr_fd < 0) {
+	if (*fd < 0) {
 		struct pr_reg r;
 		int e;
 
-		if ((pr_fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, PR_PROTO)) < 0)
+		if ((*fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, PR_PROTO)) < 0)
 			return -errno;
 		memset(&a, 0, sizeof(a));
 		a.nl_family = AF_NETLINK;
-		a.nl_pid = (uint32_t)getpid(); /* one thread: its id */
+		a.nl_pid = pid;
 		memset(&r, 0, sizeof(r));
 		r.h.nlmsg_len = sizeof(r);
 		r.h.nlmsg_pid = a.nl_pid;
 		r.cmd = 1;
-		r.app = PR_APP_SFP;
+		r.app = app;
 		r.pid = a.nl_pid;
 		r.flag = 1;
 		r.mtu = PR_MTU;
-		if (bind(pr_fd, (struct sockaddr *)&a, sizeof(a)) < 0) {
+		if (bind(*fd, (struct sockaddr *)&a, sizeof(a)) < 0) {
 			e = errno;
-			close(pr_fd);
-			pr_fd = -1;
+			close(*fd);
+			*fd = -1;
 			return -e;
 		}
 		a.nl_pid = 0; /* the kernel */
-		if (sendto(pr_fd, &r, sizeof(r), 0, (struct sockaddr *)&a, sizeof(a)) < 0) {
+		if (sendto(*fd, &r, sizeof(r), 0, (struct sockaddr *)&a, sizeof(a)) < 0) {
 			e = errno;
-			close(pr_fd);
-			pr_fd = -1;
+			close(*fd);
+			*fd = -1;
 			return -e;
 		}
 	}
-	n = recv(pr_fd, m, sizeof(m), MSG_DONTWAIT);
+	n = recv(*fd, m, sizeof(m), MSG_DONTWAIT);
 	if (n < 0)
 		return errno == EAGAIN ? 0 : -errno; /* EWOULDBLOCK is EAGAIN on Linux */
 	if ((size_t)n <= NLMSG_HDRLEN) {
@@ -856,6 +856,22 @@ static long lx_sfp_app_recv(void *ctx, unsigned char *buf, unsigned long cap)
 	len = (size_t)n - NLMSG_HDRLEN;
 	memcpy(buf, m + NLMSG_HDRLEN, len < cap ? len : cap);
 	return (long)len;
+}
+
+static long lx_sfp_app_recv(void *ctx, unsigned char *buf, unsigned long cap)
+{
+	static int fd = -1;
+
+	(void)ctx;
+	return pr_recv(&fd, PR_APP_SFP, (uint32_t)getpid(), buf, cap); /* one thread: its id */
+}
+
+static long lx_gpon_alarm_recv(void *ctx, unsigned char *buf, unsigned long cap)
+{
+	static int fd = -1;
+
+	(void)ctx;
+	return pr_recv(&fd, PR_APP_ALARM, (uint32_t)getpid() | PR_PID2, buf, cap);
 }
 
 struct hw *hw_linux(void)
@@ -895,6 +911,7 @@ struct hw *hw_linux(void)
 	h.clock_rate_set = lx_clock_rate_set;
 	h.frame_recv = lx_frame_recv;
 	h.sfp_app_recv = lx_sfp_app_recv;
+	h.gpon_alarm_recv = lx_gpon_alarm_recv;
 	return &h;
 }
 

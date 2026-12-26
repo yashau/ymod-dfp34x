@@ -9,6 +9,7 @@
 #ifndef ODI_EVENTS_H
 #define ODI_EVENTS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "hw.h"
@@ -23,6 +24,10 @@
 /* After the host link comes back, wait this long before the restored
  * trap so the host has linked and can receive it. */
 #define EV_LINK_SETTLE 5
+
+/* An alarm raised again within this many seconds of its last clear is
+ * the same one: it is over once it has stayed clear this long. */
+#define EV_FLAP 300
 
 /* What the OLT's provisioning (or omci_app for it) undoes and odi puts
  * back. */
@@ -39,6 +44,9 @@ struct odi_stat {
 	uint32_t pon_change;       /* sysUpTime ticks at that change; 0 none */
 	int alarm_rc;
 	unsigned alarms;           /* bit t: rtk alarm type t raised (1..7) */
+	unsigned alarm_last;       /* the same as last heard, from ev_alarm() or a read */
+	unsigned alarm_n[8];       /* times type t was raised, since the daemon started */
+	unsigned sdsf_changes;     /* SD and SF raised or cleared, since then */
 	int link_rc;
 	uint32_t sd, sync;
 	int optics_rc;
@@ -122,6 +130,7 @@ struct ev {
 			   * ymodVlanVid */
 	uint32_t repeat;  /* 0 first report, n the n-th repeat; recovery: attempt */
 	long long after;  /* a clearing event: s the condition lasted */
+	uint32_t count;   /* the alarm traps: times raised since the first report */
 };
 
 /* Conditions with a raised/cleared state. EC_ALARM.. is a range of 7. */
@@ -137,6 +146,13 @@ struct ev_det {
 		uint32_t repeats;
 		long long sent, since;
 	} c[EC_N];
+	/* an alarm that comes and goes is one condition (EV_FLAP) */
+	struct {
+		unsigned n;     /* alarm_n seen */
+		uint32_t count; /* raised since the first report */
+		int held;       /* it came back: cleared only after EV_FLAP s */
+		long long last, cleared; /* last seen raised; last reported cleared, 0 never */
+	} f[7];
 	int omci_pid, omci_skip;
 	unsigned omci_checks, omci_planned, rollbacks, rec_actions, vlan_events, vlan_faults,
 	    vlan_rule_events;
@@ -148,7 +164,7 @@ struct ev_cfg {
 	int rx_low;       /* 0.01 dBm */
 };
 
-#define EV_MAX 20
+#define EV_MAX 28
 
 void ev_init(struct ev_det *d, long long now);
 /* Events for this snapshot, in order; returns how many (<= max). */
@@ -192,6 +208,10 @@ int pr_step(struct prec *p, int enabled, int pon_known, uint32_t pon, int omci_a
  * optics every 5th. pass counts from 1. now in monotonic seconds,
  * ticks the current sysUpTime. */
 void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long now, uint32_t ticks);
+
+/* A change of SD or SF, as the GPON driver tells it (hw.h
+ * gpon_alarm_recv); anything else is ignored. */
+void ev_alarm(struct odi_stat *s, const uint8_t *msg, size_t n);
 
 /* SFF-8472 words -> the snapshot's units. */
 int ev_power_cdbm(unsigned w);

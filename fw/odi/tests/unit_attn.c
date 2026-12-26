@@ -205,7 +205,7 @@ static void test_attn_mib(void)
 	static char mt[METRICS_OUT_MAX];
 	struct metrics_in in;
 	struct mib_ctx c;
-	struct ev ev = { TRAP_REBOOT, AT_VLAN, 1, 0 };
+	struct ev ev = { TRAP_REBOOT, AT_VLAN, 1, 0, 0 };
 	int i;
 
 	ctx_init(&c);

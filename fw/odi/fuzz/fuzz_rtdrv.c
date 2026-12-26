@@ -6,13 +6,15 @@
  * fw_banks()). The input is the kernel's side of the conversation,
  * consumed in call order: per RTDRV get one byte choosing the result
  * (0 ok, 1 -errno, 2 RT_ERR) and on success the struct's bytes; per
- * file read a 16-bit length and the bytes. */
+ * file read a 16-bit length and the bytes. The whole input is also the
+ * GPON driver's SD and SF messages (alarms()). */
 #include "fuzz.h"
 
 #include <errno.h>
 
 #include "../src/board_2iy3.h"
 #include "../src/cfg.h"
+#include "../src/events.h"
 #include "../src/fw.h"
 #include "../src/hw.h"
 #include "../src/show.h"
@@ -54,6 +56,57 @@ static int find_pid(void *ctx, const char *comm)
 	return fuzz_u8(&in) & 1 ? 1234 : 0;
 }
 
+/* Per step: a byte for the message's length (0..11), its bytes, and one
+ * for the seconds to the next pass (0: the same). An alarm's events are
+ * raised (again only as a repeat), then cleared; each raise is counted. */
+static void alarms(const uint8_t *data, size_t size)
+{
+	const struct ev_cfg c = { 300, 0, 0 };
+	struct ev_det d;
+	struct odi_stat s;
+	struct ev ev[EV_MAX];
+	long long now = 1000;
+	int up[8] = { 0 }, k, n;
+
+	memset(&s, 0, sizeof(s));
+	s.pon = 5;
+	s.omci_pid = -1;
+	ev_init(&d, now);
+	while (size > 1) {
+		size_t len = data[0] % 12, dt;
+
+		data++;
+		size--;
+		len = len < size ? len : size;
+		ev_alarm(&s, data, len);
+		data += len;
+		size -= len;
+		dt = size ? data[0] : 1;
+		if (size) {
+			data++;
+			size--;
+		}
+		if (!dt)
+			continue;
+		now += (long long)dt;
+		s.alarms = s.alarm_last;
+		n = ev_detect(&d, &s, &c, now, ev, EV_MAX);
+		FUZZ_ASSERT(n <= 5); /* coldStart, two types' two events */
+		for (k = 0; k < n; k++) {
+			if (ev[k].trap == TRAP_COLDSTART)
+				continue;
+			FUZZ_ASSERT(ev[k].arg == 4 || ev[k].arg == 5);
+			FUZZ_ASSERT(ev[k].count >= 1 && ev[k].count <= s.alarm_n[ev[k].arg]);
+			if (ev[k].trap == TRAP_ALARM_RAISED)
+				FUZZ_ASSERT(up[ev[k].arg] == (ev[k].repeat > 0));
+			else
+				FUZZ_ASSERT(ev[k].trap == TRAP_ALARM_CLEARED && up[ev[k].arg] &&
+					    ev[k].after >= 0);
+			up[ev[k].arg] = ev[k].trap == TRAP_ALARM_RAISED;
+		}
+	}
+}
+
 /* The signature is libFuzzer's. */
 int LLVMFuzzerInitialize(int *argc, char ***argv) /* NOLINT(readability-non-const-parameter) */
 {
@@ -75,6 +128,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	FILE *out = fuzz_devnull();
 	char err[160];
 
+	alarms(data, size);
 	{
 		uint8_t mem[SFP_EEPROM_MAX];
 		size_t got = sfp_eeprom_parse((const char *)data, size, mem, sizeof(mem));

@@ -482,6 +482,24 @@ run 0 daemon --passes 2
 run 0 show status
 has '^sfp app     not registered: ' "$T/out"
 rm "$R/fake/sfp-app"
+# the GPON driver's SD and SF changes (the patched pf_rg): one shorter than
+# a pass is an alarm raised and cleared (FAKE_NO_ALARM: the read after it
+# says none); one that comes back is not cleared yet; a
+# message too short is dropped
+printf 'x 4:1 4:0\n' >"$R/fake/gpon-alarm"
+FAKE_NO_ALARM=1 run 0 daemon --passes 2
+has '^GPON alarm SF (signal fail) raised, in O5 \[alarmRaised@.* alarm="SF" count="1"\]$' "$T/out"
+has '^GPON alarm SF (signal fail) cleared after 0s \[alarmCleared@.* alarm="SF" after="0" count="1"\]$' "$T/out"
+printf '4:1 4:0 5:1 4:0 5:0 4:0 5:1 4:0\n5:0\n5:1 5:0\n' >"$R/fake/gpon-alarm"
+FAKE_NO_ALARM=1 run 0 daemon --passes 3
+has '^GPON alarm SD (signal degrade) comes and goes: raised 3 times in 0s, clear now, in O5 \[' "$T/out"
+lacks 'SD (signal degrade) cleared' "$T/out"
+if [ "$(grep -c 'GPON alarm SF.* raised' "$T/out")" = 1 ]; then ok; else bad "want one: GPON alarm SF raised"; fi
+if [ "$(grep -c 'GPON alarm SF.* cleared' "$T/out")" = 1 ]; then ok; else bad "want one: GPON alarm SF cleared"; fi
+echo err >"$R/fake/gpon-alarm"
+FAKE_NO_ALARM=1 run 0 daemon --passes 3
+if [ "$(grep -c "SD and SF changes are not received: " "$T/out")" = 1 ]; then ok; else bad "want one: SD and SF changes are not received: "; fi
+rm "$R/fake/gpon-alarm"
 # the management trap gone from RG (OMCI): added again with br0's MAC
 # (the fake kernel's); a table that never shows it: 3 tries, then quiet
 : >"$T/log"
@@ -1630,7 +1648,7 @@ run 0 init
 : >"$T/log"
 run 0 daemon --passes 3
 has '^odi daemon started: odi [^ ]*, bank 0, .* after the stick.s boot \[coldStart@1187710599 version="[^"]*" bank="0"\]' "$T/out"
-has 'GPON alarm SD (signal degrade) raised, in O5 \[alarmRaised@1187710599 alarm="SD"\]' "$T/out"
+has 'GPON alarm SD (signal degrade) raised, in O5 \[alarmRaised@1187710599 alarm="SD" count="1"\]' "$T/out"
 if [ "$(grep -c 'alarmRaised' "$T/out")" = 1 ]; then ok; else bad "alarm reported more than once"; fi
 lacks 'SNMP agent' "$T/out"
 # the agent: needs a community; opens its socket when enabled
