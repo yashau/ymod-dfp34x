@@ -34,6 +34,7 @@ t_ifs() {
 	EOF
 	bb sh "$TMP/ifs.sh" 2> /dev/null | bb tr -c ' -~' '?'
 }
+# shellcheck disable=SC1003 # the \' is awk program source (a regexp ending in a backslash), not a shell quote
 t_awk() { bb awk 'BEGIN { x = /\' '/ }' 2>&1 | bb head -n 1; }
 t_sort() { printf 'c\nb\na\n' | bb sort | bb head -n 1; }
 t_tail() { printf 'a\nb\nc\n' | bb tail -n 1; }
