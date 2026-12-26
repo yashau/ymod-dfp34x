@@ -23,12 +23,12 @@
 
 /* ---- odi init, in the order it runs them ---- */
 
-/* The start of a step: what the engine needs before its kernel module, and
+/* A step of its own: what the engine needs before its kernel module, and
  * storm control (apply_storm) at the point stock sets it. macp: br0's MAC
  * as it will be; NULL: the kernel's. */
 int dp_engine_start(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o);
-/* The rest of that step: the kernel modules. safe: safe mode, with the
- * stock ones only. */
+/* A step of its own, as the laser chip's setup may come between the two
+ * (board.h): the kernel modules. safe: safe mode, with the stock ones only. */
 int dp_modules_start(const struct hw *h, int safe, FILE *o);
 /* br0 is up, without an address: what lets c's management addresses
  * reach the CPU (vlan: management.vlan), and the management trap. */

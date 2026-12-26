@@ -84,19 +84,19 @@ both	module-param	omcidrv.ko	d	-	-	-	-	-	-	-	no module parameters (modinfo lists
 2c3	module-param	pf_rtk.ko	d	-	-	-	-	-	-	-	no module parameters
 2c3	module-param	igmp_drv.ko	d	-	-	-	-	-	-	-	no module parameters
 2iy3	module-param	rtk_tr142.ko	d	-	-	-	-	-	-	-	no module parameters; TR-069, out of scope
-2iy3	module-param	europa_drv.ko PON_MODE	d	-	-	-	-	-	-	-	RTL8290 laser driver: not loaded on the 2IY3 (hardware this stick does not drive)
+2iy3	module-param	europa_drv.ko PON_MODE	d	-	-	-	-	-	-	-	board wiring, fixed: insert_europa.sh passes PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0 for an RTL8290B; the script runs as stock's
 2c3	module-param	europa_drv.ko PON_MODE	d	-	-	-	-	-	-	-	board wiring, fixed: rtkbosa/insert_europa.sh pass PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0; the 2C3 image must load it so
-2iy3	module-param	europa_drv.ko I2C_PORT	d	-	-	-	-	-	-	-	RTL8290 laser driver: not loaded on the 2IY3 (hardware this stick does not drive)
+2iy3	module-param	europa_drv.ko I2C_PORT	d	-	-	-	-	-	-	-	board wiring, fixed: insert_europa.sh passes PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0 for an RTL8290B; the script runs as stock's
 2c3	module-param	europa_drv.ko I2C_PORT	d	-	-	-	-	-	-	-	board wiring, fixed: rtkbosa/insert_europa.sh pass PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0; the 2C3 image must load it so
-2iy3	module-param	europa_drv.ko INTR_PIN	d	-	-	-	-	-	-	-	RTL8290 laser driver: not loaded on the 2IY3 (hardware this stick does not drive)
+2iy3	module-param	europa_drv.ko INTR_PIN	d	-	-	-	-	-	-	-	board wiring, fixed: insert_europa.sh passes PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0 for an RTL8290B; the script runs as stock's
 2c3	module-param	europa_drv.ko INTR_PIN	d	-	-	-	-	-	-	-	board wiring, fixed: rtkbosa/insert_europa.sh pass PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0; the 2C3 image must load it so
-2iy3	module-param	europa_drv.ko TXDIS_PIN	d	-	-	-	-	-	-	-	RTL8290 laser driver: not loaded on the 2IY3 (hardware this stick does not drive)
+2iy3	module-param	europa_drv.ko TXDIS_PIN	d	-	-	-	-	-	-	-	board wiring, fixed: insert_europa.sh passes PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0 for an RTL8290B; the script runs as stock's
 2c3	module-param	europa_drv.ko TXDIS_PIN	d	-	-	-	-	-	-	-	board wiring, fixed: rtkbosa/insert_europa.sh pass PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0; the 2C3 image must load it so
-2iy3	module-param	europa_drv.ko TXPWR_PIN	d	-	-	-	-	-	-	-	RTL8290 laser driver: not loaded on the 2IY3 (hardware this stick does not drive)
+2iy3	module-param	europa_drv.ko TXPWR_PIN	d	-	-	-	-	-	-	-	board wiring, fixed: insert_europa.sh passes PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0 for an RTL8290B; the script runs as stock's
 2c3	module-param	europa_drv.ko TXPWR_PIN	d	-	-	-	-	-	-	-	board wiring, fixed: rtkbosa/insert_europa.sh pass PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0; the 2C3 image must load it so
-2iy3	module-param	europa_drv.ko loopmode	d	-	-	-	-	-	-	-	RTL8290 laser driver: not loaded on the 2IY3 (hardware this stick does not drive)
+2iy3	module-param	europa_drv.ko loopmode	d	-	-	-	-	-	-	-	laser loop mode / analogue gain: factory tuning, stock never passes it; a wrong value can make the ONU a rogue on the PON
 2c3	module-param	europa_drv.ko loopmode	d	-	-	-	-	-	-	-	laser loop mode / analogue gain: factory tuning, stock never passes it; a wrong value can make the ONU a rogue on the PON
-2iy3	module-param	europa_drv.ko W6932	d	-	-	-	-	-	-	-	RTL8290 laser driver: not loaded on the 2IY3 (hardware this stick does not drive)
+2iy3	module-param	europa_drv.ko W6932	d	-	-	-	-	-	-	-	laser loop mode / analogue gain: factory tuning, stock never passes it; a wrong value can make the ONU a rogue on the PON
 2c3	module-param	europa_drv.ko W6932	d	-	-	-	-	-	-	-	laser loop mode / analogue gain: factory tuning, stock never passes it; a wrong value can make the ONU a rogue on the PON
 both	module-param	me_00020000.ko customOpt	a	omci.feature_options	-	-	-	-	-	-	set from the omci_custom_opt.conf option value
 both	module-param	me_00100000.ko customOpt	a	omci.feature_options	-	-	-	-	-	-	set from the omci_custom_opt.conf option value
@@ -413,7 +413,7 @@ both	mib-chain	SW_PORT_TBL	a	host.flow_control	-	-	-	-	-	-	per-LAN-port link set
 2c3	proc	/proc/lan_sds/lan_sds_debug	d	-	-	-	-	-	-	-	SerDes debug
 2iy3	proc	/proc/lan_sds/eeprom	d	-	-	-	-	-	-	-	not offered (owner): vendor fields only matter to a host that whitelists SFP vendors, and stick-side writes are unproven
 2iy3	proc	/proc/lan_sds/dump_eeprom	c	-	-	-	-	-	-	-	EEPROM/DDM dump for odi show optics
-2iy3	proc	/proc/lan_sds/sfp_app	d	-	-	-	-	-	-	-	fixed: odi init writes 1 after lan_sds_cfg, as stock runlansds.sh (no key, owner)
+2iy3	proc	/proc/lan_sds/sfp_app	d	-	-	-	-	-	-	-	fixed: odi init writes 1 after the laser chip's setup and the modules, as stock runlansds.sh (no key, owner)
 2iy3	proc	/proc/lan_sds/mirror	d	-	-	-	-	-	-	-	SerDes mirror, debug
 both	proc	/proc/watchdog/watchdog_flag	a	system.watchdog	-	-	-	-	-	-	-
 both	proc	/proc/watchdog/kick_wdg_time	d	-	-	-	-	-	-	-	kernel default, stock never writes it; a wrong value reboot-loops the stick
@@ -524,7 +524,7 @@ both	daemon	pondetect: GPON/EPON detection and reboot	d	-	-	-	-	-	-	-	GPON only
 2iy3	daemon	loopback (LBD)	d	-	-	-	-	-	-	-	loop detection dropped (owner): the stick has one point-to-point host link, so a loop can only form on the host side, where the host's own STP or loop protection handles it
 2c3	daemon	igmpd	d	-	-	-	-	-	-	-	IPTV not supported (owner); single host port
 2c3	daemon	rtkbosa -c (loads europa_drv.ko via insert_europa.sh)	d	-	-	-	-	-	-	-	must keep: the 2C3 laser driver and its calibration load this way; fixed, no key
-2iy3	daemon	rtkbosa -c	d	-	-	-	-	-	-	-	no calibration file on the 2IY3: does nothing
+2iy3	daemon	rtkbosa -c	d	-	-	-	-	-	-	-	fixed, no key: odi init runs stock's rtkbosa.sh, as stock's rc3
 both	daemon	configd, systemd, boa, spppd, udhcpd, dnsmasq, inetd/telnetd, login	d	-	-	-	-	-	-	-	settings store, router netlink, web UI, PPP, DHCP, DNS, telnet: replaced or router-only
 both	daemon	Fiber Reset (replug 5-6 times)	d	-	-	-	-	-	-	-	factory reset by fibre replug: gone deliberately
 both	odi	dropbear port	a	ssh.port	-	-	-	-	-	-	new firmware
@@ -1013,50 +1013,50 @@ both	rtdrv	rtk_l34_wanRoutMode_get	d	-	-	-	-	-	-	-	L3/L4 routing/NAT engine: rou
 both	rtdrv	rtk_l34_wanRoutMode_set	d	-	-	-	-	-	-	-	L3/L4 routing/NAT engine: router
 both	rtdrv	rtk_l34_wanTypeTable_get	d	-	-	-	-	-	-	-	L3/L4 routing/NAT engine: router
 both	rtdrv	rtk_l34_wanTypeTable_set	d	-	-	-	-	-	-	-	L3/L4 routing/NAT engine: router
-both	rtdrv	rtk_ldd_apcEnableFlow_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_apcErTrim_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_apcErTrim_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_apcEr_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_apcEr_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_apcIavg_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_apcIavg_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_apdLut_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_api_test	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_calibration_state_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_chip_init	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_config_refresh	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_driver_version_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_gpio_init	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_i2c_init	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_integration_mode_fixup	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_integration_mode_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_laserLut_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_loopMode_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_mpd0_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_parameter_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_parameter_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_powerOnStatus_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_reset	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_rssiV0_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_rssiVoltage_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_rxEnableFlow_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_rx_power_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_rxlosHystSel_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_rxlosHystSel_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_rxlosRefDac_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_rxlosRefDac_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_steering_mode_fixup	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_steering_mode_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_temperature_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_txCross_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_txCross_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_txEnableFlow_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_tx_bias_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_tx_bias_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_tx_mod_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_tx_mod_set	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
-both	rtdrv	rtk_ldd_tx_power_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
-both	rtdrv	rtk_ldd_vdd_get	d	-	-	-	-	-	-	-	RTL8290 laser driver: on the 2IY3 not loaded; on the 2C3 telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_apcEnableFlow_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_apcErTrim_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_apcErTrim_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_apcEr_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_apcEr_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_apcIavg_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_apcIavg_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_apdLut_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_api_test	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_calibration_state_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_chip_init	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_config_refresh	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_driver_version_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_gpio_init	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_i2c_init	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_integration_mode_fixup	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_integration_mode_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_laserLut_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_loopMode_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_mpd0_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_parameter_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_parameter_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_powerOnStatus_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_reset	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_rssiV0_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_rssiVoltage_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_rxEnableFlow_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_rx_power_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_rxlosHystSel_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_rxlosHystSel_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_rxlosRefDac_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_rxlosRefDac_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_steering_mode_fixup	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_steering_mode_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_temperature_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_txCross_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_txCross_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_txEnableFlow_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_tx_bias_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_tx_bias_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_tx_mod_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_tx_mod_set	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): factory laser calibration (europa.data); a wrong value can make the ONU a rogue on the PON
+both	rtdrv	rtk_ldd_tx_power_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
+both	rtdrv	rtk_ldd_vdd_get	d	-	-	-	-	-	-	-	RTL8290 laser driver (loaded for that chip only): telemetry duplicated by ponmac_transceiver_get (odi show optics)
 both	rtdrv	rtk_led_blinkRate_get	d	-	-	-	-	-	-	-	LED pins: no LEDs on the SFP body; their wiring on these boards is unknown (may drive SFP pins)
 both	rtdrv	rtk_led_blinkRate_set	d	-	-	-	-	-	-	-	LED pins: no LEDs on the SFP body; their wiring on these boards is unknown (may drive SFP pins)
 both	rtdrv	rtk_led_config_get	d	-	-	-	-	-	-	-	LED pins: no LEDs on the SFP body; their wiring on these boards is unknown (may drive SFP pins)

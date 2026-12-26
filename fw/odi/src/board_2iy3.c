@@ -1,6 +1,7 @@
 /* The DFP-34X-2IY3 (board.h). Addresses are its stock V1.1.4-250620's. */
 #include "board_2iy3.h"
 
+#include <errno.h>
 #include <string.h>
 
 #include "board.h"
@@ -8,6 +9,7 @@
 #include "rtdrv.h"
 #include "sds.h"
 #include "show.h"
+#include "util.h"
 
 /* ---- the host side: SerDes and EEPROM ---- */
 
@@ -73,13 +75,16 @@ int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap
 }
 
 /* stock runlansds.sh's line after the mode's (the 2C3 has no such entry).
- * 1 starts the kernel's SFP emulation thread, 0 stops it (8018d68c):
- * the host's EEPROM and DDM. sfpapp, which stock
- * starts next, only handles the host's in-band LOID set, factory
- * reset and LOID auth status query, and stays out; odi daemon takes
- * its user app 5 (pass_sfp_app). */
+ * 1 copies the laser chip's EEPROM pages for the host once and starts the
+ * kernel's SFP emulation thread, which goes on reading the chip and may
+ * write to the page rtkbosa has selected; 0 stops it (8018cda0, 8018d68c).
+ * So it comes after the laser driver, as on stock, whose runlansds.sh runs
+ * after rtkbosa.sh and insdrv.sh. sfpapp, which stock starts next, only
+ * handles the host's in-band LOID set, factory reset and LOID auth status
+ * query, and stays out; odi daemon takes its user app 5 (pass_sfp_app). */
 int board_sfp_start(const struct hw *h, FILE *o)
 {
+	init_step_start(o, "host EEPROM");
 	return init_wproc(h, o, "/proc/lan_sds/sfp_app", "1");
 }
 
@@ -508,6 +513,44 @@ void board_patch_lines(const struct hw_ro *h, const struct cfg *c, FILE *out)
 	hsq_state(h, out);
 	fprintf(out, "%s", c ? "pf_rg       " : "pf_rg: ");
 	rg_state(h, out);
+}
+
+/* ---- the laser chip ---- */
+
+/* rc3's next line, between initRGapi and insdrv.sh: rtkbosa finds the
+ * laser chip on I2C port 1 and sets it up, from the stick's own files in
+ * the config partition if it has them; for an RTL8290B it runs
+ * insert_europa.sh, which makes europa.data and rtl8290b.data there if
+ * they are missing and loads europa_drv.ko. Stock waits for it without a
+ * limit. A chip without settings gets a whole table of them, written a
+ * byte at a time: up to 23 s, by rtkbosa's own waits (UX3361). And it has
+ * one wait without an end, for a GN28L96 or GN28L97 whose DDMI_READY bit
+ * never comes (402e78..402e98). The limit is well past the first and ends
+ * the second. */
+#define LASER_SH "/etc/scripts/rtkbosa.sh"
+#define LASER_LIMIT_MS 60000
+
+int board_laser_at(enum laser_point at)
+{
+	return at == LASER_BEFORE_MODULES;
+}
+
+void board_laser_driver(const struct hw *h, enum laser_point at, FILE *o)
+{
+	char *argv[] = { exec_arg("/bin/sh"), exec_arg(LASER_SH), NULL };
+	int rc;
+
+	if (!board_laser_at(at))
+		return;
+	init_step_start(o, "laser driver");
+	rc = h->run_tool(h->ctx, argv, LASER_LIMIT_MS, o);
+	if (rc == -ETIMEDOUT)
+		fprintf(o, "odi init:   " LASER_SH " failed: no end after %d s, killed\n",
+			LASER_LIMIT_MS / 1000);
+	else if (rc < 0)
+		fprintf(o, "odi init:   " LASER_SH " failed: %s\n", strerror(-rc));
+	else if (rc)
+		fprintf(o, "odi init:   " LASER_SH " failed: exit status %d\n", rc);
 }
 
 /* ---- stock startup's writes after omci_app ---- */

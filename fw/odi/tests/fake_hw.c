@@ -19,6 +19,7 @@
 #include "../src/guard.h"
 #include "../src/omci.h"
 #include "../src/ubootenv.h"
+#include "../src/tool.h"
 #include "../src/util.h"
 
 struct fake fake;
@@ -1658,6 +1659,25 @@ static int guard_gone(void)
 	return 1;
 }
 
+/* $ODI_FAKE_ROOT's own copy of the program (its last argument, a script
+ * for /bin/sh) really runs, if a test put one there; $FAKE_TOOL_MS is a
+ * shorter time limit. */
+static int fk_run_tool(void *ctx, char *const argv[], int limit_ms, FILE *o)
+{
+	const char *root = getenv("ODI_FAKE_ROOT"), *ms = getenv("FAKE_TOOL_MS");
+	char p[512], *av[3];
+
+	(void)ctx;
+	logf_("run_tool %s %s limit %d ms", argv[0], argv[1], limit_ms);
+	snprintf(p, sizeof(p), "%s%s", root ? root : "", argv[1]);
+	if (!root || access(p, R_OK))
+		return 0;
+	av[0] = argv[0];
+	av[1] = p;
+	av[2] = NULL;
+	return tool_run(av, ms ? (int)str_num(ms, 0, INT_MAX) : limit_ms, o);
+}
+
 static int fk_run(void *ctx, char *const argv[])
 {
 	const char *root = getenv("ODI_FAKE_ROOT");
@@ -2070,6 +2090,7 @@ struct hw *fake_hw(void)
 	h.umount = fk_umount;
 	h.insmod = fk_insmod;
 	h.run = fk_run;
+	h.run_tool = fk_run_tool;
 	h.bridge = fk_bridge;
 	h.set_mac = fk_set_mac;
 	h.mtd_open = fk_mtd_open;
