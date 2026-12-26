@@ -1,0 +1,102 @@
+# omci_app's libomci_mib.so: the OLT's Dot1RateLimiter (ME 298) rates when
+# a UNI joins the bridge, in every vlan.mode
+# (docs/models/dfp-34x-2c3/patches.md, "The rate writers"). Applied by
+# fw/scripts/patch-bin.py when the image is assembled; only these values
+# are in the repo, never the library. The 2IY3's patch also changes the
+# rule vlan.mode pvid makes; the 2C3's needs no change (same page, "What
+# the 2C3 does not need").
+#
+# omci_update_dot1_rate_limiter_port_mask (0x28bd0), called by
+# mib_MacBriPortCfgData.so when a bridge port's UNI mask changes, rewrites
+# every ME 298 row of that bridge with the new mask. It reads each Traffic
+# Descriptor (ME 280) row with omci_is_traffic_descriptor_existed into
+# sp+56: CIR 60(sp), PIR 64(sp), CBS 68(sp), PBS 72(sp). For each of the
+# three rates it fills the request at sp+40 {port mask, type, rate 48(sp),
+# burst 52(sp)} from CIR and CBS and calls omci_wrapper_setDot1RateLimiter:
+# the second writer of the meters mib_Dot1RateLimiter.so's handler sets
+# (rate-limiter-pir.patch), with the same fault and the same cure: the rate
+# becomes max(CIR, PIR), the burst max(CBS, PBS), and 0x3fff when both are
+# 0.
+#
+# Each call site (0x28d1c, 0x28dc8, 0x28e78) is, in stock:
+#   +00 8fa2003c  lw    v0,60(sp)          CIR
+#   +04 27a40028  addiu a0,sp,40           the request
+#   +08 8f998190  lw    t9,-32368(gp)      omci_wrapper_setDot1RateLimiter
+#   +0c afa20030  sw    v0,48(sp)          rate = CIR
+#   +10 8fa20044  lw    v0,68(sp)          CBS
+#   +14 afb10028  sw    s1,40(sp)          port mask
+#   +18 0320f809  jalr  t9
+#   +1c afa20034  sw    v0,52(sp)          burst = CBS (delay slot)
+# and becomes (branches into the site land on +00 only; +00 is no delay
+# slot, the word before it being a b's):
+#   +00 0411xxxx  bal   0x39af0            rate and burst, below
+#   +04 27a40028  addiu a0,sp,40           (delay slot)
+#   +08 8f998190  lw    t9,-32368(gp)
+#   +0c 00000000  nop
+#   +10 00000000  nop
+#   +14 afb10028  sw    s1,40(sp)
+#   +18 0320f809  jalr  t9
+#   +1c 00000000  nop
+# bal's offset is (0x39af0 - (site + 4)) / 4. It overwrites ra, which the
+# function saved on entry (sw ra,116(sp)) and jalr overwrites anyway.
+#
+# The shared code at 0x39af0, a leaf on the function's frame, in the zero
+# padding after the text segment's last byte (0x39ae4; the data segment's
+# file offset is 0x3a000):
+#   39af0 8fa2003c  lw    v0,60(sp)        CIR
+#   39af4 8fa30040  lw    v1,64(sp)        PIR
+#   39af8 8fa90044  lw    t1,68(sp)        CBS
+#   39afc 8faa0048  lw    t2,72(sp)        PBS
+#   39b00 0043402b  sltu  t0,v0,v1         CIR < PIR
+#   39b04 11000002  beqz  t0,39b10
+#   39b08 012a582b  sltu  t3,t1,t2         CBS < PBS (delay slot)
+#   39b0c 00601025  move  v0,v1            rate = PIR
+#   39b10 11600002  beqz  t3,39b1c
+#   39b14 afa20030  sw    v0,48(sp)        rate (delay slot)
+#   39b18 01404825  move  t1,t2            burst = PBS
+#   39b1c 15200002  bnez  t1,39b28
+#   39b20 00000000  nop
+#   39b24 34093fff  li    t1,0x3fff        no burst
+#   39b28 03e00008  jr    ra
+#   39b2c afa90034  sw    t1,52(sp)        burst (delay slot)
+# Only caller-saved registers (v0, v1, t0-t3); a0, t9, gp, sp untouched.
+#
+# The text LOAD segment's p_filesz and p_memsz (program header 1, at 0x64)
+# grow from 0x39ae4 to 0x39b30 so the segment covers the code.
+#
+# The copy goes to "out", to be bind-mounted over "in" before omci_app
+# starts, in every vlan.mode.
+in      lib/libomci_mib.so
+out     lib/odi/libomci_mib.so
+md5     14d2b1669ca612e9389c64d9f74a43d9
+
+# program header 1 (LOAD R E): p_filesz, p_memsz
+offset  0x64
+old     00039ae400039ae4
+new     00039b3000039b30
+
+# unknown-unicast flood rate
+offset  0x28d1c
+old     8fa2003c27a400288f998190afa200308fa20044afb100280320f809afa20034
+new     0411437427a400288f9981900000000000000000afb100280320f80900000000
+
+# broadcast rate
+offset  0x28dc8
+old     8fa2003c27a400288f998190afa200308fa20044afb100280320f809afa20034
+new     0411434927a400288f9981900000000000000000afb100280320f80900000000
+
+# multicast payload rate
+offset  0x28e78
+old     8fa2003c27a400288f998190afa200308fa20044afb100280320f809afa20034
+new     0411431d27a400288f9981900000000000000000afb100280320f80900000000
+
+# the shared code (stock: zero padding)
+offset  0x39af0
+old     00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+new     8fa2003c8fa300408fa900448faa00480043402b11000002012a582b0060102511600002afa2003001404825152000020000000034093fff03e00008afa90034
+md5_out 7aabd2c11ed30923af0f68dca295e2f5
+# the changed code, stock and patched (fw/scripts/patch-proof.sh)
+proof   0x28bd0:0x364
+proof   0x39af0:0x40
+# the functional test (fw/scripts/patch-emu.py)
+emu     libomci-mib
