@@ -124,9 +124,11 @@ static void test_motd(void)
 	static const char logo[] = "                  __  ___          __\n"
 				   "    ----   __  __/  |/  /___  ____/ /    host  ";
 	const char *t = getenv("TMPDIR");
-	char dir[100], pid[16];
+	char dir[100], pid[16], tmp[160];
 	struct at_head h = { 5, 0, 0, 1000, 1, -2160, "66 (from the OLT)" };
+	struct at_head g;
 	const char *m, *a, *b;
+	int i;
 
 	snprintf(dir, sizeof(dir), "%s/odi-attn.XXXXXX", t ? t : ".");
 	CHECK(mkdtemp(dir) != NULL);
@@ -191,6 +193,23 @@ static void test_motd(void)
 	m = motd(80, NULL, 1060 + AT_STALE + 1);
 	CHECK(strstr(m, "state unknown") && strstr(m, "FAULT           odi daemon does not update") &&
 	      !strstr(m, "pon ") && !strstr(m, "PENDING"));
+	/* a write that fails (a full disk) is made at the next pass, not
+	 * AT_PUBLISH later; one that keeps failing leaves the file as it was */
+	at_reset();
+	at_publish(&h, 1200);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", odi_path(P_ATTN));
+	at_set(AT_CLOCK, 1, "no sync");
+	for (i = 1; i <= 2; i++) {
+		CHECK(symlink("/dev/full", tmp) == 0);
+		at_publish(&h, 1200 + i);
+		CHECK(access(tmp, F_OK) != 0); /* one attempt a pass */
+		CHECK(!strstr(motd(80, NULL, 1200 + i), "no sync"));
+		at_set(AT_CLOCK, 1, "no sync"); /* motd read the file's */
+	}
+	at_publish(&h, 1203);
+	CHECK(strstr(motd(80, NULL, 1203), "no sync") != NULL);
+	at_publish(&h, 1203 + AT_PUBLISH - 1); /* the same: not written */
+	CHECK(at_load(&g, 1203 + AT_STALE) == 0 && at_load(&g, 1204 + AT_STALE) == 2);
 	at_reset();
 	unlink(odi_path(P_ATTN));
 	unlink(odi_path(P_DAEMONPID));
