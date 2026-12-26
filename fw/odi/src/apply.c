@@ -6,10 +6,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "boot.h"
+#include "board.h"
 #include "ctl.h"
 #include "dbg.h"
-#include "extvlan.h"
 #include "omci.h"
 #include "util.h"
 
@@ -231,29 +230,6 @@ int apply_maxframe(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 	return 0;
 }
 
-/* switch.learning_limit. RG learns the LAN port's MACs in software
- * (rtdrv.h, rt_enc_rg_salimit_set), so the limit is RG's: beyond it RG
- * drops frames from new MACs, the only action it takes. Setting it
- * clears the MACs RG learnt on the port. 0 leaves RG's default, none,
- * at boot, and puts it back when a limit is taken off. */
-int apply_l2(const struct cfg *from, const struct cfg *to, const struct rtio_rw *rt, FILE *out)
-{
-	long long lim = cfg_int(to, K("switch.learning_limit"));
-	uint8_t buf[RT_BUF_MAX];
-	int rc;
-
-	if ((from && cfg_key_equal(from, to, K("switch.learning_limit"))) || (!from && !lim))
-		return 0;
-	rt_enc_rg_salimit_set(buf, RT_PORT_LAN, lim ? (int32_t)lim : RT_RG_SA_UNLIMITED);
-	if ((rc = rt_do_set(rt, RT_RG_SALIMIT_SET, buf)))
-		return rtfail(out, "rtk_rg_softwareSourceAddrLearningLimit_set", rc);
-	if (lim)
-		fprintf(out, "  learning limit %lld on lan, then drop\n", lim);
-	else
-		fprintf(out, "  learning limit off on lan\n");
-	return 0;
-}
-
 int port_forced(const struct cfg *c)
 {
 	return strcmp(cfg_str(c, K("host.speed")), "auto") ||
@@ -380,22 +356,6 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 						  : en_host_speed[sp],
 		m.w[RT_MA_DUPLEX] ? "full" : "half", m.w[RT_MA_TXFC] ? "on" : "off");
 	return 0;
-}
-
-int l2_drift(const struct cfg *c, const struct rtio *ro)
-{
-	long long lim = cfg_int(c, K("switch.learning_limit"));
-	uint8_t buf[RT_BUF_MAX];
-	uint32_t act;
-	int32_t got;
-
-	if (!lim)
-		return 0;
-	rt_enc_rg_salimit_get(buf, RT_PORT_LAN);
-	if (rt_do_get(ro, RT_RG_SALIMIT_GET, buf))
-		return -1;
-	rt_dec_rg_salimit(buf, &got, &act);
-	return got != (int32_t)lim || act != RT_RG_SA_DROP;
 }
 
 /* management.extra_addresses: untagged aliases br0:0..3, like stock's
@@ -622,8 +582,7 @@ int apply_omci(const struct cfg *c, const struct hw *hw, FILE *out)
 		return -1;
 	}
 	/* a failure is said; omci_app still restarts */
-	bad = (ev_sync(c, hw, "  ", out) != 0) + (rl_sync(hw, "  ", out) != 0) +
-	      (lm_sync(hw, "  ", out) != 0) + (oa_sync(hw, "  ", out) != 0);
+	bad = board_omci_patches(c, hw, "  ", out);
 	if (hw->omci_restart(hw->ctx, a.argv, err, sizeof(err))) {
 		fprintf(out, "  omci_app restart failed: %s\n", err);
 		return -1;
@@ -660,7 +619,7 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 		bad += apply_maxframe(to, &hw->rt, out) != 0;
 	if (HAS(BK_L2)) {
 #ifdef ODI_DEBUG
-		/* skip-rg: no RG, so no RG learning limit (boot.c) */
+		/* skip-rg: no RG, so no RG learning limit (board_2iy3.c) */
 		if (dbg_skip_rg())
 			fprintf(out, "  debug: skip-rg: the learning limit left alone\n");
 		else
@@ -676,20 +635,12 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 	if (HAS(BK_MGMT) && running_int(from, K("management.vlan"), &vlan)) {
 		bad++;
 	} else if (HAS(BK_MGMT)) {
-		/* the RG LAN interfaces, then br0, as odi init orders them;
+		/* the board's part, then br0, as odi init orders them;
 		 * not for management.gateway alone. br0's MAC (identity.mac)
 		 * changes only at a boot, so the management trap stays. */
 		if (!cfg_key_equal(from, to, K("management.address")) ||
-		    !cfg_key_equal(from, to, K("management.extra_addresses"))) {
-#ifdef ODI_DEBUG
-			/* skip-rg: odi init made no RG calls (boot.c) */
-			if (dbg_skip_rg())
-				fprintf(out,
-					"  debug: skip-rg: the RG LAN interfaces left alone\n");
-			else
-#endif
-				bad += rg_lan_apply(hw, to, (int)vlan, "  ", out) != 0;
-		}
+		    !cfg_key_equal(from, to, K("management.extra_addresses")))
+			bad += board_lan_apply(hw, to, (int)vlan, "  ", out) != 0;
 		bad += apply_mgmt(from, to, (int)vlan, hw, out) != 0;
 	}
 	/* a check only: stock never restarts omci_app and reads its

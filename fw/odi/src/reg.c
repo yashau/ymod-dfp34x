@@ -6,19 +6,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "board.h"
 #include "snmp_agent.h"
 
 const char *const en_olt_mode[] = { "generic", "huawei", "zte", "custom", NULL };
 const char *const en_omci_log[] = { "off", "raw", "parsed", "both", "time", "console", NULL };
 const char *const en_omci_debug[] = { "off", "err", "warn", "info", "dbg", NULL };
 const char *const en_vlan_mode[] = { "auto", "pvid", NULL };
-/* LAN_SDS_MODE, by the names of the 2IY3 kernel's own table (0x806b50f0:
- * GE/FE PHY, Fiber 1G, SGMII PHY, SGMII MAC, HiSGMII PHY, HiSGMII MAC,
- * 2500BaseX, SGMII Force). 0 turns the SerDes off, so it has no name
- * here. auto is no mode: the search picks one (sds.h). */
-const char *const en_sds_mode[] = { "1000base-x",  "sgmii-phy",   "sgmii-mac",
-				    "hisgmii-phy", "hisgmii-mac", "2500base-x",
-				    "sgmii-force", "auto",        NULL };
 const char *const en_storm_unit[] = { "pps", "kbps", NULL };
 const char *const en_log_format[] = { "rfc5424", "rfc3164", NULL };
 /* syslog severities, 0..7 */

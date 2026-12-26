@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tests of the stick models (fw/models): each model.conf is whole and read the
-# same by sh and make, an unknown MODEL is refused before anything is built,
+# same by sh and make and names a board odi has, an unknown MODEL is refused before anything is built,
 # and a change of model or of its values rebuilds odi. Builds nothing and
 # needs no Docker (a stub that logs its calls).
 #
@@ -35,15 +35,18 @@ for d in "$FW"/models/*/; do
 	known="$known $m"
 	# shellcheck disable=SC2016 # expanded by the inner shell
 	vals=$(FW=$FW MODEL=$m sh -euc '. "$FW/models/model.sh"
-		echo "$MODEL_DEVICE|$MODEL_NAME|$MODEL_STOCK_VERSION|$((MODEL_ROOTFS_SIZE))|$MODEL_STOCK_KERNEL"') ||
+		echo "$MODEL_DEVICE|$MODEL_NAME|$MODEL_STOCK_VERSION|$MODEL_BOARD|$((MODEL_ROOTFS_SIZE))|$MODEL_STOCK_KERNEL"') ||
 		{ bad "$m: model.conf does not load"; continue; }
-	IFS='|' read -r dev name ver size kernel <<-END
+	IFS='|' read -r dev name ver board size kernel <<-END
 		$vals
 	END
 	is "$m: MODEL_DEVICE" "$dev" "$m"
 	if [ "$size" -gt 0 ] && [ -n "$kernel" ]; then ok; else bad "$m: size '$size', kernel '$kernel'"; fi
 	is "$m: make's values" "$(flags MODEL="$m")" \
 		"-DODI_DEVICE='\"$dev\"' -DODI_MODEL_NAME='\"$name\"' -DOMCI_STOCK_SW_VERSION='\"$ver\"' "
+	is "$m: the board files make compiles" "$(make -s -n -B -C "$FW/odi" FLAVOUR_STAMP= MODEL="$m" odi |
+		grep -o 'src/board_[^ ]*' | sort -u | tr '\n' ' ')" "src/board_$board.c "
+	if [ -n "$board" ] && [ -s "$FW/odi/src/board_$board.c" ]; then ok; else bad "$m: no board '$board'"; fi
 	if [ -s "$d/keep" ]; then ok; else bad "$m: no keep list"; fi
 done
 is "the default model" "$(flags)" "$(flags MODEL="$(cat "$FW/models/default")")"
@@ -72,7 +75,9 @@ done
 # then: made-up models beside a copy of the sources.
 mkdir -p "$T/fw/models/one" "$T/fw/models/two"
 cp -R "$FW/odi" "$T/fw/odi"
-conf() { printf 'MODEL_DEVICE=%s\nMODEL_NAME=%s\nMODEL_STOCK_VERSION=%s\n' "$1" "$1" "$2" >"$T/fw/models/$1/model.conf"; }
+: >"$T/fw/odi/src/board_one.c"
+: >"$T/fw/odi/src/board_two.c"
+conf() { printf 'MODEL_DEVICE=%s\nMODEL_NAME=%s\nMODEL_STOCK_VERSION=%s\nMODEL_BOARD=%s\n' "$1" "$1" "$2" "${3:-one}" >"$T/fw/models/$1/model.conf"; }
 conf one V1
 conf two V1
 echo one >"$T/fw/models/default"
@@ -90,6 +95,8 @@ stale "another model" 1 MODEL=two
 stale "the same one again" 0 MODEL=two
 conf two V2
 stale "a new value in model.conf" 1 MODEL=two
+conf two V2 two
+stale "another board in model.conf" 1 MODEL=two
 stale "back to the default" 1
 
 echo "models:$known: $n checks, $fails failed"

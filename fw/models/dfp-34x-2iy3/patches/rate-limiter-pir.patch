@@ -1,5 +1,5 @@
 # The OLT's Dot1RateLimiter (ME 298) as the OLT asks, in every vlan.mode
-# (fw/odi/src/extvlan.h, docs/calix-axos.md "Storm control"). Applied by
+# (fw/odi/src/board_2iy3.c, docs/calix-axos.md "Storm control"). Applied by
 # fw/scripts/patch-bin.py when the image is assembled; only these values
 # are in the repo, never the library. The same code is in the 2C3's copy.
 #

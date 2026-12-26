@@ -59,6 +59,8 @@ ifeq ($(filter $(MODEL),$(KNOWN_MODELS)),)
 $(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
 endif
 include $(MODELS)/$(MODEL)/model.conf
+# The board: src/board.h for this model
+BOARD_SRC = src/board_$(MODEL_BOARD).c
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
 	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
 
@@ -97,7 +99,7 @@ warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DB
 DEBUG ?=
 DBG_DEF = $(if $(filter 1,$(DEBUG)),-DODI_DEBUG)
 DBG_SRC = $(if $(filter 1,$(DEBUG)),src/dbg.c src/ladder.c)
-FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION)
+FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD)
 FLAVOUR_STAMP ?= build/flavour
 ifneq ($(FLAVOUR_STAMP),)
 $(shell mkdir -p $(dir $(FLAVOUR_STAMP)) && { [ "$$(cat $(FLAVOUR_STAMP) 2>/dev/null)" = "$(FLAVOUR)" ] || \
@@ -126,7 +128,7 @@ LIB = src/toml.c src/reg.c src/cfg.c src/rtdrv.c src/omci.c src/ubootenv.c src/c
       src/md5.c src/fw.c src/image.c src/boot.c src/daemon.c src/guard.c src/clock.c src/log.c \
       src/logd.c src/dns.c src/sntp.c src/safe.c src/backup.c src/snmp_ber.c src/snmp_mib.c \
       src/snmp_agent.c src/events.c src/metrics.c src/reference.c src/pin.c \
-      src/attn.c src/attnd.c src/extvlan.c src/l2hint.c src/pvid.c src/sds.c src/cli.c src/res.c $(DBG_SRC)
+      src/attn.c src/attnd.c src/l2hint.c src/pvid.c src/sds.c src/cli.c src/res.c $(BOARD_SRC) $(DBG_SRC)
 HDR = $(wildcard src/*.h)
 ODI_SRC = $(LIB) src/main.c src/hw_linux.c
 HOST_SRC = $(ODI_SRC) tests/fake_hw.c
@@ -147,6 +149,16 @@ odi: $(ODI_SRC) $(HDR) $(FLAVOUR_STAMP)
 	$(CC) $(CFLAGS) $(call warn,$(CC)) $(LDFLAGS) -o $@ $(ODI_SRC) -lm
 
 # ---- host tests ----
+
+# The tests put odi's directories in $TMPDIR. odi refuses a path of more
+# than 127 bytes (the stick's are short) and a UNIX socket's holds 107, so
+# they get a long $TMPDIR by a short name: a link to it in build/, one per
+# $TMPDIR, for makes that run side by side.
+ifneq ($(filter /%,$(TMPDIR)),)
+TMP_LINK := build/tmp.$(shell printf %s '$(TMPDIR)' | cksum | cut -d' ' -f1)
+$(shell mkdir -p build; [ -L $(TMP_LINK) ] || ln -sn '$(TMPDIR)' $(TMP_LINK))
+export TMPDIR := $(TMP_LINK)
+endif
 
 # odi with the fake backend, for the CLI tests.
 odi-host: $(HOST_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
@@ -175,7 +187,13 @@ fuzz-replay: $(FUZZERS:%=$(B)/replay/fuzz_%)
 SUITES = tests/cli.sh tests/banks.sh tests/boot.sh tests/guard.sh tests/lognet.sh tests/attn.sh tests/debug.sh
 run_suites = set -e; for t in $(SUITES); do ODI_DEBUG_BUILD=$(DEBUG) $(1) sh $$t $(2); done
 
-test: unit odi-host odi fuzz-replay
+# A $TMPDIR longer than any path odi takes.
+LONG_TMP = $(CURDIR)/$(B)/$(shell printf %0130d 0)
+test-tmpdir: $(B)/replay/fuzz_apply
+	@mkdir -p $(LONG_TMP)
+	@TMPDIR=$(LONG_TMP) $(MAKE) --no-print-directory fuzz-replay FUZZERS=apply
+
+test: unit odi-host odi fuzz-replay test-tmpdir
 	./unit
 	@$(call run_suites,,./odi-host)
 	sh tests/coverage.sh ./odi-host
@@ -369,5 +387,5 @@ check: lint sanitize fuzz-ci cov
 clean:
 	rm -rf odi odi-host unit $(B)
 
-.PHONY: all test test-debug lint-debug test-clang test-msan test-valgrind sanitize cov analyze tidy scan scan-objs cppcheck \
+.PHONY: all test test-debug test-tmpdir lint-debug test-clang test-msan test-valgrind sanitize cov analyze tidy scan scan-objs cppcheck \
 	format format-check lint fuzz-build fuzz-ci fuzz fuzz-replay fuzz-run afl check clean

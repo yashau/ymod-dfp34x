@@ -73,8 +73,6 @@ struct sds_in {
 #define SA_KEEP 0x10 /* put s->mode (now s->kept) into odi.sds */
 #define SA_FLAP 0x20 /* turn the port off and on */
 
-/* The modes that force the MAC. */
-int sds_forced(int mode);
 int sds_auto_mode(int mode); /* one the search uses */
 
 /* The first mode of a boot into s->mode, written at the clock's 0. try_s:

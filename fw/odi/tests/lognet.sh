@@ -8,7 +8,6 @@ set -u
 ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d "${TMPDIR:-.}/odi-lognet.XXXXXX") || exit 1
-T=$(cd "$T" && pwd)
 R=$T/root
 export ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_LOG="$T/log" ODI_NO_TIMER=1
 export ODI_FAKE_ROOT="$R" ODI_DAEMON_TICK_MS=100

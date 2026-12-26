@@ -11,10 +11,7 @@
  * one FID all of its VLANs share, and hands ARP for a LAN interface
  * address to the protocol stack itself (ymod-management.md, "What RG
  * does for management"). An RG ACL that trapped every ARP from the LAN
- * port would keep the router's ARP from the PON.
- *
- * Also here: the walk of RG's ACL table the management trap's check
- * uses (boot.c). */
+ * port would keep the router's ARP from the PON. */
 #ifndef ODI_PIN_H
 #define ODI_PIN_H
 
@@ -23,15 +20,7 @@
 
 #include "hw.h"
 
-#define PIN_LAN_VLAN 4009 /* the RG LAN interface's VLAN (boot.c) */
-#define PIN_RG_WALK 1024  /* RG ACL entries a check looks through */
-
-/* RG's ACL table, walked with rtk_rg_aclFilterAndQos_find from index 0
- * (it answers the rule at the index asked or the next one, an error
- * past the last): the index of the first rule with want's filter bits
- * (fields_lo, at least), port mask and action, and its ethertype and
- * DMAC when want filters on them; -1 none. */
-int32_t pin_rg_find(const struct rtio *rt, const struct rt_rg_acl *want);
+#define PIN_LAN_VLAN 4009 /* the RG LAN interface's VLAN (board_2iy3.c) */
 
 /* br0's one port. */
 #define PIN_PORT "eth0.2"

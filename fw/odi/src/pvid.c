@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rtdrv.h"
+#include "board.h"
 #include "util.h"
 
 int pv_rule_vid(const struct l2rule *r)

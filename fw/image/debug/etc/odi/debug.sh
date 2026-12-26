@@ -332,7 +332,7 @@ brstate() {
 	echo "br0 ports=$bs_n eth0.2 brport=$bs_b promisc=$bs_p"
 }
 
-# odi daemon's management-trap lines (boot.c's trap gone from RG and
+# odi daemon's management-trap lines (board_2iy3.c's trap gone from RG and
 # added again) new since the last call, from its log ring; the daemon
 # also notes them in boot-<n>.log.
 trap_new() {

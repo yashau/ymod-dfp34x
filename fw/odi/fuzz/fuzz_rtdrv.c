@@ -11,6 +11,7 @@
 
 #include <errno.h>
 
+#include "../src/board_2iy3.h"
 #include "../src/cfg.h"
 #include "../src/fw.h"
 #include "../src/hw.h"

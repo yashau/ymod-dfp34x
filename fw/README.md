@@ -147,7 +147,7 @@ directory's name is its device id:
 
 | File | What it holds |
 | --- | --- |
-| `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build. `KEY=value`, read by sh and make |
+| `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build, odi's board. `KEY=value`, read by sh and make |
 | `keep` | the files taken from the stock rootfs dump |
 | `patches/` | byte patches for kept files, each with its `.proof` ([Patched stock binaries](../docs/ymod-patches.md)) |
 
@@ -162,7 +162,11 @@ A new model needs:
   ([The two sticks](../docs/odi-coverage.md#the-two-sticks));
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
 - an entry in the `model` matrices of `.github/workflows/`;
-- odi's hardware code: `fw/odi/src` and its tests are written for the 2IY3.
+- its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares.
+  The rest of `fw/odi/src` is shared and calls no other hardware code of a
+  model's own;
+- tests for it: `tests/fake_hw.c`, `tests/unit.c` and the boot suites expect the
+  2IY3's.
 
 `tools/flash-inactive-bank.sh` runs alone on the stick, so it carries its own
 copy of the kernel build and stock version;

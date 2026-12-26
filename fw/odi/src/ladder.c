@@ -8,7 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "boot.h"
+#include "board.h"
 #include "dbg.h"
 #include "pin.h"
 #include "rtdrv.h"

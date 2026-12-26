@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "apply.h"
+#include "board.h"
 #include "clock.h"
 #include "confirm.h"
 #include "dbg.h"

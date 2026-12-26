@@ -17,9 +17,6 @@ struct cfg;
 struct cstate;
 struct gstate;
 
-#ifndef ODI_MODDIR
-#define ODI_MODDIR "/lib/modules"
-#endif
 #ifndef ODI_DROPBEAR
 #define ODI_DROPBEAR "/bin/dropbear"
 #endif
@@ -35,6 +32,14 @@ struct gstate;
  * (each failure is printed and the rest still run). */
 int odi_init(const struct hw *h, FILE *out);
 
+/* For a board's part of odi init (board.h). init_step_start: a step
+ * starts, and the failures counted since the last one are that one's.
+ * init_bad: "<what> failed: <rc's error>"; 1. init_wproc: one
+ * /proc or /sys write; 0, or 1 when it failed, which is printed. */
+void init_step_start(FILE *o, const char *name);
+int init_bad(FILE *o, const char *what, int rc);
+int init_wproc(const struct hw *h, FILE *o, const char *path, const char *val);
+
 /* The resident loop. passes > 0 runs that many 1-second passes without
  * sleeping (tests); 0 runs until SIGTERM. */
 int odi_daemon(const struct hw *h, int passes, FILE *echo);
@@ -45,40 +50,6 @@ int odi_daemon(const struct hw *h, int passes, FILE *echo);
 int rec_blocked(const char *gpon_sn, const struct cstate *s, const struct gstate *g);
 /* The recovery's PON reset: deActivate, OMCI MIB reset, activate O1. */
 void rec_pon_reset(const struct hw *h, FILE *o);
-
-/* The management trap (boot.c): an RG ACL that sends frames from the
- * LAN port to br0's MAC to the CPU. mgmt_trap_action() is its action:
- * RT_ACL_TRAP for a file at path holding "2", -1 for "off", otherwise
- * (no path, no file, anything else) RT_ACL_TRAP_TO_PS; only the debug
- * build passes a path. mgmt_trap_check() re-adds the rule when RG's
- * table lacks it: 0 it is there (or off), 1 added again, -1 br0's MAC
- * unknown or the add failed. mgmt_trap_present() (the debug build's
- * ladder) only looks: 1 there, 0 not, -1 off or br0's MAC unknown. */
-int mgmt_trap_action(const char *path);
-int mgmt_trap_check(const struct hw *h, FILE *o);
-#ifdef ODI_DEBUG
-int mgmt_trap_present(const struct hw *h);
-#endif
-
-/* The RG LAN interfaces, for odi config apply (and a rollback) of
- * management.address or management.extra_addresses: delete the ones
- * recorded in the run directory, add c's (management.address on vlan,
- * the management.vlan this boot runs) with br0's MAC, record them, and
- * put back what that takes from the host port (boot.c). Lines start with
- * pfx; returns the number of steps that failed. */
-int rg_lan_apply(const struct hw *h, const struct cfg *c, int vlan, const char *pfx, FILE *o);
-
-/* Put the host SerDes in LAN_SDS_MODE mode: /proc/lan_sds/lan_sds_cfg,
- * and with 1 register 0x021808 = 0x70e0 after it, as stock boa does
- * (2IY3 boa 40c240..40c280, "change to fiber mode").
- * search: host.sds_mode = auto, where any mode may follow any other. The
- * kernel's 1 and 3 keep the MAC force, the 2.5G line rate and 0x021808 =
- * 0x71e0 of a 4, 6 or 7 before them, so those are undone here (stock boa
- * reaches 1 only from 7, which has cleared the line rate). Every write is
- * made even when one fails. Returns the number that failed and says
- * which into err (empty if none). */
-#define SDS_MODE_FIBER 1
-int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap);
 
 /* exec dropbear with the configured port and host key; returns only on
  * failure. */
