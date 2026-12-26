@@ -102,6 +102,9 @@ void dp_state(const struct hw_ro *h, FILE *out);
 /* 1: odi-debug/ holds the file that keeps the engine off, so odi init
  * did not set it up and nothing may be asked of it. */
 int dp_dbg_off(void);
+/* 1 if the engine keeps its LAN interface in a VLAN of its own, which the
+ * ladder's steps 4 and 5 put back; 0: it has none, and they do nothing. */
+int dp_dbg_lan_vlan(void);
 /* The ladder's rule: frames from the LAN port to mac go to the CPU, ahead
  * of every other rule. add: 0 and its id, or -1 and why in err. present: 1
  * if the rule at id is it. del: 0, or -1 and why. */

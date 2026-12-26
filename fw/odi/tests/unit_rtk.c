@@ -2,15 +2,18 @@
  * with the calls, as read from its code. RG's calls answer -1, as there. */
 #include <dirent.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "../src/apply.h"
 #include "../src/boot.h"
 #include "../src/ctl.h"
+#include "../src/dbg.h"
 #include "../src/datapath.h"
 #include "../src/dp_rtk_calls.h"
 #include "../src/events.h"
 #include "../src/hw.h"
+#include "../src/ladder.h"
 #include "../src/util.h"
 #include "check.h"
 
@@ -43,8 +46,10 @@ static struct {
 	int refuse; /* this set's number answers -1 */
 	int deaf;   /* every get answers -1 */
 	int noko;   /* insmod fails */
+	unsigned vlan; /* sets of a VLAN or a PVID */
 	int loose;  /* calls the fake does not know just fail: the daemon's */
 	char log[256];
+	int uni;    /* frames to br0's MAC waiting there */
 	/* odi daemon's passes, and what the OLT does in the third */
 	int pass, lock, unlock;
 } sw;
@@ -202,6 +207,9 @@ static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 		sw.mode[rt_be32(b + 0x1c)] = rt_be32(b + 0x34);
 	} else if (opt == rt_calls[RT_STORM_PORT_SET].opt) {
 		sw.storm_on[rt_be32(b)][rt_be32(b + 0x18)] = rt_be32(b + 0xc);
+	} else if (opt == rt_calls[RT_VLAN_PORT_SET].opt || opt == rt_calls[RT_PVID_SET].opt ||
+		   opt == rt_calls[RT_VLAN_EN_SET].opt) {
+		sw.vlan++;
 	} else if (opt != rt_calls[RT_STORM_IDX_SET].opt) {
 		if (!sw.loose)
 			bad("a set the fake does not know");
@@ -240,6 +248,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 0xb4, 16); /* share meters */
 	} else if (opt == 11442) {
 		rt_put32(b + 0x18, !port_off());
+	} else if (opt == rt_calls[RT_STORM_PORT_GET].opt) {
+		rt_put32(b + 0xc, sw.storm_on[rt_be32(b)][rt_be32(b + 0x18)]);
+	} else if (opt == rt_calls[RT_PON_STATUS].opt) {
+		rt_put32(b, 5);
 	} else if (opt == 11451) {
 		rt_put32(b + 0x18, sw.force != 0);
 	} else if (opt == 11450) {
@@ -257,7 +269,8 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		   opt == rt_calls[RT_VLAN_IGRFLT_GET].opt) {
 		return 0; /* 0, as pf_rtk leaves them */
 	} else if (opt == rt_calls[RT_METER_GET].opt) {
-		i = rt_be32(b + 0x1c);
+		if ((i = rt_be32(b + 0x1c)) >= 16)
+			return 1;
 		rt_put32(b + 4, sw.mode[i] ? sw.rate[i] : sw.rate[i] & ~7u);
 	} else {
 		if (!sw.loose)
@@ -355,8 +368,12 @@ static long fk_frame(void *ctx, const char *ifname, unsigned char *buf, unsigned
 	(void)ifname;
 	if (cap)
 		buf[0] = 0;
-	*host = 0;
-	return 0;
+	*host = sw.uni > 0;
+	if (sw.uni <= 0 || cap < 14)
+		return 0;
+	sw.uni--;
+	memcpy(buf, mac, 6);
+	return 14;
 }
 
 /* ---- frames ---- */
@@ -558,6 +575,22 @@ static int prio(unsigned i)
 	const uint8_t *e = sw.acl[i].e;
 
 	return rt_be32(e + 0x90) && !rt_be32(e + 0xbc) ? e[0xc0] : -1;
+}
+
+/* What the tests left in dir. */
+static void clear_dir(const char *dir)
+{
+	char p[600];
+	const struct dirent *e;
+	DIR *d = opendir(dir);
+
+	while (d && (e = readdir(d))) {
+		snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+		unlink(p); /* not . and .. */
+	}
+	if (d)
+		closedir(d);
+	rmdir(dir);
 }
 
 static void test_start(void)
@@ -998,6 +1031,37 @@ static void test_dbg(void)
 	fclose(o);
 	CHECK(!*out);
 }
+
+/* The ladder with management lost: steps 4 and 5 are RG's, and leave the
+ * switch's VLANs and PVIDs alone here. */
+static void test_ladder(const char *dir)
+{
+	char d[320], on[340];
+	struct ladder l;
+	FILE *o, *f;
+	int n;
+
+	snprintf(d, sizeof(d), "%s/" DBG_DIR, dir);
+	snprintf(on, sizeof(on), "%s/ladder", d);
+	CHECK(mkdir(d, 0755) == 0 && (f = fopen(on, "w")) && fclose(f) == 0);
+	reset();
+	CHECK(start(0) == 0);
+	sw.loose = 1;
+	sw.uni = 1;
+	ladder_init(&l);
+	o = open_out();
+	for (n = 0; n < 90 && l.st != LD_DONE; n++)
+		ladder_pass(&hw, &l, 1, o);
+	fclose(o);
+	CHECK(strstr(out, "step 2 acl-trap: before rg acl none; after rg acl 0 present"));
+	CHECK(
+	    strstr(out, "step 4 vlan-4009: does not apply to this engine, which has no LAN VLAN"));
+	CHECK(
+	    strstr(out, "step 5 pvid-4009: does not apply to this engine, which has no LAN VLAN"));
+	CHECK(l.st == LD_DONE && strstr(out, "no step restored management"));
+	CHECK(sw.vlan == 0 && sw.rg == 0 && acls() == 2);
+	clear_dir(d);
+}
 #endif
 
 static void test_flood(void)
@@ -1034,22 +1098,6 @@ static void own_devices(const char *dir)
 	}
 }
 
-/* What the tests left in dir. */
-static void clear_dir(const char *dir)
-{
-	char p[600];
-	const struct dirent *e;
-	DIR *d = opendir(dir);
-
-	while (d && (e = readdir(d))) {
-		snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
-		unlink(p); /* not . and .. */
-	}
-	if (d)
-		closedir(d);
-	rmdir(dir);
-}
-
 int main(void)
 {
 	char dir[300];
@@ -1071,6 +1119,7 @@ int main(void)
 	test_show();
 #ifdef ODI_DEBUG
 	test_dbg();
+	test_ladder(dir);
 #endif
 	clear_dir(dir);
 	printf("unit-rtk: %d checks, %d failed\n", checks, fails);

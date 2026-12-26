@@ -482,6 +482,12 @@ int dp_dbg_off(void)
 	return 0;
 }
 
+/* br0's frames are in no VLAN of pf_rtk's. */
+int dp_dbg_lan_vlan(void)
+{
+	return 0;
+}
+
 int dp_dbg_rule_add(const struct hw *h, const unsigned char mac[6], int32_t *id, char *err, size_t cap)
 {
 	struct slot s = { SLOT_DBG, { RTK_RULE_MAC, { 0 }, 0, 0 } };
