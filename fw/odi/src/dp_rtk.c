@@ -19,7 +19,7 @@
 int dp_engine_start(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o)
 {
 	(void)macp;
-	init_step_start(o, "switch and OMCI driver");
+	init_step_start(o, "switch");
 	return apply_storm(c, &h->rt, o) != 0;
 }
 
@@ -31,6 +31,7 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
 	int r, fails = 0;
 
 	(void)safe;
+	init_step_start(o, "OMCI driver");
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
 		fails += init_bad(o, "insmod omcidrv.ko", r);
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/pf_rtk.ko")))
@@ -54,8 +55,12 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
  *
  * The switch has 96 entries. The kernel writes 1 and 3..8; pf_rtk takes free
  * ones from 95 down to 9 and deletes only those it recorded, also on a MIB
- * reset. The MAC's rule goes to 2, ahead of all of theirs, and the ARP rules
- * from 9 up, away from the end pf_rtk starts at. */
+ * reset. The MAC's rule goes to 2, below all of those, and the ARP rules
+ * from 9 up, away from the end pf_rtk starts at. That the lowest entry wins
+ * is not proven. Writers odi leaves out: entry 0 is a proc debug handler's
+ * (80103900), 2 the kernel's own under a flag pf_rtk never passes (8010c418),
+ * and with 9..95 full omci_copyArpToCpu and omci_SetIgmpMldInternalPri look
+ * on for a free one down to 0. */
 #define SLOT_MAC 2
 #define SLOT_ARP 9
 #define ACL_ENTRIES 96
@@ -182,31 +187,38 @@ static int lan_acl_on(const struct hw *h, const char *pfx, FILE *o)
 	return -1;
 }
 
-/* The LAN port's link: the OLT's lock of the UNI (the PPTP's Administrative
- * State) forces it down (mib_EthUni.so, pf_rtl96xx_SetPortState), and the
- * stick with it. pf_rg ignores that lock. 0 it was on, or odi itself has it
- * down (pon.link_drop), 1 on again, -1 failed. */
-static int lan_port_on(const struct hw *h, const char *pfx, FILE *o)
+/* The OLT's lock of the UNI (the PPTP's Administrative State) forces the LAN
+ * port's link down (mib_EthUni.so, pf_rtl96xx_SetPortState), and the stick
+ * with it; pf_rg ignores it. Turning the port on, the OLT's unlock included,
+ * takes the link out of the MAC's force, which a host may need: 4 and up of
+ * LAN_SDS_MODE force it (80181038, 80181104). After an unlock alone only the
+ * register shows that. */
+int dp_port_check(const struct hw *h, FILE *o)
 {
 	struct hw_ro ro = hw_readonly(h);
-	uint32_t en = 1;
+	uint8_t buf[RT_BUF_MAX];
+	uint32_t en = 1, force;
 	char e[48];
 	int rc;
 
 	if (ev_stat.link_dropped)
 		return 0;
-	if (!(rc = ev_port_admin_get(&ro, &en))) {
-		if (en)
-			return 0;
-		if (!(rc = ev_port_admin(h, 1))) {
-			fprintf(o, "%sthe LAN port was off (the OLT locked the UNI): on again\n",
-				pfx);
-			return 1;
-		}
+	if (!(rc = ev_port_admin_get(&ro, &en)) && !en && !(rc = ev_port_admin(h, 1)))
+		fprintf(o, "odi daemon: the LAN port was off (the OLT locked the UNI): on again\n");
+	if (!rc) {
+		rt_enc_reg_get(buf, RTK_LAN_FORCE_REG);
+		rc = rt_do_get(&h->rt.ro, RT_REG_GET, buf);
 	}
-	fprintf(o, "%sthe LAN port's state not checked: %s; failed\n", pfx,
-		rt_strerr(rc, e, sizeof(e)));
-	return -1;
+	if (rc) {
+		fprintf(o, "odi daemon: the LAN port's state not checked: %s; failed\n",
+			rt_strerr(rc, e, sizeof(e)));
+		return -1;
+	}
+	force = rt_dec_reg(buf);
+	if (!force || force & RTK_LAN_FORCE_LINK)
+		return 0;
+	fprintf(o, "odi daemon: the LAN port's MAC force had lost the link\n");
+	return 1;
 }
 
 static struct rtk_rule *slot_new(struct slots *s, uint32_t index, enum rtk_rule_kind kind)
@@ -297,8 +309,7 @@ int dp_mgmt_change(const struct hw *h, const struct cfg *c, int vlan, const char
 int dp_mgmt_check(const struct hw *h, FILE *o)
 {
 	static const char pfx[] = "odi daemon: ";
-	int r = lan_acl_on(h, pfx, o), p = lan_port_on(h, pfx, o);
-	int changed = r > 0 || p > 0, saved = 0, bad = r < 0 || p < 0, valid;
+	int r = lan_acl_on(h, pfx, o), saved = 0, bad = r < 0, valid;
 	struct slots s;
 	unsigned x;
 
@@ -315,7 +326,7 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 	}
 	if (saved)
 		bad |= slots_save(&s, pfx, o);
-	return bad ? -1 : changed || saved;
+	return bad ? -1 : r > 0 || saved;
 }
 
 #ifdef ODI_DEBUG
@@ -336,28 +347,34 @@ int dp_mgmt_present(const struct hw *h)
 /* ---- the switch ---- */
 
 /* Stock startup's branch for IGMP snooping off (4032d0..403338): multicast
- * the switch does not know, IPv4 and IPv6, floods from the PON port, and
+ * the switch does not know, IPv4 and layer 2, floods from the PON port, and
  * IGMP and MLD go on their way. With snooping on stock drops it and leaves
- * the groups to igmpd, which odi does not run. */
+ * the groups to igmpd, which odi does not run. The kernel has a type of its
+ * own for IPv6 (80123414), which stock's startup does not write: odi does,
+ * so that IPv6 multicast passes whatever the switch powers up with. */
 int dp_flood_start(const struct hw *h, FILE *o)
 {
 	static const struct {
 		int type;
 		const char *name;
-	} miss[] = { { RT_LMISS_IPMC, "ip-mcast" }, { 3, "ip6-mcast" } };
+	} miss[] = { { RT_LMISS_IPMC, "ip-mcast" },
+		     { RTK_LMISS_L2MC, "multicast" },
+		     { RTK_LMISS_IP6MC, "ip6-mcast" } };
 	static const enum rtk_call traps[] = { RTK_IGMP_TRAP_SET, RTK_MLD_TRAP_SET };
 	uint8_t buf[RT_BUF_MAX];
 	char e[48];
 	int rc, fails = 0;
 	unsigned k;
 
-	for (k = 0; k < 2; k++) {
+	for (k = 0; k < sizeof(miss) / sizeof(miss[0]); k++) {
 		rt_enc_l2_lmiss_set(buf, RT_PORT_PON, miss[k].type, RT_ACTION_FORWARD);
 		if ((rc = rt_do_set(&h->rt, RT_L2_LMISS_SET, buf))) {
 			fprintf(o, "odi init:   rtk_l2_portLookupMissAction_set %s failed: %s\n",
 				miss[k].name, rt_strerr(rc, e, sizeof(e)));
 			fails++;
 		}
+	}
+	for (k = 0; k < 2; k++) {
 		rtk_enc_mc_trap_set(buf, traps[k], 0);
 		if ((rc = rtk_do_set(&h->rt, traps[k], buf))) {
 			fprintf(o, "odi init:   %s failed: %s\n", rtk_calls[traps[k]].name,

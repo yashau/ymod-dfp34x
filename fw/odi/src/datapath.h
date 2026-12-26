@@ -68,5 +68,12 @@ int dp_learn_drift(const struct cfg *c, const struct rtio *ro);
 #ifdef ODI_DP_STORM_CHECK
 int dp_storm_check(const struct hw *h, const struct cfg *c, FILE *o);
 #endif
+/* ODI_DP_PORT_CHECK (the Makefile): an engine that lets the OLT turn the
+ * host port off. On again, unless pon.link_drop has it off: 0, or 1 when the
+ * MAC's force has lost the link, which apply_port() puts back; -1 not read
+ * or not turned on. */
+#ifdef ODI_DP_PORT_CHECK
+int dp_port_check(const struct hw *h, FILE *o);
+#endif
 
 #endif

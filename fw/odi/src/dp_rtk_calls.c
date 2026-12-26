@@ -159,6 +159,13 @@ int rtk_rule_add(const struct rtio_rw *io, uint32_t index, const struct rtk_rule
 	rt_put32(e + 0x84, RULE_PORTS);
 	rt_put32(e + 0x90, 1); /* the priority: type 0 @0xbc, value @0xc0 */
 	e[0xc0] = prios[r->kind];
+	if (r->kind == RTK_RULE_VLAN) {
+		/* as the kernel's rule for a tagged frame (its entry 6): a
+		 * C-tag (value @0x54, mask @0x58) and no S-tag (@0x5c, @0x60) */
+		rt_put32(e + 0x54, 1);
+		rt_put32(e + 0x58, 1);
+		rt_put32(e + 0x60, 1);
+	}
 	rt_put32(e + 0x98, 1);
 	rt_put32(e + 0xd0, ACT_TRAP);
 	rt_put32(e + 0xfc, 1);

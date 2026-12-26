@@ -1127,6 +1127,10 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 			pass_recovery(h, d, &s, o);
 		}
 		if (n % 10 == 0) {
+#ifdef ODI_DP_PORT_CHECK
+			if (dp_port_check(h, o) > 0)
+				(void)apply_port(&ca, &h->rt, o);
+#endif
 			pass_trap(h, o);
 			pass_storm(h, o);
 			pass_l2(h, o);

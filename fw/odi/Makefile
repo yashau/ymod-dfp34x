@@ -62,8 +62,10 @@ include $(MODELS)/$(MODEL)/model.conf
 # src/board.h and src/datapath.h (dp_<name>.c and dp_<name>_*.c) for this model
 BOARD_SRC = src/board_$(MODEL_BOARD).c
 DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
-# pf_rtk clears odi's storm meters (dp_storm_check)
-DP_DEF = $(if $(filter rtk,$(MODEL_DATAPATH)),-DODI_DP_STORM_CHECK)
+# pf_rtk lets the OLT clear odi's storm meters (dp_storm_check) and turn the
+# host port off (dp_port_check)
+DP_CHECKS = -DODI_DP_STORM_CHECK -DODI_DP_PORT_CHECK
+DP_DEF = $(if $(filter rtk,$(MODEL_DATAPATH)),$(DP_CHECKS))
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
 	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
 
@@ -174,7 +176,7 @@ unit: $(UNIT_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 # the shared code with it in this model's datapath's place.
 RTK_SRC = src/dp_rtk.c $(sort $(wildcard src/dp_rtk_*.c))
 UNIT_RTK_SRC = $(filter-out $(DATAPATH_SRC),$(LIB)) $(RTK_SRC) src/hw_linux.c tests/unit_rtk.c
-RTK_DEF = $(filter-out $(DP_DEF),-DODI_DP_STORM_CHECK)
+RTK_DEF = $(filter-out $(DP_DEF),$(DP_CHECKS))
 # what the analysers do not see in this model's build
 RTK_C = $(RTK_SRC) src/apply.c src/daemon.c tests/unit_rtk.c
 unit-rtk: $(UNIT_RTK_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)

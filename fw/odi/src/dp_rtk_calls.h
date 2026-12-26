@@ -18,6 +18,11 @@ enum rtk_call {
 extern const struct rtcall rtk_calls[RTK_NCALLS];
 int rtk_do_set(const struct rtio_rw *io, enum rtk_call c, const uint8_t *buf);
 
+/* Which of the LAN port's MAC settings are forced, a bit each: 0 none, 0xfff
+ * all. rtk_port_macForceAbilityState_get answers 1 for any. */
+#define RTK_LAN_FORCE_REG 0xbb0001b4u
+#define RTK_LAN_FORCE_LINK 0x10u
+
 /* The count (more than rt_dec_devinfo_learn_max is refused), and what happens to a frame from a MAC beyond it. */
 enum { RTK_LEARN_FORWARD, RTK_LEARN_DROP };
 void rtk_enc_l2_limit_set(uint8_t *buf, int port, uint32_t count);
@@ -27,6 +32,9 @@ void rtk_enc_l2_limact_set(uint8_t *buf, int port, uint32_t action);
 void rtk_enc_acl_state_set(uint8_t *buf, int port, int on);
 /* The template of RTK_RULE_VLAN. */
 void rtk_enc_acl_tmpl_set(uint8_t *buf);
+/* Types of rtk_l2_portLookupMissAction_set beside rtdrv.h's IPv4 one: the
+ * kernel's 1 is unicast and 2, broadcast, it refuses. */
+enum { RTK_LMISS_L2MC = 3, RTK_LMISS_IP6MC = 4 };
 /* RTK_IGMP_TRAP_SET, RTK_MLD_TRAP_SET. */
 void rtk_enc_mc_trap_set(uint8_t *buf, enum rtk_call c, int on);
 

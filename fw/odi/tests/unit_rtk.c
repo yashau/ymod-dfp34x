@@ -1,9 +1,12 @@
 /* dp_rtk.c against a fake switch and pf_rtk.ko: what the 2C3's kernel does
  * with the calls, as read from its code. RG's calls answer -1, as there. */
+#include <dirent.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 #include "../src/apply.h"
+#include "../src/boot.h"
+#include "../src/ctl.h"
 #include "../src/datapath.h"
 #include "../src/dp_rtk_calls.h"
 #include "../src/events.h"
@@ -29,17 +32,49 @@ static struct {
 	uint32_t list;
 	uint32_t tmpl[7][8];
 	uint32_t aclon[4];
-	uint32_t off; /* the LAN port's enable, 0 */
+	uint32_t force;             /* the LAN port's MAC force, register 0x1b4 */
+	uint32_t ab[RT_MACAB_WORDS]; /* and what it forces */
 	uint32_t limit, limact;
 	uint32_t rate[16], mode[16];
 	uint32_t storm_on[4][4];
-	uint32_t miss[4][4], trap[2];
+	uint32_t miss[4][5], trap[2];
 	unsigned rg, nset;
 	int refuse; /* this set's number answers -1 */
 	int deaf;   /* every get answers -1 */
 	int noko;   /* insmod fails */
+	int loose;  /* calls the fake does not know just fail: the daemon's */
 	char log[256];
+	/* odi daemon's passes, and what the OLT does in the third */
+	int pass, lock, unlock;
 } sw;
+
+/* rtk_port_adminEnable_set, as pf_rtk calls it for the OLT: off forces the
+ * link down, on takes the link out of the force and leaves it as it is. */
+static void port_admin(int on)
+{
+	if (on) {
+		sw.force &= ~0x10u;
+	} else {
+		sw.force |= 0x10;
+		sw.ab[RT_MA_LINK] = 0;
+	}
+}
+
+static int port_off(void)
+{
+	return sw.force & 0x10 && !sw.ab[RT_MA_LINK];
+}
+
+/* LAN_SDS_MODE: 4 and up force the MAC, the others leave it. */
+static void sds_mode(int mode)
+{
+	if (mode < 4)
+		return;
+	memset(sw.ab, 0, sizeof(sw.ab));
+	sw.ab[RT_MA_SPEED] = mode == 7 ? RT_SPEED_1000 : RT_SPEED_2500;
+	sw.ab[RT_MA_DUPLEX] = sw.ab[RT_MA_LINK] = 1;
+	sw.force = 0xfff;
+}
 
 /* pf_rtl96xx_InitPlatform and the kernel's rtk_switch_system_init. */
 static void pf_rtk_load(void)
@@ -139,7 +174,12 @@ static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 		memset(&sw.acl[rt_be32(b + 0x158)], 0, sizeof(sw.acl[0]));
 		return 0;
 	case 10227: sw.aclon[rt_be32(b + 0x15c)] = rt_be32(b + 0x164); return 0;
-	case 11439: sw.off = !rt_be32(b + 0x18); return 0;
+	case 11439: port_admin(rt_be32(b + 0x18) != 0); return 0;
+	case 11445:
+		for (i = 0; i < RT_MACAB_WORDS; i++)
+			sw.ab[i] = rt_be32(b + 0xcc + 4 * (size_t)i);
+		return 0;
+	case 11446: sw.force = rt_be32(b + 0x18) ? 0xfff : 0; return 0;
 	case 10827:
 		if (rt_be32(b + 0x34) || rt_be32(b + 0x2c) > LEARN_MAX)
 			return 1;
@@ -162,7 +202,8 @@ static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 	} else if (opt == rt_calls[RT_STORM_PORT_SET].opt) {
 		sw.storm_on[rt_be32(b)][rt_be32(b + 0x18)] = rt_be32(b + 0xc);
 	} else if (opt != rt_calls[RT_STORM_IDX_SET].opt) {
-		bad("a set the fake does not know");
+		if (!sw.loose)
+			bad("a set the fake does not know");
 		return -1;
 	}
 	return 0;
@@ -197,12 +238,20 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 0x160, LEARN_MAX);
 		rt_put32(b + 0xb4, 16); /* share meters */
 	} else if (opt == 11442) {
-		rt_put32(b + 0x18, !sw.off);
+		rt_put32(b + 0x18, !port_off());
+	} else if (opt == 11451) {
+		rt_put32(b + 0x18, sw.force != 0);
+	} else if (opt == 11450) {
+		for (i = 0; i < RT_MACAB_WORDS; i++)
+			rt_put32(b + 0xcc + 4 * (size_t)i, sw.ab[i]);
+	} else if (opt == 12822 && rt_be32(b) == 0xbb0001b4u) {
+		rt_put32(b + 4, sw.force);
 	} else if (opt == rt_calls[RT_METER_GET].opt) {
 		i = rt_be32(b + 0x1c);
 		rt_put32(b + 4, sw.mode[i] ? sw.rate[i] : sw.rate[i] & ~7u);
 	} else {
-		bad("a get the fake does not know");
+		if (!sw.loose)
+			bad("a get the fake does not know");
 		return -1;
 	}
 	return 0;
@@ -226,10 +275,78 @@ static const char *br0_mac;
 static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long cap)
 {
 	(void)ctx;
+	if (sw.loose && strcmp(path, "/sys/class/net/br0/address") != 0)
+		return -2;
 	CHECK_STR(path, "/sys/class/net/br0/address");
 	if (!br0_mac)
 		return -2;
 	return snprintf(buf, cap, "%s\n", br0_mac);
+}
+
+static int fk_write_proc(void *ctx, const char *path, const char *data)
+{
+	size_t n = strlen(sw.log);
+
+	(void)ctx;
+	if (strcmp(path, "/proc/lan_sds/lan_sds_cfg") != 0)
+		return -2;
+	snprintf(sw.log + n, sizeof(sw.log) - n, "sds %s ", data);
+	sds_mode((int)strtol(data, NULL, 10));
+	return 0;
+}
+
+static int fk_find_pid(void *ctx, const char *comm)
+{
+	(void)ctx;
+	(void)comm;
+	return 0;
+}
+
+static int fk_bridge(void *ctx, const char *br, const char *port, const unsigned char *m, char *err,
+		     unsigned cap)
+{
+	(void)ctx;
+	(void)br;
+	(void)port;
+	(void)m;
+	snprintf(err, cap, "none here");
+	return -1;
+}
+
+static int fk_set_mac(void *ctx, const char *ifname, const unsigned char *m, char *err, unsigned cap)
+{
+	return fk_bridge(ctx, NULL, ifname, m, err, cap);
+}
+
+/* odi daemon calls this once a pass, after its checks. */
+static long fk_sfp_app(void *ctx, unsigned char *buf, unsigned long cap)
+{
+	(void)ctx;
+	if (cap)
+		buf[0] = 0;
+	if (++sw.pass == 3) {
+		if (sw.lock)
+			port_admin(0);
+		if (sw.unlock)
+			port_admin(1);
+	}
+	return 0;
+}
+
+static long long fk_clock(void *ctx)
+{
+	(void)ctx;
+	return 0;
+}
+
+static long fk_frame(void *ctx, const char *ifname, unsigned char *buf, unsigned long cap, int *host)
+{
+	(void)ctx;
+	(void)ifname;
+	if (cap)
+		buf[0] = 0;
+	*host = 0;
+	return 0;
 }
 
 /* ---- frames ---- */
@@ -241,6 +358,20 @@ static const unsigned char bcast[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 static uint32_t frame_be16(const uint8_t *f, unsigned at)
 {
 	return (uint32_t)f[at] << 8 | f[at + 1];
+}
+
+/* The tag a frame with a VID has. */
+enum tag { CTAG, STAG };
+static enum tag tag;
+
+/* The entry's care for a tag: its value and mask, for the C-tag at 0x54 and
+ * for the S-tag at 0x5c. */
+static int tags_are(const uint8_t *e, int vid)
+{
+	int ctag = vid && tag == CTAG, stag = vid && tag == STAG;
+
+	return (!rt_be32(e + 0x58) || !!rt_be32(e + 0x54) == ctag) &&
+	       (!rt_be32(e + 0x60) || !!rt_be32(e + 0x5c) == stag);
 }
 
 static int field_is(const uint8_t *fld, const uint8_t *f, int vid, int arp)
@@ -282,7 +413,7 @@ static int trapped_by(unsigned port, const unsigned char *to, int vid, uint32_t 
 		const struct entry *a = &sw.acl[i];
 
 		if (!rt_be32(a->e + 0xfc) || !(rt_be32(a->e + 0x84) & 1u << port) ||
-		    !rt_be32(a->e + 0x98) || rt_be32(a->e + 0xd0) != 3)
+		    !rt_be32(a->e + 0x98) || rt_be32(a->e + 0xd0) != 3 || !tags_are(a->e, vid))
 			continue;
 		for (k = 0; k < a->nf && field_is(a->f[k], f, vid, arp); k++)
 			;
@@ -341,6 +472,14 @@ static void reset(void)
 	hw.rt.set = fk_set;
 	hw.insmod = fk_insmod;
 	hw.read_file = fk_read_file;
+	hw.write_proc = fk_write_proc;
+	hw.find_pid = fk_find_pid;
+	hw.bridge = fk_bridge;
+	hw.set_mac = fk_set_mac;
+	hw.sfp_app_recv = fk_sfp_app;
+	hw.frame_recv = fk_frame;
+	hw.clock_now = fk_clock;
+	tag = CTAG;
 }
 
 static void set(struct cfg *cf, const char *key, const char *val)
@@ -382,6 +521,15 @@ static int check(void)
 	return r;
 }
 
+static int port(void)
+{
+	FILE *o = open_out();
+	int r = dp_port_check(&hw, o);
+
+	fclose(o);
+	return r;
+}
+
 static int storm(void)
 {
 	FILE *o = open_out();
@@ -412,6 +560,8 @@ static void test_start(void)
 	CHECK(dp_modules_start(&hw, 0, o) == 0);
 	fclose(o);
 	CHECK_STR(sw.log, "omcidrv.ko pf_rtk.ko ");
+	/* a boot step each */
+	CHECK(!strncmp(out, "odi init: switch\n", 17) && strstr(out, "\nodi init: OMCI driver\n"));
 	CHECK(sw.rate[13] == 1000 && sw.mode[13] == 1 && sw.rate[15] == 5000);
 	CHECK(sw.storm_on[0][RT_STORM_BC] && sw.storm_on[2][RT_STORM_BC]);
 
@@ -464,6 +614,14 @@ static void test_mgmt(void)
 	CHECK(trapped(0, bcast, 0, IP(198, 51, 100, 1)) == 11);
 	CHECK(trapped_by(0, bcast, 100, IP(10, 0, 2, 1), 0) == -1);
 	CHECK(strstr(out, "ARP for 10.0.2.1 on VLAN 100"));
+	/* the VID counts in a C-tag alone; br0's MAC with any */
+	tag = STAG;
+	CHECK(trapped(0, bcast, 100, IP(10, 0, 2, 1)) == -1 && trapped(0, mac, 100, 0) == 2);
+	tag = CTAG;
+	/* and as the kernel's own rule for a tagged frame has it */
+	CHECK(rt_be32(sw.acl[9].e + 0x54) == 1 && rt_be32(sw.acl[9].e + 0x58) == 1);
+	CHECK(rt_be32(sw.acl[9].e + 0x5c) == 0 && rt_be32(sw.acl[9].e + 0x60) == 1);
+	CHECK(rt_be32(sw.acl[10].e + 0x58) == 0 && rt_be32(sw.acl[2].e + 0x58) == 0);
 	CHECK(check() == 0);
 
 	/* another rule in a slot: the next free one, and the check knows */
@@ -548,22 +706,6 @@ static void test_mgmt_check(void)
 	CHECK(dp_mgmt_present(&hw) == 1);
 #endif
 
-	/* the OLT locks the UNI: the port is on again, but not while odi's
-	 * own link drop has it down */
-	sw.off = 1;
-	CHECK(check() == 1 && !sw.off);
-	CHECK(strstr(out, "the LAN port was off (the OLT locked the UNI): on again"));
-	CHECK(check() == 0 && !*out);
-	sw.off = 1;
-	ev_stat.link_dropped = 1;
-	CHECK(check() == 0 && sw.off);
-	ev_stat.link_dropped = 0;
-	sw.nset = 0;
-	sw.refuse = 1;
-	CHECK(check() == -1 && sw.off && strstr(out, "the LAN port's state not checked"));
-	sw.refuse = 0;
-	CHECK(check() == 1 && !sw.off);
-
 	/* a rule gone comes back */
 	memset(&sw.acl[9], 0, sizeof(sw.acl[9]));
 #ifdef ODI_DEBUG
@@ -594,6 +736,93 @@ static void test_mgmt_check(void)
 	sw.refuse = 0;
 	sw.deaf = 1;
 	CHECK(check() == -1);
+}
+
+static void test_port(void)
+{
+	/* nothing forced: the OLT locks the UNI, and the port is on again */
+	reset();
+	CHECK(port() == 0 && !*out);
+	port_admin(0);
+	CHECK(port_off() && port() == 0 && !port_off());
+	CHECK_STR(out, "odi daemon: the LAN port was off (the OLT locked the UNI): on again\n");
+	CHECK(port() == 0 && !*out);
+
+	/* not while odi's own link drop has it down */
+	port_admin(0);
+	ev_stat.link_dropped = 1;
+	CHECK(port() == 0 && port_off());
+	ev_stat.link_dropped = 0;
+	sw.nset = 0;
+	sw.refuse = 1;
+	CHECK(port() == -1 && port_off() && strstr(out, "the LAN port's state not checked"));
+	sw.refuse = 0;
+	CHECK(port() == 0 && !port_off());
+	sw.deaf = 1;
+	CHECK(port() == -1);
+
+	/* forced: the link has left the force, also after an unlock alone */
+	reset();
+	sds_mode(7);
+	CHECK(port() == 0 && !*out);
+	port_admin(1);
+	CHECK(port() == 1);
+	CHECK_STR(out, "odi daemon: the LAN port's MAC force had lost the link\n");
+	sds_mode(7);
+	port_admin(0);
+	CHECK(port() == 1 && !port_off());
+}
+
+/* odi daemon for so many passes, on the config in text; the OLT locks or
+ * unlocks the UNI in the third. */
+static void daemon_run(const char *text, int mode, int lock, int unlock, int passes)
+{
+	static const int left[] = { P_RECOVERY, P_HOSTFORCE, P_SDSST, P_SDS, P_APPLIED };
+	FILE *o = open_out();
+	unsigned k;
+
+	for (k = 0; k < sizeof(left) / sizeof(left[0]); k++)
+		unlink(odi_path(left[k]));
+	reset();
+	CHECK(atomic_write(odi_path(P_APPLIED), text, strlen(text)) >= 0);
+	sds_mode(mode);
+	/* as odi init */
+	CHECK(load_running(&c) == 0 && port_snapshot(&hw.rt.ro, o) == 0);
+	if (port_forced(&c))
+		CHECK(apply_port(&c, &hw.rt, o) == 0);
+	sw.loose = 1;
+	sw.lock = lock;
+	sw.unlock = unlock;
+	CHECK(odi_daemon(&hw, passes, o) == 0 && sw.pass == passes);
+	fclose(o);
+}
+
+/* A host may link only in a mode that forces the MAC: the OLT's lock or
+ * unlock of the UNI does not end that, and the SerDes is left alone. */
+static void test_port_force(void)
+{
+	static const char fixed[] = "[host]\nsds_mode = \"sgmii-force\"\n";
+	static const char slow[] = "[host]\nsds_mode = \"1000base-x\"\nspeed = \"100\"\n";
+	int lock, unlock;
+
+	for (lock = 0; lock < 2; lock++) {
+		for (unlock = !lock; unlock < 2; unlock++) {
+			daemon_run(fixed, 7, lock, unlock, 9);
+			CHECK(port_off() == !unlock);
+			CHECK(unlock ? sw.force == 0xfef : sw.force == 0xfff);
+			daemon_run(fixed, 7, lock, unlock, 10);
+			CHECK(sw.force == 0xfff && sw.ab[RT_MA_LINK] == 1 && !*sw.log);
+			CHECK(sw.ab[RT_MA_SPEED] == RT_SPEED_1000);
+			/* the search's mode, which it wrote at its start */
+			daemon_run("[host]\nsds_try_2g5 = 60\n", 0, lock, unlock, 10);
+			CHECK(sw.force == 0xfff && sw.ab[RT_MA_LINK] == 1);
+			CHECK_STR(sw.log, "sds 6 ");
+			/* host.speed forces in any mode */
+			daemon_run(slow, 0, lock, unlock, 10);
+			CHECK(sw.force == 0xfff && sw.ab[RT_MA_LINK] == 1);
+			CHECK(sw.ab[RT_MA_SPEED] == RT_SPEED_100 && !*sw.log);
+		}
+	}
 }
 
 static void test_learn(void)
@@ -689,16 +918,49 @@ static void test_flood(void)
 	FILE *o;
 
 	reset();
-	sw.miss[2][0] = sw.miss[2][3] = 1;
+	sw.miss[2][0] = sw.miss[2][1] = sw.miss[2][3] = sw.miss[2][4] = 1;
 	sw.trap[0] = sw.trap[1] = 1;
 	o = open_out();
 	CHECK(dp_flood_start(&hw, o) == 0);
-	CHECK(sw.miss[2][0] == 0 && sw.miss[2][3] == 0 && !sw.trap[0] && !sw.trap[1]);
+	/* IPv4, layer 2 and IPv6 multicast; unicast (1) is not odi's */
+	CHECK(sw.miss[2][0] == 0 && sw.miss[2][3] == 0 && sw.miss[2][4] == 0);
+	CHECK(sw.miss[2][1] == 1 && !sw.trap[0] && !sw.trap[1]);
 	sw.refuse = -1;
 	CHECK(dp_flood_start(&hw, o) == 1);
 	fclose(o);
-	CHECK(strstr(out, "ip6-mcast failed") &&
+	CHECK(strstr(out, " ip-mcast failed") && strstr(out, " multicast failed") &&
+	      strstr(out, " ip6-mcast failed") &&
 	      strstr(out, "rtk_trap_mldCtrlPkt2CpuEnable_set failed"));
+}
+
+/* The daemon's devices: files of dir's, never the host's own. */
+static void own_devices(const char *dir)
+{
+	static const char *const dev[] = { "ODI_DEVLOG", "ODI_PROCKMSG", "ODI_DEVKMSG" };
+	char p[320];
+	unsigned k;
+
+	for (k = 0; k < sizeof(dev) / sizeof(dev[0]); k++) {
+		snprintf(p, sizeof(p), "%s/%s", dir, dev[k]);
+		if (setenv(dev[k], p, 1))
+			abort();
+	}
+}
+
+/* What the tests left in dir. */
+static void clear_dir(const char *dir)
+{
+	char p[600];
+	const struct dirent *e;
+	DIR *d = opendir(dir);
+
+	while (d && (e = readdir(d))) {
+		snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+		unlink(p); /* not . and .. */
+	}
+	if (d)
+		closedir(d);
+	rmdir(dir);
 }
 
 int main(void)
@@ -707,17 +969,19 @@ int main(void)
 	const char *t = getenv("TMPDIR");
 
 	snprintf(dir, sizeof(dir), "%s/unit-rtk.XXXXXX", t ? t : "/var/tmp");
-	if (!mkdtemp(dir) || setenv("ODI_RUN_DIR", dir, 1))
+	if (!mkdtemp(dir) || setenv("ODI_RUN_DIR", dir, 1) || setenv("ODI_CONFIG_DIR", dir, 1))
 		return 2;
+	own_devices(dir);
 	test_start();
 	test_mgmt();
 	test_mgmt_change();
 	test_mgmt_check();
+	test_port();
+	test_port_force();
 	test_learn();
 	test_storm();
 	test_flood();
-	unlink(odi_path(P_RGLAN));
-	rmdir(dir);
+	clear_dir(dir);
 	printf("unit-rtk: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }
