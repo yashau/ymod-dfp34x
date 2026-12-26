@@ -485,7 +485,7 @@ def check_rates(case, sets, mask):
 
 
 def test_rate_limiter_pir(path, elfmod):
-    """dot1_rate_limiter_drv_cfg_handler (0x2508), op 4 (set), with three
+    """dot1_rate_limiter_drv_cfg_handler, op 4 (set), with three
     Traffic Descriptor rows per call: what omci_wrapper_setDot1RateLimiter
     gets for each (port mask, type, rate, burst)."""
     rows, sets = {}, []
@@ -554,23 +554,26 @@ def test_ext_vlan_off(path, elfmod):
 
 
 def test_libomci_mib(path, elfmod):
-    """libomci_mib.so, both of its hunks; each part runs, and all their
+    """libomci_mib.so: the rates and the pvid rule; each part runs, and all their
     faults are reported together.
 
-    A: omci_update_dot1_rate_limiter_port_mask (0x28b64) as
+    A: omci_update_dot1_rate_limiter_port_mask as
     mib_MacBriPortCfgData.so calls it when a UNI joins bridge 1 (new mask
     0x1, old 0), with one ME 298 row whose three Traffic Descriptor rows
     are each case of RATE_CASES: what omci_wrapper_setDot1RateLimiter gets.
 
-    B: omci_UpdateTrafficRuleByManual (0x27d38) with PrivateVlanCfg Manual
+    B: omci_UpdateTrafficRuleByManual with PrivateVlanCfg Manual
     and Tagging (vlan.mode pvid) on a bidirectional VID filter rule; its
     rule (the kernel's OMCI_VLAN_OPER_ts is the rule's 124 bytes at +20)
-    then goes through the stock pf_rg.ko (lib/modules; the pf-rg-untag
-    copy differs only in omci_MaintainVlanTable): the downstream rule
-    omci_SetUsRuleInvert2Ds makes of it must remove the tag
-    (omci_SetClassifyDsAct: RG's UNTAG), and the upstream classifier
-    (omci_SetClassifyUsRule, omci_SetClassifyUsAct) must get the same
-    entry as from the rule with the filter C pri left as it was.
+    then goes through the model's stock pf_rg.ko or pf_rtk.ko (lib/modules;
+    the pf-rg-untag copy differs only in omci_MaintainVlanTable): the
+    downstream rule omci_SetUsRuleInvert2Ds makes of it must remove the tag
+    (omci_SetClassifyDsAct: RG's UNTAG, pf_rtk's "Delete"), and the upstream
+    classifier (omci_SetClassifyUsRule, omci_SetClassifyUsAct) must get the
+    same entry as from the rule with the filter C pri left as it was.
+    The 2C3's libomci also rewrites a rule that filters no VID, for any
+    ManualTagVid: the same must hold for it. B holds for the 2C3's stock
+    library too (its patch has only the hunks of A).
 
     auto: the same function with any other PrivateVlanCfg, or a rule of
     another VID, leaves the rule as it was."""
@@ -641,9 +644,9 @@ def _lm_manual(path, elfmod, cfg, rule):
 def _lm_rule(pri, vid):
     """A bidirectional (+16 = 3) rule filtering C-VID vid (C filter mode
     +52 = 8) with p-bit index pri, as omci_GenVlanFilterRulePerIngress
-    makes it."""
+    makes it; vid 0: one that filters no tag (S and C filter mode 1)."""
     b = bytearray(RULE)
-    for o, v in ((16, 3), (CPRI, pri), (CPRI + 4, vid), (52, 8)):
+    for o, v in ((16, 3), (CPRI, pri), (CPRI + 4, vid)) + (((52, 8),) if vid else ((48, 1), (52, 1))):
         struct.pack_into(">I", b, o, v)
     return bytes(b)
 
@@ -652,11 +655,19 @@ def _lm_cfg(manual, tagging, vid, pri):
     return struct.pack(">xxBBHH", manual, tagging, vid, pri)
 
 
-def _lm_pf_rg(elfmod, us):
-    """us: a kernel OMCI_VLAN_OPER_ts; the stock pf_rg's downstream
-    (sTagAct, cTagAct of the inverted rule, cvlanTagIfDecision of its
-    classify entry) and its upstream classify entry's bytes."""
-    path = os.path.join(ROOT, "lib/modules/pf_rg.ko")
+def _lm_rtk():
+    """Whether the root's forwarding module is pf_rtk.ko (else pf_rg.ko)."""
+    return os.path.exists(os.path.join(ROOT, "lib/modules/pf_rtk.ko"))
+
+
+def _lm_pf(elfmod, us):
+    """us: a kernel OMCI_VLAN_OPER_ts; the stock forwarding module's
+    downstream (sTagAct, cTagAct of the inverted rule, what its classify
+    entry does with the C tag: "untag", or what else) and its upstream
+    classify entry's bytes."""
+    rtk = _lm_rtk()
+    path = os.path.join(ROOT, "lib/modules", "pf_rtk.ko" if rtk else "pf_rg.ko")
+    fields = []
 
     def memset(m):
         m.u.mem_write(m.r("a0"), bytes([m.r("a1") & 0xff]) * m.r("a2"))
@@ -671,28 +682,44 @@ def _lm_pf_rg(elfmod, us):
         m.u.mem_write(m.r("a0"), bytes(m.u.mem_read(m.r("a1"), m.r("a2"))))
         return m.r("a0")
 
-    imports = {"memset": memset, "memcmp": memcmp, "memcpy": memcpy, "gDrvCtrl": 4}
+    def field_add(m):           # rtk_classify_field_add(entry, field: 12 bytes)
+        fields.append(bytes(m.u.mem_read(m.r("a1"), 12)))
+        return 0
+
+    imports = {"memset": memset, "memcmp": memcmp, "memcpy": memcpy, "gDrvCtrl": 4,
+               "rtk_classify_field_add": field_add}
     m, _, _, sym = load_ko_section(path, elfmod, ".text.omci_SetUsRuleInvert2Ds", imports)
     ua, da = m.alloc(OPER_SIZE, us), m.alloc(OPER_SIZE)
     m.call(sym["omci_SetUsRuleInvert2Ds"], [da, ua])
     dcf = m.alloc(512)
     m.call(sym["omci_SetClassifyDsAct"], [da, 0x1, dcf])
-    ds = (m.rd32(da + 40), m.rd32(da + 64), m.rd32(dcf + 68))
+    if rtk:                     # the C action at +12, named by the module's own table
+        name = emu_cstr(m, m.rd32(sym["diagStr_dsCtagAction"] + 4 * m.rd32(dcf + 12)))
+        cdec = "untag" if name == "Delete" else name
+    else:                       # RG's cvlanTagIfDecision: 4 is UNTAG
+        cdec = "untag" if m.rd32(dcf + 68) == 4 else "decision %d" % m.rd32(dcf + 68)
+    ds = (m.rd32(da + 40), m.rd32(da + 64), cdec)
     ucf, cnt = m.alloc(512), m.alloc(16)
     m.call(sym["omci_SetClassifyUsRule"], [ua, 0, ucf, cnt])
-    m.call(sym["omci_SetClassifyUsAct"], [ua, 0x1, ucf])
-    return ds, bytes(m.u.mem_read(ucf, 512)) + bytes(m.u.mem_read(cnt, 16))
+    if rtk:
+        check(fields, "pf_rtk's upstream classify entry has no field")
+        uact = m.alloc(512)     # pf_rtk's action is a struct of its own
+    else:
+        uact = ucf
+    m.call(sym["omci_SetClassifyUsAct"], [ua, 0x1, uact])
+    return ds, b"".join([bytes(m.u.mem_read(a, n)) for a, n in ((ucf, 512), (uact, 512), (cnt, 16))] + fields)
 
 
 def _lm_pvid(path, elfmod):
-    REMOVE, UNTAG = 2, 4                    # pf_rg's vlanAct; RG's C decision
+    REMOVE = 2                              # the forwarding module's vlanAct
     out = []
-    for idx, mpri in ((0, 0), (5, 5), (3, 0)):
-        base = _lm_rule(idx, 66)
+    cases = [(0, 0, 66), (5, 5, 66), (3, 0, 66)] + ([(0, 0, 0)] if _lm_rtk() else [])
+    for idx, mpri, vid in cases:
+        base = _lm_rule(idx, vid)
         rc, rule = _lm_manual(path, elfmod, _lm_cfg(1, 1, 66, mpri), base)
-        what = "B: p-bit index %d, ManualTagPri %d" % (idx, mpri)
+        what = "B: filter VID %d, p-bit index %d, ManualTagPri %d" % (vid, idx, mpri)
         check(rc == 0, "%s: returned %d, want 0" % (what, rc))
-        # the stock upstream rewrite (0x27e18..0x27e54): untagged in (S, C
+        # the stock upstream rewrite: untagged in (S, C
         # filter 4), filter mode 5, S transparent (4), C add (1) with
         # {ManualTagPri, 66}, one tag out {ManualTagPri, 66}
         want = bytearray(base)
@@ -703,13 +730,13 @@ def _lm_pvid(path, elfmod):
         got[CPRI:CPRI + 4] = base[CPRI:CPRI + 4]
         check(got == want, "%s: the rule differs from the stock rewrite beyond its filter C pri" % what)
         oper = rule[OPER:OPER + OPER_SIZE]
-        (sact, cact, cdec), us = _lm_pf_rg(elfmod, oper)
-        _, us_stock = _lm_pf_rg(elfmod, bytes(want[OPER:OPER + OPER_SIZE]))
+        (sact, cact, cdec), us = _lm_pf(elfmod, oper)
+        _, us_stock = _lm_pf(elfmod, bytes(want[OPER:OPER + OPER_SIZE]))
         check(us == us_stock, "%s: the upstream classify entry is not the stock rule's" % what)
-        check((sact, cact, cdec) == (REMOVE, REMOVE, UNTAG),
-              "%s: downstream S %d C %d, C decision %d; want S %d C %d (remove), decision %d (untag)"
-              % (what, sact, cact, cdec, REMOVE, REMOVE, UNTAG))
-        out.append("%d/%d: ds %d/%d %d" % (idx, mpri, sact, cact, cdec))
+        check((sact, cact, cdec) == (REMOVE, REMOVE, "untag"),
+              "%s: downstream S %d C %d, C tag: %s; want S %d C %d (remove), untag"
+              % (what, sact, cact, cdec, REMOVE, REMOVE))
+        out.append("%d/%d/%d: ds %d/%d %s" % (vid, idx, mpri, sact, cact, cdec))
     return "B: " + ", ".join(out) + ", upstream as stock"
 
 
@@ -725,7 +752,7 @@ def _lm_auto(path, elfmod):
 
 
 def test_omci_no_settime(path, elfmod):
-    """omci_app's OMCI_OnSync (0x410ca0), the handler of G.988's
+    """omci_app's OMCI_OnSync, the handler of G.988's
     Synchronize time (message type 24), with a message whose contents
     (msg+16) are 2026-12-20 19:00:08: the clock is never set, and the
     OLT gets the response stock gives when it set the clock (the PM
@@ -793,7 +820,7 @@ def emu_cstr(m, addr, maxlen=4096):
 
 
 def test_olt_no_remote_cmd(path, elfmod):
-    """onu_remote_dbg_drv_cfg_handler (0x2658) with the OLT setting the ONU
+    """onu_remote_dbg_drv_cfg_handler with the OLT setting the ONU
     Remote Debug ME's Command attribute: the stock plugin hands the OLT's
     text to popen, the patched one runs nothing and returns 0.
 

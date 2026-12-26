@@ -40,6 +40,7 @@ On every model; what one stick does differently is in its page.
 | [design/rtdrv.md](design/rtdrv.md) | RTDRV sockopt calls and `/proc` interfaces in place of `diag` |
 | [design/coverage.md](design/coverage.md) | which stock settings and functions `odi.toml` covers |
 | [design/models.md](design/models.md) | what differs between stick models |
+| [models/dfp-34x-2c3/patches.md](models/dfp-34x-2c3/patches.md) | the byte patches for the DFP-34X-2C3, which is not supported |
 | [design/decisions.md](design/decisions.md) | the owner's decisions |
 | [design/stick-tests.md](design/stick-tests.md) | what only a stick can settle, and how to test on one |
 | [fw/README.md](../fw/README.md) | building, versioning, checks, image assembly, adding a model |
