@@ -369,7 +369,7 @@ has '^l2 br0 vid 1 fid 1: ' "$F2"
 has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$F2"
 has '^rg-acl 0 weight=500 fields=0x0/0x81 ports=0x1 ' "$F2"
 # the daemon's trap lines: in the boot log, and new ones in the window
-has '\] daemon: the management trap is gone from RG; added again$' "$D/boot-2.log"
+has '\] daemon: the management trap is gone; added again$' "$D/boot-2.log"
 has '\] daemon: the management trap did not stay after 3 tries; no longer checked$' "$D/boot-2.log"
 c=$(grep -c '^daemon .*management trap is gone from RG' "$F2")
 if [ "$c" = 3 ]; then ok; else bad "$c trap-gone lines in the fast window, want 3"; fi

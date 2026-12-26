@@ -84,7 +84,7 @@ built as the OLT gives them. With ME 171 detached, the LAN port's rule is
 the ANI side's VLAN filter (ME 84), whose filter C-VID is exactly what the
 check above compares: the OLT's PON VID (seen on a stick, Calix line). The OLT's VID is taken only from a
 single VID. Several VIDs, no rule, a rule that passes untagged frames as
-is, or a VID that is `management.vlan` or one of RG's (4000..4002, 4005,
+is, or a VID that is `management.vlan` or reserved (4000..4002, 4005,
 4009, 4012..4017) leave the last known VID in place.
 
 **Changing it live** (verified, static, 2IY3 addresses): `omcicli set

@@ -264,10 +264,12 @@ void at_publish(const struct at_head *h, long long now)
 					      items[id].since, items[id].text);
 	if (wrote >= 0 && now >= wrote && now - wrote < AT_PUBLISH && !strcmp(b, last))
 		return;
-	memcpy(last, b, o + 1);
 	t = snprintf(b + o, sizeof(b) - o, "t %lld\n", now);
-	if (atomic_write(odi_path(P_ATTN), b, o + (size_t)t) >= 0)
-		wrote = now;
+	if (atomic_write(odi_path(P_ATTN), b, o + (size_t)t) < 0)
+		return; /* last and wrote are the file's: the next pass tries again */
+	b[o] = 0;
+	memcpy(last, b, o + 1);
+	wrote = now;
 }
 
 int at_load(struct at_head *h, long long now)

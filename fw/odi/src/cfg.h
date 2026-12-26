@@ -73,6 +73,11 @@ int cfg_key_equal(const struct cfg *a, const struct cfg *b, int k);
 /* Same unknown keys with the same values? */
 int cfg_unknown_equal(const struct cfg *a, const struct cfg *b);
 
+/* What a stick's forwarding engine keeps VLAN vid for ("the CPU VLAN",
+ * ...), or NULL if it is free for management.vlan. The set is the same on
+ * every model, whatever its engine keeps: one odi.toml is good on all. */
+const char *mgmt_vlan_reserved(long long vid);
+
 /* Cross-key checks (e.g. vlan.mode = pvid needs a vid). 0 or -1. */
 int cfg_validate(const struct cfg *c, char *err, size_t cap);
 

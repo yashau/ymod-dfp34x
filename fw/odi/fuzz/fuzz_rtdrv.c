@@ -93,6 +93,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	show_optics(&h, out);
 	show_counters(&h, 3, 1, out);
 	show_omci(&h, cfg_defaults(), out);
+	show_pon(&h, out);
+	show_gpon_counters(&h, -1, 1, 1, out);
 	if (fw_banks(&h, &b, err, sizeof(err)) == 0) {
 		FUZZ_ASSERT(b.running == 0 || b.running == 1);
 	}

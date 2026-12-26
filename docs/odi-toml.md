@@ -162,7 +162,7 @@ port with no rule and no service. With `vid = 0` odi follows the OLT:
   and without a reboot. At most one such cycle per 600 s; none while a
   firmware trial's guard or a MAC trial runs, and none in safe mode;
 - only a single VID counts. Several, none, or one that is
-  `management.vlan` or RG's keeps the last known VID; a VID that does not
+  `management.vlan` or [reserved](#management) keeps the last known VID; a VID that does not
   take effect is not tried again until the next boot. Each is an
   `ymodVlanVid` fault, repeated until it is over
   ([monitoring.md](monitoring.md#events)).
@@ -216,7 +216,7 @@ lost at the reboot), then the VLAN, confirmed after the reboot.
 | Key | Note |
 |---|---|
 | `address` | `a.b.c.d/n` (default `192.168.1.1/24`) |
-| `vlan` | 0 = untagged on `br0`, else `br0.<vid>`. On the 2IY3 not 4000-4002, 4005 or 4012-4017, which RG keeps for itself and refuses a LAN interface on, nor 4009, the untagged interface's |
+| `vlan` | 0 = untagged on `br0`, else `br0.<vid>`. Not 4000-4002, 4005, 4009 or 4012-4017, reserved on every model: the 2IY3's forwarding engine (RG) keeps them |
 | `extra_addresses` | up to 4 more untagged addresses (`br0:0`..`br0:3`), e.g. one in the router's LAN |
 | `gateway` | optional; must be on `address`'s subnet |
 | `dns` | up to 3 resolvers `IPv4[:port]` for odi's own host names (NTP, syslog, traps); empty = `gateway` |
@@ -307,8 +307,8 @@ from 0), 14 the DHCPv6 control-packet ACLs' (`rtk_rg_shareMeter_set(14, 80,
 1)`, as stock), 13..10 storm control's. Stock's `Init_rg_api` put its storm
 meter on the last one, 15, which pf_rg also uses.
 
-RG learns the LAN port's MACs in software, and ages and flushes them
-itself: odi leaves the switch's own learning, ageing and flush alone, and
+On the 2IY3 RG learns the LAN port's MACs in software, and ages and flushes
+them itself: odi leaves the switch's own learning, ageing and flush alone, and
 MAC ageing is the OLT's (OMCI's MAC bridge profile).
 
 ```toml

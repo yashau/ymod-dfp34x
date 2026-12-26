@@ -24,7 +24,7 @@ its pass while one holds it. Read-only commands (`show`, `probe`, `log`,
 `version`, `config show|diff|keys`) take no lock.
 
 `show` and `probe` never exec anything and never write (`show counters
---clear` is the one exception). What proves the RTDRV calls they
+--clear` is the one exception; `show counters gpon` clears what it reads). What proves the RTDRV calls they
 read through: [rtdrv.md](design/rtdrv.md).
 
 ## Summary
@@ -33,6 +33,7 @@ read through: [rtdrv.md](design/rtdrv.md).
 |---|---|---|
 | [show](#show) | `odi show [status\|system\|identity\|pon\|optics\|omci\|time]` | no |
 | | `odi show counters [lan\|pon] [--all] [--clear]` | `--clear` resets counters |
+| | `odi show counters gpon [<group>] [--all] [--clear]` | reading clears the counters |
 | | `odi show dns [<name>]` | no |
 | [log](#log) | `odi log [-f] [-n <lines>]` | no |
 | [set](#set-and-unset) | `odi set <key> <value>...`, `odi unset <key>` | pending config only |
@@ -195,7 +196,7 @@ In `pvid` mode the `pvid` line follows `vlan.vid`
 | `vid 66 (from the OLT, rule 128)` | `vlan.vid = 0`: the OLT's rule 128 gives 66, and `omci_app`'s manual rule for it is there (`from the OLT` alone: from `odi.pvid`, its rule not read this boot) |
 | `vid 66 (pinned; OLT agrees)` | `vlan.vid = 66`, and the manual rule is there |
 | `vid 66 (pinned; OLT now says 67, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`ymodVlanVid` mismatch) |
-| `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or RG's) |
+| `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or reserved) |
 | `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard or a MAC trial (`ymodVlanVid` waiting) |
 | `vid 66: its rule is missing; reading the OLT's (manual PVID off for now)` | a learning cycle, about 10 s |
 | `vid 67 (from the OLT, rule 128): set, not checked yet` | set live; the next scan, 10 s later, checks it |
@@ -233,9 +234,29 @@ serial in the PON MAC         ABCDxxxxxxxx
 
 ### odi show pon
 
-The `pon`, `alarms`, `pon link`, `serial` lines of `status`, plus `recovery`:
-the [PON stall recovery](design/daemon.md#pon-stall-recovery) state, or
-`(odi daemon not running)`.
+The `pon`, `alarms`, `pon link`, `serial` lines of `status`, then:
+
+| Line | Meaning |
+|---|---|
+| `ds fec`, `us fec` | FEC downstream and upstream, as the OLT set it |
+| `rdi` | whether the ONU reports a remote defect to the OLT |
+| `eqd` | the equalisation delay the OLT gave at ranging; `none` before it |
+| `ber check` | the period of the driver's bit error check, which raises SF and SD. The driver has no call that reads the two thresholds |
+| `rogue sd` | bursts whose transmitter signal detect was too long or did not match the grant, since the GPON driver started |
+| `us flow N` | an upstream GEM flow: GEM port, T-CONT, and its PON queue as scheduler/queue |
+| `ds flow N` | a downstream GEM flow: GEM port, `multicast`, `aes` (encrypted) |
+| `recovery` | the [PON stall recovery](design/daemon.md#pon-stall-recovery) state, or `(odi daemon not running)` |
+
+```
+ds fec      on  [unverified]
+us fec      off  [unverified]
+rdi         not sent  [unverified]
+eqd         156264 bits, 125.6 us  [unverified]
+ber check   every 1000 ms  [unverified]
+rogue sd    0 too long, 0 mismatch  [unverified]
+us flow 1   gem port 1001 ETH, t-cont 8, queue 8/0 strict, cir 0 pir 1048568 kbit/s  [unverified]
+ds flow 1   gem port 1001 ETH, aes  [unverified]
+```
 
 ### odi show optics
 
@@ -288,11 +309,39 @@ Port MIB counters of the LAN (host) and PON ports, one column per port (both
 by default). Without `--all`: octets, unicast/multicast/broadcast packets,
 discards, drop events, FCS, oversize and undersize. `--all`: every counter the chip keeps.
 `--clear` then resets the named ports' counters (`lan counters cleared`).
-Switch port counters are not clear-on-read.
+Switch port counters are not clear-on-read; the GPON ones are.
 
 ```
 counter                                            lan                 pon
 ifInOctets                                     1234567             7654321
+...
+```
+
+### odi show counters gpon [<group>] [--all] [--clear]
+
+The GPON MAC's counters since they were last read: reading one clears it
+([rtdrv.md](design/rtdrv.md#gpon-counters)). `<group>`: `active`, `ds-phy`,
+`ds-plm`, `ds-bw`, `ds-gem`, `ds-eth`, `ds-omci`, `us-phy`, `us-dbr`,
+`us-plm`, `us-gem`, `us-eth` (the driver keeps none) or `us-omci`; all of them
+by default. `--all` adds the Ethernet frames of each GEM flow and the idle
+bytes of each T-CONT in use.
+
+Something else on the stick counts from two sets, so a plain read leaves them
+alone and only `--clear` reads them:
+
+- `ds-phy` (BIP, FEC): the driver's bit error check (SF, SD, RDI, and the REI
+  it sends to the OLT) and the OLT's FEC history. The check clears the BIP and
+  uncorrected-codeword counts itself every period (`ber check` in
+  `odi show pon`), so those show at most one period's worth.
+- GEM blocks and bytes per flow, with `--all`: the OLT's GEM port history.
+
+What `--clear` takes is missing from the next check or history interval.
+`odi show counters gpon ds-phy` without it fails with exit status 1.
+
+```
+GPON counters since the last read, which cleared them  [unverified]
+ds-plm      PLOAMs received                              1234
+ds-plm      PLOAM CRC errors                                0
 ...
 ```
 
@@ -501,7 +550,7 @@ covers the lockout traps in [AGENTS.md](../AGENTS.md#lockout-traps):
 
 | Trap | Guard |
 |---|---|
-| VLAN filtering enabled while port 0's PVID is 0 | `odi` never enables VLAN filtering on its own; in pvid mode with no VID known `omci_app` runs with its manual PVID off, as in auto, and `management.vlan` or an RG VLAN is never taken as the OLT's VID |
+| VLAN filtering enabled while port 0's PVID is 0 | `odi` never enables VLAN filtering on its own; in pvid mode with no VID known `omci_app` runs with its manual PVID off, as in auto, and `management.vlan` or a reserved VLAN is never taken as the OLT's VID |
 | A `LAN_SDS_MODE` the host can't link with | the default is `auto`, which keeps searching; any change to `host.sds_mode` needs `--confirm <time>` and is reboot-class: the old mode comes back on the following boot if nobody confirms |
 | `ELAN_MAC_ADDR` without a matching `MAC_KEY` | `identity.mac` and `mac_key` are editable but must change together (both `auto` or both set), only with `--confirm`; in the trial boot, if `omci_app` is gone at three checks in a row (it exits on `mac_check fail`), `odi` restores the old startup config and reboots |
 | Management address, SSH keys | live + confirm |

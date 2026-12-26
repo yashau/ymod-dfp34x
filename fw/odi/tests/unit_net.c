@@ -2043,7 +2043,7 @@ static void test_pvid_unresolved(void)
 	CHECK_STR(pvtext(&p), "vid 66 (kept: no OLT rule for the LAN port)");
 	CHECK(cycle(&p, 110 + 3 * PV_CYCLE) == PVA_OFF);
 	CHECK(step(&p, PVS_BAD, 4009, 128, 0, 120 + 3 * PV_CYCLE) == PVA_SET && p.cur == 66);
-	CHECK_STR(pvtext(&p), "vid 66 (kept: the OLT's VID 4009 is management.vlan or RG's)");
+	CHECK_STR(pvtext(&p), "vid 66 (kept: the OLT's VID 4009 is management.vlan or reserved)");
 	CHECK(cycle(&p, 110 + 4 * PV_CYCLE) == PVA_OFF);
 	CHECK(step(&p, PVS_BAD, -1, 128, 0, 120 + 4 * PV_CYCLE) == PVA_SET);
 	CHECK_STR(pvtext(&p), "vid 66 (kept: the OLT's rule passes untagged frames as is)");

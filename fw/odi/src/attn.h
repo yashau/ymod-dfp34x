@@ -27,7 +27,7 @@ enum {
 	AT_OLDVLAN,    /* the OLT moved the service; the old VLAN stays */
 	AT_VLAN,       /* the OLT's VID did not take effect (PH_STOP) */
 	AT_INIT,       /* odi init steps that failed */
-	AT_MGMTTRAP,   /* RG lost the management trap; no longer added again */
+	AT_MGMTTRAP,   /* the management trap is gone; no longer added again */
 	AT_SAFE,       /* safe mode */
 	/* problems */
 	AT_TRIAL,      /* the running bank is not committed */

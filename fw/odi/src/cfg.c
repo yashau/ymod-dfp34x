@@ -8,7 +8,6 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "board.h"
 #include "util.h"
 
 typedef char reg_fits[(REG_MAX >= 48) ? 1 : -1];
@@ -566,6 +565,21 @@ size_t cfg_write(const struct cfg *c, char *buf, size_t cap)
 	return pos;
 }
 
+/* The 2IY3's: the VLANs odi init gives its engine, and the untagged LAN
+ * interface's (rtdrv.h, RT_RG_VLAN_*). */
+const char *mgmt_vlan_reserved(long long vid)
+{
+	switch (vid) {
+	case 4000: return "the protocol-block VLAN";
+	case 4001: return "the CPU VLAN";
+	case 4002: return "the CPU SVLAN";
+	case 4005: return "the bind-internet VLAN";
+	case 4009: return "the untagged LAN interface's VLAN";
+	default: break;
+	}
+	return vid >= 4012 && vid <= 4017 ? "in the bind range" : NULL;
+}
+
 int cfg_validate(const struct cfg *c, char *err, size_t cap)
 {
 	const char *mode = cfg_str(c, K("vlan.mode")), *use;
@@ -589,10 +603,10 @@ int cfg_validate(const struct cfg *c, char *err, size_t cap)
 			return ferr(err, cap,
 				    "management.gateway is not on management.address's subnet");
 	}
-	if ((use = rt_rg_vlan_use(cfg_int(c, K("management.vlan")))))
+	if ((use = mgmt_vlan_reserved(cfg_int(c, K("management.vlan")))))
 		return ferr(err, cap,
-			    "management.vlan %lld is %s: RG refuses a LAN interface there "
-			    "(4000-4002, 4005, 4009 and 4012-4017 are RG's or odi's)",
+			    "management.vlan %lld is reserved (%s): no model takes "
+			    "4000-4002, 4005, 4009 or 4012-4017",
 			    cfg_int(c, K("management.vlan")), use);
 	p = (int)cfg_int(c, K("log.ring_kb"));
 	if (p & (p - 1))

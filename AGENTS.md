@@ -61,7 +61,7 @@ On stock, for a first flash or the way back (`docs/models/dfp-34x-2iy3/first-fla
   filter on the PC side.
 - Change no settings (`flash set`, `mib set`): yMod imports what it needs.
 
-GPON per-flow counters are clear-on-read; switch port counters are not.
+GPON MAC counters are clear-on-read; switch port counters are not.
 
 ## Lockout traps
 

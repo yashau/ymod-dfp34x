@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "board.h"
 #include "snmp_agent.h"
 
 const char *const en_olt_mode[] = { "generic", "huawei", "zte", "custom", NULL };
@@ -442,6 +441,15 @@ int enum_index(const char *const *names, const char *s)
 	return -1;
 }
 
+/* LAN_SDS_MODE 1..SDS_NMODES in order, by the kernels' own table, the same
+ * in the 2IY3's (0x806b50f0) and the 2C3's (0x802b4f30): GE/FE PHY, Fiber
+ * 1G, SGMII PHY, SGMII MAC, HiSGMII PHY, HiSGMII MAC, 2500BaseX, SGMII
+ * Force. 0 turns the SerDes off, so it has no name here. auto is no mode:
+ * the search picks one (sds.h). */
+static const char *const en_sds_mode[] = { "1000base-x",  "sgmii-phy",   "sgmii-mac",
+					   "hisgmii-phy", "hisgmii-mac", "2500base-x",
+					   "sgmii-force", "auto",        NULL };
+
 int sds_mode_value(const char *name)
 {
 	int k = enum_index(en_sds_mode, name);
@@ -530,13 +538,14 @@ const struct key reg_keys[] = {
 
 	E("vlan.mode", AC_REBOOT, BK_OMCI, 0, en_vlan_mode, "\"auto\"",
 	  "auto: the OLT's VLAN rules as given, the router tags what they expect; pvid: "
-	  "untagged router, single-VLAN service only (2IY3: the OLT's VLAN translation off)"),
+	  "untagged router, single-VLAN service only (the OLT's VLAN translation off)"),
 	I("vlan.vid", AC_REBOOT, BK_OMCI, 0, 0, 4094, "0",
 	  "vlan.mode = pvid: the PON-side VID, never the LAN-side one the OLT translates; 0: "
 	  "the VID of the OLT's own rule, read in O5 and followed when it changes"),
 	I("vlan.priority", AC_REBOOT, BK_OMCI, 0, 0, 7, "0",
 	  "802.1p priority for vlan.mode = pvid; that mode needs the OLT's ME 84 VLAN filter for "
-	  "vlan.vid; downstream, pf_rg's rule removes the tag from frames with this p-bit "
+	  "vlan.vid; downstream, the forwarding engine's rule removes the tag from frames with "
+	  "this p-bit "
 	  "(TagPri), the VLAN's untag set from the others"),
 
 	E("host.sds_mode", AC_REBOOT, BK_BOOT, KF_CONFIRM, en_sds_mode, "\"auto\"",
@@ -585,7 +594,7 @@ const struct key reg_keys[] = {
 	I("switch.max_frame", AC_LIVE, BK_MAXFRAME, 0, 1518, 16383, "1536",
 	  "max frame length: the PON port's, and the one LAN, port 1 and CPU share"),
 	I("switch.learning_limit", AC_LIVE, BK_L2, KF_CONFIRM, 0, 2048, "0",
-	  "most MACs RG learns on the LAN port, frames from more dropped; 0 = unlimited"),
+	  "most MACs learnt on the LAN port, frames from more dropped; 0 = unlimited"),
 	B("switch.enforce_mac_table", AC_LIVE, BK_DAEMON, 0, "false",
 	  "re-assert switch.learning_limit when OMCI's MAC learning depth changes it"),
 

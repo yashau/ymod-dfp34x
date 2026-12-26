@@ -1,8 +1,9 @@
 #!/bin/sh
 # Tests of the stick models (fw/models): each model.conf is whole and read the
-# same by sh and make and names a board odi has, an unknown MODEL is refused before anything is built,
-# and a change of model or of its values rebuilds odi. Builds nothing and
-# needs no Docker (a stub that logs its calls).
+# same by sh and make and names a board odi has, the config code knows no
+# model (seen in its includes), an unknown MODEL is refused before anything
+# is built, and a change of model or of its values rebuilds odi. Builds
+# nothing and needs no Docker (a stub that logs its calls).
 #
 #   sh tools/test-models.sh        (from anywhere)
 set -u
@@ -30,7 +31,8 @@ flags() { # <make variable>...
 }
 
 known=
-for d in "$FW"/models/*/; do
+for d in "$FW"/models/*/model.conf; do
+	d=${d%/model.conf}
 	m=$(basename "$d")
 	known="$known $m"
 	# shellcheck disable=SC2016 # expanded by the inner shell
@@ -49,6 +51,15 @@ for d in "$FW"/models/*/; do
 	if [ -n "$board" ] && [ -s "$FW/odi/src/board_$board.c" ]; then ok; else bad "$m: no board '$board'"; fi
 	if [ -s "$d/keep" ]; then ok; else bad "$m: no keep list"; fi
 done
+# One odi.toml is valid on every model (docs/design/models.md): what loads,
+# checks, sets and imports a config reaches no board header, not through
+# another header either, and none of the model's values.
+for c in toml reg cfg import ctl sds pvid; do
+	if deps=$(cd "$FW/odi" && ${CC:-cc} -std=c99 -D_GNU_SOURCE -MM "src/$c.c"); then ok; else bad "$c.c: cc -MM failed"; continue; fi
+	is "$c.c: board headers it includes" "$(echo "$deps" | grep -o 'board[^ /]*\.h' | tr '\n' ' ')" ""
+	is "$c.c: model values it uses" \
+		"$(grep -oE 'ODI_DEVICE|ODI_MODEL_NAME|OMCI_STOCK_SW_VERSION' "$FW/odi/src/$c.c" | tr '\n' ' ')" ""
+done
 is "the default model" "$(flags)" "$(flags MODEL="$(cat "$FW/models/default")")"
 
 # refused <what> <command...>: fails, lists every known model, runs no docker
@@ -63,7 +74,11 @@ refused() {
 }
 echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake test' >"$T/keys"
 : >"$T/dump"
-for bad in no-such-model '' ..; do
+# a directory without a model.conf (a model not ready to build) is no model
+unready=
+for d in "$FW"/models/*/; do [ -e "$d/model.conf" ] || unready="$unready $(basename "$d")"; done
+# shellcheck disable=SC2086 # $unready is a list of names
+for bad in no-such-model '' .. $unready; do
 	refused "build.sh, MODEL='$bad'" env MODEL="$bad" sh "$FW/build.sh"
 	refused "build-image.sh, MODEL='$bad'" env MODEL="$bad" sh "$FW/build-image.sh" "$T/dump" "$T/keys" "$T/rootfs.bin"
 	refused "lint.sh, MODEL='$bad'" env MODEL="$bad" sh "$FW/lint.sh" test

@@ -826,7 +826,7 @@ ymodEventReason OBJECT-TYPE
         image: an image is armed for the next boot; oldVlan: the OLT
         moved the service and the LAN port is still in the old VLAN;
         vlan: a VID was set and did not take effect; init: a step of odi
-        init failed; mgmtTrap: the management trap did not stay in RG;
+        init failed; mgmtTrap: the management trap did not stay;
         safeMode: this boot runs in safe mode; trial: an image that is
         not committed runs; trialFailed: one was tried and is not
         running; unconfirmed: a config apply waits for odi config
