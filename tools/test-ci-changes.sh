@@ -38,7 +38,7 @@ all="$ALL true false"
 
 # docs only
 for f in README.md docs/monitoring.md fw/README.md fw/models/one/notes.md LICENSE .gitignore .git-blame-ignore-revs \
-	docs/img/ram.svg docs/models/one/img/ram.svg; do runs "$none" "$f"; done
+	docs/img/ram.svg docs/models/one/img/ram.svg docs/olts/img/x.png docs/design/img/y.svg; do runs "$none" "$f"; done
 runs '[] false true' docs/odi-reference.md
 runs '[] false true' README.md docs/odi-reference.md
 is "an empty list" "$none" "$(sh "$T/tools/ci-changes.sh" </dev/null 2>&1)"

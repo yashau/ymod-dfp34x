@@ -9,14 +9,14 @@
 #   git diff --name-only --no-renames <base> HEAD | sh tools/ci-changes.sh
 #   sh tools/ci-changes.sh --all    as if everything changed
 #
-# Docs are *.md, their images, LICENSE, .gitignore and .git-blame-ignore-revs.
+# Docs are *.md, an img/ under docs/, LICENSE, .gitignore and .git-blame-ignore-revs.
 # Anything else is code and runs every model, so a new path does until it is
 # listed here; only a model's own directory and its board's files run less.
 # Docs that a check reads stay with that check: fw/odi/coverage.md
 # (tests/coverage.sh compares it with coverage.tsv, in every odi job) and
 # docs/odi-reference.md (the reference job). The lint job always runs: its
-# tools/check-shell.sh reads README.md, AGENTS.md and docs/*.md, and
-# tools/check-links.py every Markdown file.
+# tools/check-shell.sh reads README.md, AGENTS.md and docs/, and
+# tools/check-links.py every Markdown file and the doc paths in all others.
 set -eu
 
 FW=$(cd "$(dirname "$0")/../fw" && pwd)
@@ -60,7 +60,7 @@ else
 		'') ;;
 		docs/odi-reference.md) reference=true ;;
 		fw/odi/coverage.md) all ;;
-		*.md | docs/img/* | docs/models/*/img/* | LICENSE | .gitignore | .git-blame-ignore-revs) ;;
+		*.md | docs/img/* | docs/*/img/* | LICENSE | .gitignore | .git-blame-ignore-revs) ;;
 		fw/models/*/*) m=${f#fw/models/}; pick "${m%%/*}" '' ;;
 		fw/odi/src/board_*/*) all ;;
 		fw/odi/src/board_*.*) b=${f#fw/odi/src/board_}; pick '' "${b%%.*}" ;;
