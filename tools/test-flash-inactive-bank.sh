@@ -1,19 +1,19 @@
 #!/bin/sh
-# Tests of tools/flash-inactive-bank.sh: the script with its paths moved to a
-# fake root (files as partitions), stub nv and flash_eraseall that log their
-# calls, and a PATH with only the stick's commands it may use.
+# Tests of tools/flash-inactive-bank.sh as fw/scripts/flash-script.sh makes it
+# for an image of each model: with its paths moved to a fake root (files as
+# partitions), stub nv and flash_eraseall that log their calls, and a PATH
+# with only the stick's commands it may use. And that no model's script writes
+# on another model's stick, or another image.
 #
 #   sh tools/test-flash-inactive-bank.sh        (from anywhere)
 set -u
 
-SCRIPT=$(cd "$(dirname "$0")" && pwd)/flash-inactive-bank.sh
 T=$(mktemp -d "${TMPDIR:-.}/flash-bank.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 R=$T/root
 fails=0 n=0
 FW=$(cd "$(dirname "$0")/../fw" && pwd)
-# shellcheck source=../fw/models/model.sh
-. "$FW/models/model.sh"
+models=$(for d in "$FW"/models/*/model.conf; do d=${d%/*}; echo "${d##*/}"; done)
 
 ok() { n=$((n + 1)); }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL: $case: $*" >&2; cat "$T/out" "$T/log" >&2; }
@@ -21,10 +21,21 @@ has() { if grep -q -- "$1" "$2"; then ok; else bad "$2 lacks: $1"; fi; }
 lacks() { if grep -q -- "$1" "$2"; then bad "$2 has: $1"; else ok; fi; }
 same() { if cmp -s "$1" "$2"; then ok; else bad "$1 differs from $2"; fi; }
 
-mkdir -p "$T/bin" "$R/proc" "$R/dev" "$R/var/tmp" "$R/bin"
+mkdir -p "$T/bin" "$R/proc" "$R/dev" "$R/etc" "$R/var/tmp" "$R/bin"
 for c in cat cut grep md5sum rm; do ln -s "$(command -v $c)" "$T/bin/$c"; done
-sed -e "s,/proc/cmdline,$R&,g; s,/proc/version,$R&,g; s,/dev/mtd,$R&,g; s,/var/tmp/,$R&,g; s,/bin/nv\.real,$R&,g" \
-	"$SCRIPT" >"$T/script"
+# script <image> [<model>]: made for it, with the stick's paths under $R
+script() {
+	sh "$FW/scripts/flash-script.sh" "$@" >"$T/made" || return
+	sed -e "s,/proc/cmdline,$R&,g; s,/proc/version,$R&,g; s,/etc/version,$R&,g; s,/dev/mtd,$R&,g" \
+		-e "s,/var/tmp/,$R&,g; s,/bin/nv\.real,$R&,g" "$T/made" >"$T/script"
+}
+# image <file> <model>: a stand-in with its manifest. The padded MD5 is the
+# file's own: the fake partitions aren't padded.
+image() {
+	echo "image for $2" >"$1"
+	printf 'device = "%s"\nimage_sha256 = "%s"\npadded_md5 = "%s"\n' "$2" \
+		"$(sha256sum <"$1" | cut -d' ' -f1)" "$(md5sum <"$1" | cut -d' ' -f1)" >"$1.manifest"
+}
 SH=$(command -v sh)
 
 # Stock nv: getenv prints name=value; errors go to stdout with status 5.
@@ -42,50 +53,54 @@ setenv)
 esac
 EOF
 # A partition is one file under both its names (mtdN, mtdblockN); an erase
-# leaves it empty.
+# leaves it empty. WRITE_LOST=1: what is written after it is lost.
 cat >"$T/bin/flash_eraseall" <<EOF
 #!$SH
 echo "erase \${1##*/}" >>"$T/log"
+[ -z "\${WRITE_LOST:-}" ] || { rm "\$1"; $(command -v ln) -s /dev/null "\$1"; }
 : >"\$1"
 EOF
 chmod +x "$T/bin/nv" "$T/bin/flash_eraseall"
 
 kernel() { echo "Linux version 2.6.30.9 (root@ubuntu) (gcc version 4.4.6 (Realtek RSDK-1.5.6p2) ) $1" >"$R/proc/version"; }
+# stick <model>: its stock firmware runs
+stick() {
+	# shellcheck source=../fw/models/model.sh disable=SC2034 # model.sh reads MODEL
+	(MODEL=$1; . "$FW/models/model.sh"; echo "$MODEL_STOCK_KERNEL" >"$T/kernel"; echo "$MODEL_STOCK_VERSION" >"$T/version")
+	kernel "$(cat "$T/kernel")"
+	echo "$(cat "$T/version") --  Thu Jan 1 00:00:00 CST 1970" >"$R/etc/version"
+}
 # setup <case> <running rootfs mtd> <sw_commit>
 setup() {
-	case=$1
+	case="$m: $1"
 	echo "console=ttyS0 root=31:$2 rootfstype=squashfs" >"$R/proc/cmdline"
-	kernel "$MODEL_STOCK_KERNEL"
-	for m in 4 5 6 7; do
-		echo "old $m" >"$R/dev/mtd$m"
-		ln -sf "mtd$m" "$R/dev/mtdblock$m"
-		cp "$R/dev/mtd$m" "$T/before.$m"
+	stick "$m"
+	for p in 4 5 6 7; do
+		rm -f "$R/dev/mtd$p"
+		echo "old $p" >"$R/dev/mtd$p"
+		ln -sf "mtd$p" "$R/dev/mtdblock$p"
+		cp "$R/dev/mtd$p" "$T/before.$p"
 	done
 	echo "$3" >"$T/env.sw_commit"
 	echo 2 >"$T/env.sw_tryactive"
-	echo "new image" >"$R/var/tmp/rootfs-mod.bin"
-	cp "$R/var/tmp/rootfs-mod.bin" "$T/img"
-	md5=$(md5sum <"$T/img" | cut -d' ' -f1)
+	cp "$T/img" "$R/var/tmp/rootfs-mod.bin"
 	: >"$T/log"
 }
-# flash <want rc> [<md5>]
+# flash <want rc>
 flash() {
-	PATH=$T/bin "$SH" "$T/script" "${2-$md5}" >"$T/out" 2>&1 </dev/null
+	PATH=$T/bin "$SH" "$T/script" >"$T/out" 2>&1 </dev/null
 	rc=$?
 	if [ $rc = "$1" ]; then ok; else bad "exit status $rc, want $1"; fi
 }
 env_is() { if [ "$(cat "$T/env.$1")" = "$2" ]; then ok; else bad "$1 is $(cat "$T/env.$1"), want $2"; fi; }
 nothing_written() {
 	lacks '^erase' "$T/log"
-	for m in 4 5 6 7; do same "$R/dev/mtd$m" "$T/before.$m"; done
+	for p in 4 5 6 7; do same "$R/dev/mtd$p" "$T/before.$p"; done
 }
 
-# The script runs alone on the stick, with its own copy of these.
-case="the script's copy of model.conf"
-: >"$T/out"; : >"$T/log"
-if grep -qxF "KERNEL='$MODEL_STOCK_KERNEL'" "$SCRIPT"; then ok; else
-	bad "KERNEL is not $MODEL's MODEL_STOCK_KERNEL ($MODEL_STOCK_KERNEL)"
-fi
+for m in $models; do
+image "$T/img" "$m"
+script "$T/img"
 
 setup "sw_commit is the running bank (0)" 5 0
 flash 0
@@ -111,13 +126,13 @@ nv setenv sw_tryactive 0') ok ;;
 esac
 
 setup "a bad image after sw_commit was set" 7 0
-flash 1 00000000000000000000000000000000
+WRITE_LOST=1 flash 1
 has 'rootfs verify failed, only sw_commit changed$' "$T/out"
 env_is sw_commit 1
 env_is sw_tryactive 2
 
 setup "a bad image, sw_commit right" 7 1
-flash 1 00000000000000000000000000000000
+WRITE_LOST=1 flash 1
 has 'rootfs verify failed, boot settings untouched$' "$T/out"
 
 setup "sw_commit can't be set" 7 0
@@ -147,15 +162,47 @@ has 'not found$' "$T/out"
 env_is sw_commit 0
 nothing_written
 
-setup "another model: the 2C3's kernel" 7 0
-kernel '#141 Fri Sep 23 19:36:10 CST 2022 [V1.0-]'
-flash 1
-has "^ERROR: this stick does not run the ${MODEL_NAME##*-}'s stock $MODEL_STOCK_VERSION, .*#141 .*; nothing written$" "$T/out"
-env_is sw_commit 0
-nothing_written
+# Every other model's script on this model's stick, and another image.
+for o in $models; do
+	[ "$o" != "$m" ] || continue
+	image "$T/other" "$o"
+	script "$T/other"
+	refused="^ERROR: the image is for a $o with stock .*; nothing written\$"
+	setup "the $o's script and image" 7 0
+	cp "$T/other" "$R/var/tmp/rootfs-mod.bin"
+	flash 1
+	has "$refused" "$T/out"
+	env_is sw_commit 0
+	nothing_written
+
+	# the kernel and the version each refuse it alone
+	for f in etc/version proc/version; do
+		setup "the $o's script and image, this model's /$f only" 7 0
+		cp "$R/$f" "$T/v"; stick "$o"; cp "$T/v" "$R/$f"
+		cp "$T/other" "$R/var/tmp/rootfs-mod.bin"
+		flash 1
+		has "$refused" "$T/out"
+		env_is sw_commit 0
+		nothing_written
+	done
+
+	script "$T/img"
+	setup "this model's script, the $o's image" 7 0
+	cp "$T/other" "$R/var/tmp/rootfs-mod.bin"
+	flash 1
+	has '^ERROR: .* is not the image this script was made for .*; nothing written$' "$T/out"
+	env_is sw_commit 0
+	nothing_written
+done
 
 setup "another stock version: a later build" 7 1
-kernel '#222 Fri Jun 20 16:57:13 CST 2025 [V1.7.1]'
+kernel "$(sed 's/^#./#9/' "$T/kernel")"
+flash 1
+has '; nothing written$' "$T/out"
+nothing_written
+
+setup "no /etc/version" 7 1
+rm "$R/etc/version"
 flash 1
 has '; nothing written$' "$T/out"
 nothing_written
@@ -172,6 +219,26 @@ flash 1
 has '^ERROR: this is yMod' "$T/out"
 nothing_written
 rm "$R/bin/nv.real"
+
+done
+
+case="not made for an image"
+: >"$T/log"
+sed "s,/bin/nv\.real,$R&,g" "$FW/../tools/flash-inactive-bank.sh" >"$T/script"
+flash 1
+has '^ERROR: this copy is for no image' "$T/out"
+
+case="made for an image its manifest does not describe"
+echo more >>"$T/img"
+if script "$T/img" 2>"$T/out"; then bad "accepted"; else ok; fi
+has 'is not the image' "$T/out"
+
+case="made for a stock dump"
+if script "$T/img" "$m" 2>"$T/out"; then bad "a short dump accepted"; else ok; fi
+has 'not a dump of a whole rootfs partition' "$T/out"
+head -c $((0x274000)) /dev/zero >"$T/dump"
+if script "$T/dump" "$m" 2>"$T/out"; then ok; else bad "refused"; fi
+if script "$T/dump" no-such-model 2>"$T/out"; then bad "an unknown model accepted"; else ok; fi
 
 echo "flash-inactive-bank: $n checks, $fails failed"
 [ $fails = 0 ]

@@ -224,8 +224,8 @@ Full runbook, with expected output and the way back:
    your own rootfs dump; no firmware is in this repository.
 
 2. **Build** (Docker; the first build compiles a toolchain, 15 to 25
-   minutes; [fw/README.md](fw/README.md)). Writes `rootfs.bin` and
-   `rootfs.bin.manifest`; the key file's ssh-ed25519 keys are the only way
+   minutes; [fw/README.md](fw/README.md)). Writes `rootfs.bin`,
+   `rootfs.bin.manifest` and `rootfs.bin.flash.sh`; the key file's ssh-ed25519 keys are the only way
    in ([SSH keys](docs/odi-toml.md#adding-ssh-keys)).
 
    ```sh
@@ -237,9 +237,9 @@ Full runbook, with expected output and the way back:
    5](docs/models/dfp-34x-2iy3/first-flash.md#5-write-the-inactive-bank)):
 
    ```sh
-   cp rootfs.bin rootfs-mod.bin
-   python3 tools/stick-nc.py push rootfs-mod.bin tools/flash-inactive-bank.sh
-   python3 tools/stick-telnet-bridge.py run '(sh /var/tmp/flash-inactive-bank.sh <padded-md5> > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
+   cp rootfs.bin rootfs-mod.bin; cp rootfs.bin.flash.sh flash.sh
+   python3 tools/stick-nc.py push rootfs-mod.bin flash.sh
+   python3 tools/stick-telnet-bridge.py run '(sh /var/tmp/flash.sh > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
    python3 tools/stick-telnet-bridge.py run 'cat /var/tmp/flash.log'     # until EXIT= appears
    ```
 

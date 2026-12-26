@@ -1,16 +1,20 @@
 #!/bin/sh
-# Run ON THE STICK, on a stock base (on yMod: odi system firmware install).
-# Writes /var/tmp/rootfs-mod.bin to the inactive bank, copies the running
-# kernel next to it, verifies both, and arms a one-time trial boot.
+# Runs ON THE STICK, on a stock base (on yMod: odi system firmware install).
+# Not this file: fw/build-image.sh writes <rootfs.bin>.flash.sh, a copy of it
+# for one image (fw/scripts/flash-script.sh), with the image's MD5s and its
+# model's stock kernel and version below. It writes
+# /var/tmp/rootfs-mod.bin to the inactive bank, copies the running kernel
+# next to it, verifies both, and arms a one-time trial boot.
 #
-#   python3 tools/stick-nc.py push rootfs-mod.bin tools/flash-inactive-bank.sh
-#   sh /var/tmp/flash-inactive-bank.sh <expected-padded-md5>      (on the stick)
+#   cp rootfs.bin rootfs-mod.bin; cp rootfs.bin.flash.sh flash.sh
+#   python3 tools/stick-nc.py push rootfs-mod.bin flash.sh
+#   sh /var/tmp/flash.sh                                          (on the stick)
 #
 # It outlasts the telnet bridge's 60 s limit: run it in the background, as
-# docs/models/dfp-34x-2iy3/first-flash.md does. <expected-padded-md5> is printed by
-# fw/build-image.sh (or tools/padded-md5.py).
-# It writes nothing unless the running kernel is the one yMod is built for: the
-# image's kernel modules fit no other, and another model has another kernel.
+# docs/models/dfp-34x-2iy3/first-flash.md does.
+# It writes nothing unless the stick runs the stock firmware the image is built
+# for: the image's kernel modules fit no other kernel, and another model has
+# another one; nor does it write any image but the one it was made for.
 # Before the first erase, sw_commit (the bank of every normal boot) is made the
 # running bank if it is not, or nothing is written. So a power cut while
 # writing, and a power cycle after the trial boot, return to the running bank;
@@ -19,9 +23,12 @@
 # `nv setenv sw_commit <bank>` once it works.
 
 IMG=/var/tmp/rootfs-mod.bin
-WANT=$1
-# The 2IY3's stock V1.1.4-250620, as /proc/version has it
-KERNEL='#221 Fri Jun 20 16:57:13 CST 2025 [V1.7.1]'
+# Filled in by fw/scripts/flash-script.sh
+IMG_MD5=
+WANT=
+DEVICE=
+VERSION=
+KERNEL=
 
 fail() { echo "ERROR: $*"; exit 1; }
 # nv_is <name> <value>: the whole line, as nv prints its errors (which also
@@ -29,14 +36,20 @@ fail() { echo "ERROR: $*"; exit 1; }
 nv_is() { nv getenv "$1" | grep -q "^$1=$2\$"; }
 nv_set() { nv setenv "$1" "$2" && nv_is "$1" "$2"; }
 
-[ -n "$WANT" ] || fail "usage: sh -s <expected-padded-md5>"
+[ -n "$IMG_MD5$WANT$DEVICE$VERSION$KERNEL" ] ||
+	fail "this copy is for no image: use the <rootfs.bin>.flash.sh that fw/build-image.sh writes; nothing written"
 [ ! -f /bin/nv.real ] || fail "this is yMod, whose nv refuses bank variables: use odi system firmware install; nothing written"
 V=$(cat /proc/version)
 case $V in
 *"$KERNEL"*) ;;
-*) fail "this stick does not run the 2IY3's stock V1.1.4-250620, the only one yMod is for: $V; nothing written" ;;
+*) fail "the image is for a $DEVICE with stock $VERSION; this stick's kernel is another: $V; nothing written" ;;
 esac
+read -r V _ < /etc/version
+[ "$V" = "$VERSION" ] ||
+	fail "the image is for a $DEVICE with stock $VERSION; this stick's /etc/version is '$V'; nothing written"
 [ -f "$IMG" ] || fail "$IMG not found"
+GOT=$(md5sum "$IMG" | cut -d" " -f1)
+[ "$GOT" = "$IMG_MD5" ] || fail "$IMG is not the image this script was made for (md5 $GOT, want $IMG_MD5); nothing written"
 
 if grep -q "root=31:5" /proc/cmdline; then
 	BANK=1; K_SRC=/dev/mtdblock4; K_DST=6; R_DST=7

@@ -292,15 +292,17 @@ git rev-parse HEAD; git status --short                              # commit, an
 rm ~/first-flash/rootfs-2.bin
 ```
 
-Note the padded MD5 (`expected padded md5:` in `build.log`): stage 5 needs it.
+`rootfs.bin.flash.sh`, also next to it, is stage 5's script for this image.
 
 ## 5. Write the inactive bank
 
-`tools/flash-inactive-bank.sh` runs on the stick: it writes the image to the
+`rootfs.bin.flash.sh` (`tools/flash-inactive-bank.sh`, made for this one image)
+runs on the stick: it writes the image to the
 bank that is not running, copies the running kernel next to it, checks both
 against their MD5s, and arms a one-time trial boot (`sw_tryactive`). It never
 touches the running bank. It refuses, with nothing written, on a stick whose
-kernel is not the 2IY3's stock `V1.1.4-250620`. If `sw_commit` is not the running bank, it sets it
+kernel or `/etc/version` is not the 2IY3's stock `V1.1.4-250620`, and for any
+other image. If `sw_commit` is not the running bank, it sets it
 to that before erasing anything (`sw_commit was not the running bank: set to
 N`), or stops with nothing written: a power cut or a failed trial then always
 ends on the running bank. If anything fails before the last step, no other
@@ -323,9 +325,9 @@ The bridge times out on long commands, so run the script in the background and
 poll:
 
 ```sh
-cp rootfs.bin rootfs-mod.bin
-python3 $REPO/tools/stick-nc.py push rootfs-mod.bin $REPO/tools/flash-inactive-bank.sh
-old '(sh /var/tmp/flash-inactive-bank.sh <padded-md5> > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
+cp rootfs.bin rootfs-mod.bin; cp rootfs.bin.flash.sh flash.sh
+python3 $REPO/tools/stick-nc.py push rootfs-mod.bin flash.sh
+old '(sh /var/tmp/flash.sh > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
 old 'cat /var/tmp/flash.log' | tee flash.log     # repeat every 20 s until EXIT= appears
 ```
 
@@ -609,9 +611,9 @@ which is right when both kernels in `MD5SUMS` are identical):
 
 ```sh
 cp backup/r<inactive>.bin rootfs-mod.bin
-python3 $REPO/tools/padded-md5.py rootfs-mod.bin      # the <padded-md5> below
-python3 $REPO/tools/stick-nc.py push rootfs-mod.bin $REPO/tools/flash-inactive-bank.sh
-old '(sh /var/tmp/flash-inactive-bank.sh <padded-md5> > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
+sh $REPO/fw/scripts/flash-script.sh rootfs-mod.bin dfp-34x-2iy3 > flash.sh
+python3 $REPO/tools/stick-nc.py push rootfs-mod.bin flash.sh
+old '(sh /var/tmp/flash.sh > /var/tmp/flash.log 2>&1; echo EXIT=$? >> /var/tmp/flash.log) &'
 old 'cat /var/tmp/flash.log'          # repeat every 20 s until EXIT= appears
 ```
 

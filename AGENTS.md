@@ -85,8 +85,8 @@ anything that drops their internet connection.
 - Write kernel and rootfs together; the banks can hold different versions.
 - Verify every write against the padded MD5 (`tools/padded-md5.py`).
 - Boot the new bank with `sw_tryactive` first; set `sw_commit` only after it's
-  confirmed working. From stock, `tools/flash-inactive-bank.sh` does all of
-  this but the commit; on yMod, `odi system firmware install` and `--commit`.
+  confirmed working. From stock, the image's own `<rootfs.bin>.flash.sh`
+  (`tools/flash-inactive-bank.sh`) does all of this but the commit; on yMod, `odi system firmware install` and `--commit`.
 - Stock has ~2 MB of free RAM: delete uploaded images as soon as
   they're written.
 

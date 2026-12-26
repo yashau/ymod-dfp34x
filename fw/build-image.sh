@@ -7,9 +7,9 @@
 # r1 partition); the image takes the vendor's OMCI stack from it, so neither
 # the dump nor the image may be published or committed. Builds fw/out/ first
 # (fw/build.sh), then assembles and checks the image in the builder
-# container. Prints a size breakdown and the padded MD5 for
-# tools/flash-inactive-bank.sh, and writes the image's tree to
-# <rootfs.bin>.tree and its manifest (what /etc/odi/manifest says, plus the
+# container. Prints a size breakdown and the padded MD5, and writes the script
+# that puts this image on a stock stick (tools/flash-inactive-bank.sh) to
+# <rootfs.bin>.flash.sh, the image's tree to <rootfs.bin>.tree and its manifest (what /etc/odi/manifest says, plus the
 # image's size, sha256 and padded MD5) to <rootfs.bin>.manifest.
 # The byte patches in fw/models/<model>/patches are applied to copies of the dump's
 # files (fw/scripts/patch-bin.py); the build fails if a file's md5 or the
@@ -48,3 +48,5 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/var/tmp \
 		OUT=/fwout sh /repo/fw/scripts/assemble-rootfs.sh \
 			"/in/$IN_FILE" "/key/$KEY_FILE" "/img/$OUT_FILE"
 	'
+sh "$FW/scripts/flash-script.sh" "$3" > "$3.flash.sh"
+echo "to write it from stock: $3.flash.sh"
