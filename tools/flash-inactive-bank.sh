@@ -9,6 +9,8 @@
 # It outlasts the telnet bridge's 60 s limit: run it in the background, as
 # docs/first-flash.md does. <expected-padded-md5> is printed by
 # fw/build-image.sh (or tools/padded-md5.py).
+# It writes nothing unless the running kernel is the one yMod is built for: the
+# image's kernel modules fit no other, and another model has another kernel.
 # Before the first erase, sw_commit (the bank of every normal boot) is made the
 # running bank if it is not, or nothing is written. So a power cut while
 # writing, and a power cycle after the trial boot, return to the running bank;
@@ -18,6 +20,8 @@
 
 IMG=/var/tmp/rootfs-mod.bin
 WANT=$1
+# The 2IY3's stock V1.1.4-250620, as /proc/version has it
+KERNEL='#221 Fri Jun 20 16:57:13 CST 2025 [V1.7.1]'
 
 fail() { echo "ERROR: $*"; exit 1; }
 # nv_is <name> <value>: the whole line, as nv prints its errors (which also
@@ -27,6 +31,11 @@ nv_set() { nv setenv "$1" "$2" && nv_is "$1" "$2"; }
 
 [ -n "$WANT" ] || fail "usage: sh -s <expected-padded-md5>"
 [ ! -f /bin/nv.real ] || fail "this is yMod, whose nv refuses bank variables: use odi system firmware install; nothing written"
+V=$(cat /proc/version)
+case $V in
+*"$KERNEL"*) ;;
+*) fail "this stick does not run the 2IY3's stock V1.1.4-250620, the only one yMod is for: $V; nothing written" ;;
+esac
 [ -f "$IMG" ] || fail "$IMG not found"
 
 if grep -q "root=31:5" /proc/cmdline; then

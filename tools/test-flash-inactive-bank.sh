@@ -20,7 +20,7 @@ same() { if cmp -s "$1" "$2"; then ok; else bad "$1 differs from $2"; fi; }
 
 mkdir -p "$T/bin" "$R/proc" "$R/dev" "$R/var/tmp" "$R/bin"
 for c in cat cut grep md5sum rm; do ln -s "$(command -v $c)" "$T/bin/$c"; done
-sed -e "s,/proc/cmdline,$R&,g; s,/dev/mtd,$R&,g; s,/var/tmp/,$R&,g; s,/bin/nv\.real,$R&,g" \
+sed -e "s,/proc/cmdline,$R&,g; s,/proc/version,$R&,g; s,/dev/mtd,$R&,g; s,/var/tmp/,$R&,g; s,/bin/nv\.real,$R&,g" \
 	"$SCRIPT" >"$T/script"
 SH=$(command -v sh)
 
@@ -47,10 +47,12 @@ echo "erase \${1##*/}" >>"$T/log"
 EOF
 chmod +x "$T/bin/nv" "$T/bin/flash_eraseall"
 
+kernel() { echo "Linux version 2.6.30.9 (root@ubuntu) (gcc version 4.4.6 (Realtek RSDK-1.5.6p2) ) $1" >"$R/proc/version"; }
 # setup <case> <running rootfs mtd> <sw_commit>
 setup() {
 	case=$1
 	echo "console=ttyS0 root=31:$2 rootfstype=squashfs" >"$R/proc/cmdline"
+	kernel '#221 Fri Jun 20 16:57:13 CST 2025 [V1.7.1]'
 	for m in 4 5 6 7; do
 		echo "old $m" >"$R/dev/mtd$m"
 		ln -sf "mtd$m" "$R/dev/mtdblock$m"
@@ -133,6 +135,25 @@ rm "$R/var/tmp/rootfs-mod.bin"
 flash 1
 has 'not found$' "$T/out"
 env_is sw_commit 0
+nothing_written
+
+setup "another model: the 2C3's kernel" 7 0
+kernel '#141 Fri Sep 23 19:36:10 CST 2022 [V1.0-]'
+flash 1
+has "^ERROR: this stick does not run the 2IY3's stock V1.1.4-250620.*#141 .*; nothing written$" "$T/out"
+env_is sw_commit 0
+nothing_written
+
+setup "another stock version: a later build" 7 1
+kernel '#222 Fri Jun 20 16:57:13 CST 2025 [V1.7.1]'
+flash 1
+has '; nothing written$' "$T/out"
+nothing_written
+
+setup "no /proc/version" 7 1
+rm "$R/proc/version"
+flash 1
+has '; nothing written$' "$T/out"
 nothing_written
 
 setup "yMod" 7 1
