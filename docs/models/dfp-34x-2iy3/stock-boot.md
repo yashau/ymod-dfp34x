@@ -23,7 +23,8 @@ What `odi init` and `odi daemon` replace. BusyBox `init` runs
    - `initRGapi`: `Init_rg_api()`, the RG ("Rome Gateway", the forwarding
      engine in this kernel) init params, storm control and control-packet ACLs
      ([RG init](management.md#rg-init-and-the-lan-interface)).
-   - `rtkbosa.sh` does nothing on the 2IY3: its calibration files don't exist.
+   - `rtkbosa.sh`: `rtkbosa` finds the laser chip on I2C port 1 and sets it
+     up ([The laser chip](#the-laser-chip)). rc3 waits for it, without a limit.
    - `insdrv.sh`: `omcidrv.ko`, then `pf_rg.ko`; `rtk_tr142.ko` only with
      `DUAL_MGMT_MODE=1`.
    - `runsdk.sh`: `runomci.sh` and `pondetect`. `runomci.sh` copies
@@ -60,3 +61,34 @@ What `odi init` and `odi daemon` replace. BusyBox `init` runs
 | `systemd` | Realtek netlink listener: WAN IP changes, PPPoE offload into RG | dropped: router mode |
 | `boa`, `udhcpd`, `dnsmasq`, `spppd`, `inetd`/`telnetd` | web UI, DHCP, DNS, PPP, telnet | dropped |
 | kernel threads `watchdog`, `sfp_main`, `led_swBlink`, `RG_CB_WQ` | watchdog kick, SFP DDM emulation, LEDs, RG callbacks | kept |
+
+## The laser chip
+
+`rtkbosa` (addresses: the stock 2IY3's) runs on every boot, whether
+`/var/config` has files for it or not. It probes for each chip in this order;
+all are at 0x50 (A0) and 0x51 (A2, page select at 0x7f), the RTL8290B's own
+registers at 0x55:
+
+| Chip | Has settings | No settings |
+|---|---|---|
+| RTL8290B | `insert_europa.sh`, always: makes `/var/config/europa.data` and `rtl8290b.data` with `europacli init flash` if they are missing, then `insmod europa_drv.ko PON_MODE=1 I2C_PORT=1 INTR_PIN=29 TXDIS_PIN=13 TXPWR_PIN=0` | the same |
+| UX3320S, UX3360, UX3361, GN25L95, GN28L95, GN28L96, GN28L97 | nothing more | the whole table is written |
+| UX3320 | some writes on every boot: page 3 register 0x8a masked, 0xd1 set if 0, and the DDM calibration if at least 3 of its readings are broken | the whole table is written |
+
+- The UX3320 has no test of its own: it is what any chip that fits no other
+  is taken for.
+- The table comes from `/var/config/rtkbosa_k.bin`, else (UX3320)
+  `rtl-3320-backup.bin`, else from `rtkbosa` itself. `rtkbosa_gpon_k.bin` is
+  never used: the script greps `mib get PON_MODE` for `PON_MODE`, and `mib`
+  prints the value alone.
+- The vendor and part number are written to A0 only if vendor, part number and
+  serial are all blank (0xff).
+- I2C errors, and what `insert_europa.sh` returns, are ignored; the exit status
+  is always 0.
+- A table is written a byte at a time, with waits: up to 23 s (UX3361). A
+  GN28L96 or GN28L97 without settings whose DDMI_READY bit never comes is
+  waited for without end (402e78..402e98), and the boot with it.
+
+`odi init` runs the same script, from the same files, at the same point: after
+RG's init, before `omcidrv.ko` ([step 8](../../design/boot.md#new-boot-sequence)).
+The step has not run on a stick yet, with any of these chips.

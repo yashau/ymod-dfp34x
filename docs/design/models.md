@@ -9,7 +9,7 @@ engine (`dp_rg*.c`: the 2IY3's `pf_rg`; `dp_rtk*.c`: the 2C3's `pf_rtk`), and
 
 | Shared | Per model |
 |---|---|
-| [the boot sequence](boot.md) | the forwarding engine's init, the kernel modules |
+| [the boot sequence](boot.md) | the forwarding engine's init, the laser chip's setup, the kernel modules |
 | [the config](../odi-toml.md): keys, ranges, defaults, what is refused | how a setting is carried out |
 | [the SerDes search](daemon.md) and the modes' names | what a mode needs or leaves behind, the EEPROM the host reads |
 | [management on `br0`](management.md) | what lets it reach the CPU through the switch |
@@ -39,15 +39,15 @@ on both. `omci_app`'s options and both `omci_*.conf` files are identical. The
 2C3's `configd` lacks most router keys and the loop-detection keys, and adds
 `SNOOPING_ENABLED` and `RTK_IGMP_*` for its `igmpd`.
 
-What the 2C3 has that the 2IY3 has not, and the other way round:
+What differs:
 
-1. The laser driver: `rtkbosa -c` runs `insert_europa.sh`, which creates
-   `/var/config/europa.data` and `rtl8290b.data` with `europacli init flash`
-   if missing and loads `europa_drv.ko PON_MODE=1 I2C_PORT=1 INTR_PIN=29
-   TXDIS_PIN=13 TXPWR_PIN=0`. An image must keep `europa_drv.ko` (and
-   `europacli` for the first-boot generation, or refuse to boot the PON without
-   the calibration files) and load it exactly so. The calibration files are
-   per stick and must never be rewritten.
+1. The laser chip's setup. Both run `rtkbosa` at boot, which does what the chip
+   it finds needs ([the 2IY3's](../models/dfp-34x-2iy3/stock-boot.md#the-laser-chip)).
+   The 2C3's is older: it knows the RTL8290B, the GN25L95 and the UX3320, runs
+   as `rtkbosa -c /var/config/rtl-3320-backup.bin` in rc32, after `omci_app`
+   has started, and has no `rtkbosa.sh`. An image keeps stock's tools and runs
+   them where that model's stock does (`board_laser_at`). The calibration
+   files in `/var/config` are per stick: `odi` never writes or deletes them.
 2. `pf_rtk.ko` instead of `pf_rg.ko`, no `/proc/rg` writes, no RG init,
    LAN interface or gateway service ports, and storm control without the
    `Init_rg_api` defaults

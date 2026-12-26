@@ -32,6 +32,7 @@
 #include <unistd.h>
 
 #include "omci.h"
+#include "tool.h"
 #include "util.h"
 
 /*
@@ -496,6 +497,12 @@ static int lx_run(void *ctx, char *const argv[])
 	return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 }
 
+static int lx_run_tool(void *ctx, char *const argv[], int limit_ms, FILE *o)
+{
+	(void)ctx;
+	return tool_run(argv, limit_ms, o);
+}
+
 #ifndef SIOCBRADDBR
 #define SIOCBRADDBR 0x89a0
 #define SIOCBRADDIF 0x89a2
@@ -881,6 +888,7 @@ struct hw *hw_linux(void)
 	h.umount = lx_umount;
 	h.insmod = lx_insmod;
 	h.run = lx_run;
+	h.run_tool = lx_run_tool;
 	h.bridge = lx_bridge;
 	h.set_mac = lx_set_mac;
 	h.mtd_open = lx_mtd_open;

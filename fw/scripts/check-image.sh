@@ -5,7 +5,9 @@
 #
 # Writes the image's tree to <rootfs.bin>.tree, then fails if:
 #  - anything of the stock firmware that must not ship is in it (web UI,
-#    telnet, diag, configd and the rest of the vendor settings stack);
+#    telnet, diag, configd and the rest of the vendor settings stack); of
+#    the names that stack has, /bin/mib must be odi's shim, and
+#    /lib/libmib.so.0 our empty stub: no code, no symbols, no NEEDED;
 #  - an ELF is neither one of ours (audited with fw/build/audit.sh), nor in
 #    the keep list (KEEP, default $MODEL_DIR/keep), nor a patched copy
 #    (PATCHES, default $MODEL_DIR/patches), or a patched copy's md5 is not
@@ -45,8 +47,9 @@ echo "check-image: $(wc -l < "$IMG.tree") entries, tree in $IMG.tree"
 # router daemons (docs/models/dfp-34x-2iy3/image.md, "What is dropped"). A pattern is a
 # path component, with or without an extension (/libmib matches libmib.so).
 for pat in /home/httpd /boa /telnetd /inetd /login /diag /configd /xmlconfig /libmib \
-	/startup /systemd /mib /dnsmasq /udhcpd /dhcpd /spppd /pondetect /sfpapp /europacli; do
-	hits=$(awk '{ print $2 }' "$IMG.tree" | grep -E "${pat}(\$|/|\\.)" | head -3 | tr '\n' ' ')
+	/startup /systemd /mib /dnsmasq /udhcpd /dhcpd /spppd /pondetect /sfpapp; do
+	# odi's mib shim and the libmib stub (checked below) are ours
+	hits=$(awk '!/ \/bin\/mib -> odi$/ && !/^-[^ ]* \/lib\/libmib\.so\.0$/ { print $2 }' "$IMG.tree" | grep -E "${pat}(\$|/|\\.)" | head -3 | tr '\n' ' ')
 	[ -z "$hits" ] || problem "must not ship: $hits"
 done
 
@@ -105,7 +108,7 @@ has_lib() {
 	[ -f "$hl_p" ]
 }
 
-vendor=0 ours=0
+vendor=0 ours=0 stub=0
 for f in $(cd "$X" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); do
 	[ "$(head -c 4 "$X/$f" | od -An -c | tr -d ' ')" = '177ELF' ] || continue
 	case " $OURS " in
@@ -115,6 +118,15 @@ for f in $(cd "$X" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); do
 		ours=$((ours + 1))
 		continue ;;
 	esac
+	if [ "$f" = lib/libmib.so.0 ]; then
+		if [ -n "$("$T-readelf" -lW "$X/$f" | awk '$1 == "LOAD" && / R?W?E +0x/')" ] ||
+			"$T-readelf" -dW "$X/$f" | grep -qE '\((NEEDED|INIT|FINI|INIT_ARRAY|FINI_ARRAY)\)' ||
+			! "$T-readelf" -W --dyn-syms "$X/$f" | grep -q "^Symbol table '.dynsym' contains 1 entry:"; then
+			problem "must not ship: /$f that is not the empty stub"
+		fi
+		stub=1
+		continue
+	fi
 	kept "$f" || { problem "$f: an ELF that is neither ours nor in the keep list"; continue; }
 	vendor=$((vendor + 1))
 	interp=$("$T-readelf" -lW "$X/$f" | sed -n 's/.*program interpreter: \(.*\)]$/\1/p')
@@ -179,8 +191,10 @@ fi
 [ "$(readlink "$X/bin/scp" 2>/dev/null)" = dropbearmulti ] || problem "/bin/scp: not a link to dropbearmulti"
 qemu-mips -0 scp "$X/bin/dropbearmulti" 2>&1 | head -n 1 | grep -q '^usage: scp ' ||
 	problem "dropbearmulti: no scp in it"
+[ ! -e "$X/bin/rtkbosa" ] || [ "$(readlink "$X/bin/mib" 2>/dev/null)" = odi ] ||
+	problem "/bin/mib: not a link to odi (rtkbosa.sh asks it)"
 rm -rf "$X"
 
 [ $ours -eq 5 ] || problem "expected our 5 binaries, found $ours"
 [ $bad -eq 0 ] || { echo "check-image: FAIL" >&2; exit 1; }
-echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells$logins and the console's $c run, sftp-server at $SFTP_SERVER, scp)"
+echo "check-image: ok ($ours audited binaries, $vendor vendor ELFs from the keep list, $stub empty libmib, all NEEDED present, manifest verified, root's shells$logins and the console's $c run, sftp-server at $SFTP_SERVER, scp)"

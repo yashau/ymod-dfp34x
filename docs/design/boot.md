@@ -60,24 +60,31 @@ In order:
    2.5G mode an earlier boot kept ([the search](daemon.md)); its time goes to
    `/var/run/odi/host-sds`, where `odi daemon` goes on from. On the 2IY3 a
    fixed `1000base-x` (1) is followed by register `0x021808 = 0x70e0`, as
-   `boa`'s "change to fiber mode" makes it, and then 1 goes to
-   `/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does next; don't start
-   `sfpapp` ([SFP emulation](../models/dfp-34x-2iy3/serdes.md#sfp-emulation)).
+   `boa`'s "change to fiber mode" makes it.
 7. **Banks.** `odi` writes no U-Boot variable at boot. Stock `chk_swver.sh`
    sets `sw_version0/1` to `/etc/version` when both are `0`; `odi`'s `flash`
    shim answers the model's stock version (2IY3: `V1.1.4-250620`), a constant
    in `odi`, for a `0` instead (generic OLT mode, decision 30).
-8. **Forwarding engine and OMCI driver.** On the 2IY3 that is RG, in
+8. **Forwarding engine, laser chip, OMCI driver, host EEPROM.** On the 2IY3 that is RG, in
    `Init_rg_api`'s order: `/proc/rg/layer2LookupMissFlood2CPU=1`,
    `rtk_rg_initParam_set`, `port_range_used_by_ps=10000 12000`,
-   `proc_to_pipe=1`, storm control, the control-packet ACLs; then `insmod
+   `proc_to_pipe=1`, storm control, the control-packet ACLs. Then stock's
+   `rtkbosa.sh`, which sets up the laser chip ([The laser
+   chip](../models/dfp-34x-2iy3/stock-boot.md#the-laser-chip)), its output in
+   the boot log. A failure is logged and not counted, as stock ignores it. It is
+   killed after 60 s: stock would wait for good, and the longest run takes 23 s.
+   A trial boot's hardware watchdog is shorter, so with the trial guard up the
+   kernel feeds it from here on. Safe mode skips this step. Then `insmod
    omcidrv.ko`, the patched `pf_rg.ko` bind-mounted over the stock one (not in
    safe mode), `insmod pf_rg.ko` ([RG
    init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface),
    [Patched stock binaries](../models/dfp-34x-2iy3/patches.md)). Loading it
    logs `_rtl9602c_ponMacGponModeV2_set Error Code: 0x8848`, on stock too: not
    an error, the kernel prints a register it read back, whatever it holds
-   (80138404).
+   (80138404). Last, 1 goes to `/proc/lan_sds/sfp_app`, as stock's
+   `runlansds.sh` does: the kernel copies the laser chip's EEPROM for the host
+   and goes on reading the chip, so not before the laser step; don't start
+   `sfpapp` ([SFP emulation](../models/dfp-34x-2iy3/serdes.md#sfp-emulation)).
 9. **Management.** `br0` with `eth0.2`, MAC from `identity.mac` (`auto`: the
    stock XML's `ELAN_MAC_ADDR`, else the kernel's), set on `eth0.2` too before
    it joins `br0` (down and up around the change), forward delay 0. The port's
@@ -125,8 +132,8 @@ In order:
 13. **Watchdog.** `1` into `/proc/watchdog/watchdog_flag`, as stock, or `0`
     when `system.watchdog` is off. It is the last step, after the trial
     guard is armed: the 2IY3's kernel neither kicks nor stops the hardware
-    watchdog before the first write, so whatever hangs earlier is ended by
-    the one U-Boot arms for a trial boot. `1` starts the kernel thread that
+    watchdog before the first write (on a trial boot, the laser step's), so
+    whatever hangs earlier is ended by the one U-Boot arms for a trial boot. `1` starts the kernel thread that
     kicks it (every 5 s; 8000a5b0). `0` stops the thread and clears the
     watchdog's enable bit (8000a2a8); without that write, a healthy trial
     with `system.watchdog` off would be reset.

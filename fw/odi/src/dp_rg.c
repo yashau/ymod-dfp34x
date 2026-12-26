@@ -652,7 +652,7 @@ int dp_engine_start(const struct hw *h, const struct cfg *c, const unsigned char
 {
 	int fails = 0;
 
-	init_step_start(o, "RG and OMCI driver");
+	init_step_start(o, "RG");
 #ifdef ODI_DEBUG
 	/* Debug build: odi-debug/skip-rg boots without RG, to test it: no
 	 * /proc/rg writes, no RG calls (initParam_set, the control-packet
@@ -681,6 +681,7 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
 {
 	int r, fails = 0;
 
+	init_step_start(o, "OMCI driver");
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
 		fails += init_bad(o, "insmod omcidrv.ko", r);
 #ifdef ODI_DEBUG

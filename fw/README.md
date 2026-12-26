@@ -264,7 +264,7 @@ builds `fw/out/` and then the rootfs ([docs/design/image.md](../docs/design/imag
 exactly the files listed in the [model](#models)'s `keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear (with
-`scp`), `sftp-server`, odi (also installed as the `nv` and `flash` shims;
+`scp`), `sftp-server`, odi (also installed as the `nv`, `flash` and `mib` shims;
 the stock `nv` becomes `nv.real`), yash with `/usr/share/yash`, and
 `fw/image/root/` (inittab, `rcS`, `/etc` files, root's yash profile and
 rc), writes the byte-patched
