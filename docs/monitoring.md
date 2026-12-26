@@ -385,6 +385,14 @@ that buffer and arrive with their printk timestamp turned into uptime.
 `/var/run/odi/omci-out`, opened non-blocking: while the daemon is gone the
 pipe (64 KiB) fills and `omci_app`'s writes fail instead of stalling it.
 
+`omci_app` prints `Send alarm notify fail: Anig, 0x8001` for each ANI-G alarm
+it does not send to the OLT, without its direction, and late: its output is
+buffered. One such line is dropped for each SD or SF change the driver
+reported, which the [events](#alarms-that-come-and-go) have. Of the lines with
+no such change the first is logged and the rest are counted, one line an hour
+(`... (59 more in 1h 0m, with no SD or SF change from the driver)`). The same
+line for another ME or class is always logged.
+
 The ring is `/var/run/odi/log`, `log.ring_kb` KiB (default 16; 4, 8, 16, 32
 or 64), on the RAM file system: nothing is ever written to flash. The daemon
 maps the file shared and writes records into it; `odi log` maps the same file
@@ -444,6 +452,7 @@ sends the line to `/dev/log`. Besides the [events](#events):
 | `reassert` | warning | `what` (`stormControl`, `macTable`, `br0Port`), `count` | odi put back what something else changed; said the 1st, 2nd, 4th, 8th... time, for the OLT may undo it at every provisioning (`ymod_reasserts_total` counts all) |
 | `vlanScan` | warning | | once: more than 32 different VLAN rules for the LAN port, so a change of the others is not seen |
 | `trapReceiver` | warning, notice | | a trap receiver name stops or starts resolving |
+| `gponAlarm` | warning | | the driver's SD and SF changes cannot be received; the alarms are still read once a second |
 | `log`, `clock`, `boot`, `sfpapp` | notice, info, info, warning | | ring resized; clock saved; boot healthy (safe-mode count cleared); stock SFP app redirect |
 
 ## Events
@@ -461,8 +470,8 @@ something says after how long (SD `after`, in seconds).
 |---|---|---|---|---|
 | `ymodGponDown` (1) | `gponDown`, crit | ONU leaves O5, or has not reached O5 180 s after the daemon started; SD `state`, `since` (s in that state), `alarms` | `ymodGponState`, `ymodGponLastChange` | yes |
 | `ymodGponUp` (2) | `gponUp`, notice | back in O5 | `ymodGponState`, `ymodGponLastChange` | |
-| `ymodAlarmRaised` (3) | `alarmRaised`, err | a PON alarm is raised; SD `alarm` = `LOS`, `LOF`, `LOM`, `SF`, `SD`, `TxTooLong`, `TxMismatch` | `ymodEventAlarm` | yes |
-| `ymodAlarmCleared` (4) | `alarmCleared`, notice | that alarm cleared | `ymodEventAlarm` | |
+| `ymodAlarmRaised` (3) | `alarmRaised`, err | a PON alarm is raised; SD `alarm` = `LOS`, `LOF`, `LOM`, `SF`, `SD`, `TxTooLong`, `TxMismatch`, `count` (times raised since the first report) | `ymodEventAlarm` | yes |
+| `ymodAlarmCleared` (4) | `alarmCleared`, notice | that alarm cleared, or [stopped coming back](#alarms-that-come-and-go); SD `alarm`, `after`, `count` | `ymodEventAlarm` | |
 | `ymodOmciAppDown` (5) | `omciAppDown`, crit | `omci_app` gone at a check (every 5 s, while `identity.gpon_sn` is set and not in a MAC trial) | `ymodOmciAppRestarts` | yes |
 | `ymodOmciAppUp` (6) | `omciAppUp`, notice | running again, or a new pid between two checks (not after a recovery restart, which has its own trap) | `ymodOmciAppRestarts` | |
 | `ymodConfigRollback` (7) | `configRollback`, warning | a `config apply --confirm` was rolled back; SD `why`: not confirmed in time, a reboot before the confirm, `omci_app` stopped after a MAC change, or `odi config rollback`. One that reboots the stick is reported after the reboot | `ymodConfigState` | |
@@ -480,6 +489,27 @@ something says after how long (SD `after`, in seconds).
 | `ymodProblem` (19) | `problem`, err, warning or notice | another [state that is not fine](#what-is-not-fine) and has no event above; SD `reason` | `ymodEventReason`, `ymodEventText` | yes; `trial` and `trialFailed` once a day |
 | `ymodProblemCleared` (20) | `problemCleared`, notice | that state is over; SD `reason`, `after` | `ymodEventReason`, `ymodEventAfter` | |
 | `coldStart` | `coldStart`, info | the daemon started; SD `version`, `bank` | | no |
+
+### Alarms that come and go
+
+An alarm is reported raised at once and cleared at once. One raised again
+within 300 s of its clear is the same alarm: it stays raised, the repeats
+every `snmp.trap_repeat` s carry the count, and it is cleared once it has been
+clear for 300 s. So a line that flaps takes one log line and one trap per
+`snmp.trap_repeat`, however often it flaps (0: only the raise and the clear):
+
+```
+GPON alarm SD (signal degrade) raised, in O5
+GPON alarm SD (signal degrade) cleared after 10s
+GPON alarm SD (signal degrade) raised, in O5
+GPON alarm SD (signal degrade) comes and goes: raised 5 times in 5m, clear now, in O5 (still active, report 2)
+GPON alarm SD (signal degrade) cleared: raised 59 times in 58m, and clear for 5m
+```
+
+SD and SF come from the GPON driver at each change, through the
+[patched `pf_rg.ko`](models/dfp-34x-2iy3/patches.md#sd-and-sf-changes), so one
+that lasts a single BER interval is counted too. The other alarms, and SD and
+SF in safe mode, are read once a second: a shorter one can be missed.
 
 ### What is not fine
 
