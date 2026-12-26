@@ -639,7 +639,17 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 0x44, 1);
 		rt_put32(b + 0x48, getenv("FAKE_NOSYNC") || fake.nosync ? 0 : 1);
 		break;
-	case RT_TRCV:
+	case RT_TRCV: {
+		/* $FAKE_TX and $FAKE_RX: "off" reads 0, "fail" fails */
+		unsigned ty = rt_be32(b + 0x24);
+		const char *e = ty == RT_TRCV_TXPWR   ? getenv("FAKE_TX")
+				: ty == RT_TRCV_RXPWR ? getenv("FAKE_RX")
+						      : NULL;
+
+		if (e && !strcmp(e, "fail"))
+			return -EIO;
+		if (e)
+			break;
 		switch (rt_be32(b + 0x24)) {
 		/* FAKE_TRCV_BAD: a control byte in the vendor name */
 		case RT_TRCV_VENDOR:
@@ -673,6 +683,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		default: break;
 		}
 		break;
+	}
 	case RT_STAT_GET: {
 		/* the counters stock librtk's dal_rtl9602c_stat_port_get
 		 * answers RT_ERR_INPUT (1) for: the chip has none */

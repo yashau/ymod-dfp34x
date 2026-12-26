@@ -91,14 +91,18 @@ for bad in no-such-model '' .. $unready; do
 done
 
 # odi is out of date after a switch of model or a changed value, and only
-# then: made-up models beside a copy of the sources.
+# then: made-up models beside a copy of the sources. MODEL_NAME is not the
+# directory's name: models that software cannot tell apart share one.
 mkdir -p "$T/fw/models/one" "$T/fw/models/two"
 cp -R "$FW/odi" "$T/fw/odi"
 : >"$T/fw/odi/src/board_one.c"
 : >"$T/fw/odi/src/board_two.c"
 : >"$T/fw/odi/src/dp_one.c"
 : >"$T/fw/odi/src/dp_two.c"
-conf() { printf 'MODEL_DEVICE=%s\nMODEL_NAME=%s\nMODEL_STOCK_VERSION=%s\nMODEL_BOARD=%s\nMODEL_DATAPATH=%s\n' "$1" "$1" "$2" "${3:-one}" "${4:-one}" >"$T/fw/models/$1/model.conf"; }
+conf() { # <model> <stock version> [board] [name] [datapath]
+	printf 'MODEL_DEVICE=%s\nMODEL_NAME=%s\nMODEL_STOCK_VERSION=%s\nMODEL_BOARD=%s\nMODEL_DATAPATH=%s\n' \
+		"$1" "${4:-SHARED-NAME}" "$2" "${3:-one}" "${5:-one}" >"$T/fw/models/$1/model.conf"
+}
 conf one V1
 conf two V1
 echo one >"$T/fw/models/default"
@@ -118,7 +122,9 @@ conf two V2
 stale "a new value in model.conf" 1 MODEL=two
 conf two V2 two
 stale "another board in model.conf" 1 MODEL=two
-conf two V2 two two
+conf two V2 two OTHER-NAME
+stale "another name in model.conf" 1 MODEL=two
+conf two V2 two OTHER-NAME two
 stale "another datapath in model.conf" 1 MODEL=two
 stale "back to the default" 1
 

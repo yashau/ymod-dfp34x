@@ -4,7 +4,6 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "ctl.h"
 #include "log.h"
@@ -244,8 +243,8 @@ void fmt_dur(long long s, char *b, size_t cap)
 
 /* ---- the run file ----
  * "t <now>", "pon <state> <prev> <first> <since>", "rx <ok> <cdBm>",
- * "vlan <text>", then "i <item> <since> <text>" for each item that is
- * on. */
+ * "tx <ok> <cdBm>" (not from an older odi), "vlan <text>", then
+ * "i <item> <since> <text>" for each item that is on. */
 
 #define FILE_MAX ((AT_TEXT + 32) * AT_N + 256)
 
@@ -256,8 +255,9 @@ void at_publish(const struct at_head *h, long long now)
 	size_t o = 0;
 	int id, t;
 
-	o += (size_t)snprintf(b, sizeof(b), "pon %d %d %d %lld\nrx %d %d\nvlan %s\n", h->pon,
-			      h->prev, h->first, h->since, h->rx_ok, h->rx_cdbm, h->vlan);
+	o += (size_t)snprintf(b, sizeof(b), "pon %d %d %d %lld\nrx %d %d\ntx %d %d\nvlan %s\n",
+			      h->pon, h->prev, h->first, h->since, h->rx_ok, h->rx_cdbm, h->tx_ok,
+			      h->tx_cdbm, h->vlan);
 	for (id = 0; id < AT_N; id++)
 		if (items[id].on)
 			o += (size_t)snprintf(b + o, sizeof(b) - o, "i %d %lld %s\n", id,
@@ -295,7 +295,9 @@ int at_load(struct at_head *h, long long now)
 		else if (sscanf(line, "pon %d %d %d %lld", &h->pon, &h->prev, &h->first,
 				&h->since) == 4 ||
 			 /* NOLINTNEXTLINE(cert-err34-c) */
-			 sscanf(line, "rx %d %d", &h->rx_ok, &h->rx_cdbm) == 2)
+			 sscanf(line, "rx %d %d", &h->rx_ok, &h->rx_cdbm) == 2 ||
+			 /* NOLINTNEXTLINE(cert-err34-c) */
+			 sscanf(line, "tx %d %d", &h->tx_ok, &h->tx_cdbm) == 2)
 			continue;
 		/* NOLINTNEXTLINE(cert-err34-c) */
 		else if (sscanf(line, "i %d %lld %n", &id, &since, &n) == 2 && n && id >= 0 &&
@@ -419,20 +421,44 @@ static void put_label(FILE *out, int l, int color)
 	fprintf(out, "%*s", LABEL_W - (int)strlen(labels[l]), "");
 }
 
+/* A power's value in dBm, or why there is none. */
+static void power(int ok, int cdbm, char *b, size_t cap)
+{
+	int a = (cdbm < 0 ? -cdbm : cdbm) / 10;
+
+	if (ok == 1)
+		snprintf(b, cap, "%s%d.%d", cdbm < 0 && a ? "-" : "", a / 10, a % 10);
+	else
+		snprintf(b, cap, "%s", ok ? "no light" : "not read");
+}
+
+/* "rx/tx -21.6 / 2.6 dBm"; the unit goes with the last value. */
+static void rxtx(const struct at_head *h, char *b, size_t cap)
+{
+	char rx[16], tx[16];
+
+	power(h->rx_ok, h->rx_cdbm, rx, sizeof(rx));
+	power(h->tx_ok, h->tx_cdbm, tx, sizeof(tx));
+	if (h->rx_ok != 1 && h->tx_ok == h->rx_ok)
+		snprintf(b, cap, "rx/tx %s", rx);
+	else
+		snprintf(b, cap, "rx/tx %s%s / %s%s", rx,
+			 h->rx_ok == 1 && h->tx_ok != 1 ? " dBm" : "", tx,
+			 h->tx_ok == 1 ? " dBm" : "");
+}
+
 void at_motd(FILE *out, int cols, const char *term, long long now)
 {
-	char side[LOGO_N][AT_TEXT], host[64], b[AT_TEXT + 40], d[24];
+	char side[LOGO_N][AT_TEXT], b[AT_TEXT + 40], d[24];
 	struct at_head h;
 	int color = term && *term && strcmp(term, "dumb"), k, l, id, r = at_load(&h, now);
 	int wide = !cols || cols >= 80, width = !cols || cols > 80 ? 80 : cols < 40 ? 40 : cols;
 	const char *p, *s;
 
 	memset(side, 0, sizeof(side));
-	if (gethostname(host, sizeof(host)))
-		host[0] = 0;
-	host[sizeof(host) - 1] = 0;
-	snprintf(side[0], sizeof(side[0]), "host  %s", host);
-	snprintf(side[1], sizeof(side[1]), "yMod  %s", ODI_VERSION);
+	snprintf(side[0], sizeof(side[0]), "yMod  %s", ODI_VERSION);
+	/* what the image was built for (model.conf), not read from the stick */
+	snprintf(side[1], sizeof(side[1]), "model %s", ODI_MODEL_NAME);
 	if (r) {
 		snprintf(side[2], sizeof(side[2]), "state unknown");
 	} else {
@@ -445,14 +471,7 @@ void at_motd(FILE *out, int cols, const char *term, long long now)
 		else
 			snprintf(side[2], sizeof(side[2]), "pon   O%d for %s%s", h.pon,
 				 h.first ? "at least " : "", d);
-		if (h.rx_ok == 1)
-			snprintf(side[3], sizeof(side[3]), "rx    %s%d.%d dBm",
-				 h.rx_cdbm < 0 ? "-" : "",
-				 (h.rx_cdbm < 0 ? -h.rx_cdbm : h.rx_cdbm) / 100,
-				 (h.rx_cdbm < 0 ? -h.rx_cdbm : h.rx_cdbm) / 10 % 10);
-		else
-			snprintf(side[3], sizeof(side[3]), "rx    %s",
-				 h.rx_ok ? "no light" : "not read");
+		rxtx(&h, side[3], sizeof(side[3]));
 		snprintf(side[4], sizeof(side[4]), "vlan  %.38s", h.vlan);
 	}
 	for (k = 0; k < LOGO_N; k++) {

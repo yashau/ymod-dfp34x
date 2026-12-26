@@ -190,6 +190,14 @@ hasE '^<30>1 20[0-9-]{8}T[0-9:]{8}\.[0-9]{6}Z stick1 dropbear 42 - - Exit \(root
 printf 'omci says hi\n' >"$T/run/omci-out"
 wait_for 'omci says hi' "$S"
 hasE '^<30>1 20[^ ]+Z stick1 omci_app 1234 - - omci says hi$' "$S"
+# its line for an ANI-G threshold crossed: the first in odi's words, with
+# the readings; the others counted, at the latest when the daemon stops
+L='Send alarm notify fail: Anig, 0x8001'
+printf '%s\n' "$L" "$L" "$L" 'omci says bye' >"$T/run/omci-out"
+wait_for 'omci says bye' "$S"
+hasE '^<30>1 20[^ ]+Z stick1 omci_app 1234 - - Rx power, Tx power or laser bias crossed an ANI-G threshold; not sent to the OLT .*; odi last read Rx -[0-9.]+ dBm, Tx [0-9.]+ dBm, bias [0-9.]+ mA$' "$S"
+count 1 'ANI-G threshold' "$S"
+count 0 'Send alarm notify fail' "$S"
 # a PON state change: an event with structured data
 echo 2 >"$R/fake/pon_state"
 wait_for 'O5 operation -> O2 standby' "$S"
@@ -275,6 +283,8 @@ run 0 set log.targets "logs.test:$P_syslog"
 apply
 stop_daemon
 has 'odi daemon: stopped' "$T/dout"
+run 0 log
+hasE 'omci_app\[1234\]: ANI-G threshold crossings: 2 more read from omci_app in the last [0-9]+s; they may be older$' "$T/out"
 if [ -e "$T/run/dev-log" ]; then bad "dev-log left behind"; else ok; fi
 # LOGNET_SAVE=<file>: keep what the syslog server got (to run a real
 # RFC 5424 parser over it)
