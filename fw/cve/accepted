@@ -1,0 +1,144 @@
+# Known CVEs that NVD (or GitHub) lists for a version yMod ships and that need
+# no change here: tools/check-cves.py (fw/README.md, "Known CVEs"). One a line:
+#
+#   <component> | <CVE or GHSA id> | <last day accepted> | <reason>
+#
+# The reason holds for yMod's build. NVD often names the one version a report
+# was made against and no fixed one, so CVEs fixed long ago are listed for
+# every later version: those have a far date. What rests on something not being
+# built has a nearer one, and is to be read again when that build's options
+# change. An entry past its date, or that matches nothing any more, fails the
+# check.
+
+# BusyBox: open.
+busybox | CVE-2026-38752 | 2027-03-26 | DoS in awk; reachable only by a party that can already run a shell on the ONU; no upstream fix yet, recheck at expiry
+busybox | CVE-2026-38753 | 2027-03-26 | DoS in awk; reachable only by a party that can already run a shell on the ONU; no upstream fix yet, recheck at expiry
+busybox | CVE-2026-38755 | 2027-03-26 | DoS in ash; reachable only by a party that can already run a shell on the ONU; no upstream fix yet, recheck at expiry
+
+# BusyBox: fixed.
+busybox | CVE-2011-2716 | 2036-12-31 | udhcpc: fixed in 1.20.0 (7280d2017)
+busybox | CVE-2013-1813 | 2036-12-31 | mdev: fixed in 1.21.0 (4609f477c)
+busybox | CVE-2017-15873 | 2036-12-31 | bunzip2: fixed in 1.28.0 (0402cb32d); not built
+busybox | CVE-2017-15874 | 2036-12-31 | unlzma: fixed in 1.28.0 (9ac42c500); not built
+busybox | CVE-2021-42375 | 2036-12-31 | ash: fixed in 1.34.0 (the reporters' advisory)
+busybox | CVE-2021-42383 | 2036-12-31 | awk: fixed in 1.34.0 (the reporters' advisory)
+busybox | CVE-2022-30065 | 2036-12-31 | awk: fixed in 1.36.0 (e63d7cdfd)
+busybox | CVE-2023-39810 | 2036-12-31 | cpio: fixed in 1.38.0 (9a8796436); not built
+busybox | CVE-2023-42363 | 2036-12-31 | awk: fixed in 1.37.0 (fb08d43d4)
+busybox | CVE-2023-42364 | 2036-12-31 | awk: fixed in 1.37.0 (0256e00a9, 38335df9e)
+busybox | CVE-2023-42365 | 2036-12-31 | awk: fixed in 1.37.0 (0256e00a9, 38335df9e)
+busybox | CVE-2017-3209 | 2036-12-31 | the settings of a drone's FTP server, not BusyBox's code
+
+# BusyBox: applets that fw/busybox/config leaves out.
+busybox | CVE-2006-1058 | 2029-12-31 | passwd, chpasswd and cryptpw are not built
+busybox | CVE-2006-5050 | 2029-12-31 | httpd is not built
+busybox | CVE-2021-42373 | 2029-12-31 | man is not built
+busybox | CVE-2021-42377 | 2029-12-31 | hush is not built
+
+# musl.
+musl | CVE-2015-1817 | 2036-12-31 | inet_pton: fixed in 1.1.8
+
+# ncurses: only libtinfo, inside yash (fw/scripts/build-yash.sh).
+ncurses | CVE-2017-10684 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2017-10685 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2017-13730 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2017-13732 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2017-13733 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2020-19185 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2020-19187 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2020-19188 | 2029-12-31 | in tic or infocmp, which are not shipped
+ncurses | CVE-2025-69720 | 2029-12-31 | in tic or infocmp, which are not shipped; fixed in 6.5-20251213
+ncurses | CVE-2017-11112 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2017-11113 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2017-13728 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2017-13729 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2017-13731 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2017-13734 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2017-16879 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2018-19211 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2020-19186 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2020-19189 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2020-19190 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries)
+ncurses | CVE-2022-29458 | 2029-12-31 | terminfo compiler and database code: not linked into yash (--disable-database, compiled-in entries); fixed in 6.3-20220416
+ncurses | CVE-2018-19217 | 2029-12-31 | _nc_name_match: did not reproduce upstream; here it reads only compiled-in entries
+
+# OpenSSH: only sftp-server is built (fw/scripts/build-sftp-server.sh). None of
+# these is in it: its symbols have no SSH transport, authentication, PAM,
+# GSSAPI or X11 code. The SSH server and scp are dropbear's.
+openssh | CVE-1999-1010 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2000-0143 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2000-0525 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2001-1029 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2001-1459 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2001-1507 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2001-1585 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2002-0575 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2002-0640 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2002-0765 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2003-0190 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2003-0386 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2003-0786 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2003-0787 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2003-1562 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2004-2069 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2004-2760 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2005-2798 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2006-0883 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2006-4924 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2006-5052 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2006-5229 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2007-2243 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2007-2768 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2007-3102 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2007-4654 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2008-1483 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2008-1657 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2008-3234 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2008-3259 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2008-4109 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2009-2904 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2010-4478 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2010-5107 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2011-5000 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2012-0814 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2013-4548 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2014-2532 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2014-9278 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2015-6565 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2023-25136 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2023-51767 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2024-6387 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2026-3497 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2026-55654 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2026-123158 | 2029-12-31 | sshd; only sftp-server is built
+openssh | CVE-2001-0144 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2001-0361 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2001-0572 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2006-4925 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2008-5161 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2016-1907 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2016-8858 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2025-26466 | 2029-12-31 | the SSH protocol, in ssh and sshd; only sftp-server is built
+openssh | CVE-2000-0217 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2000-0999 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2000-1169 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2005-2666 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2005-2797 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2007-4752 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2014-2653 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2016-0777 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2016-0778 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2020-14145 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2025-26465 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2026-55653 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2026-55655 | 2029-12-31 | ssh, the client; only sftp-server is built
+openssh | CVE-2000-0992 | 2029-12-31 | OpenSSH's scp; only sftp-server is built
+openssh | CVE-2004-0175 | 2029-12-31 | OpenSSH's scp; only sftp-server is built
+openssh | CVE-2006-0225 | 2029-12-31 | OpenSSH's scp; only sftp-server is built
+openssh | CVE-2020-12062 | 2029-12-31 | OpenSSH's scp; only sftp-server is built
+openssh | CVE-2020-15778 | 2029-12-31 | OpenSSH's scp; only sftp-server is built
+openssh | CVE-2010-4755 | 2029-12-31 | sftp, the client; only sftp-server is built
+openssh | CVE-2023-38408 | 2029-12-31 | ssh-agent; only sftp-server is built
+openssh | CVE-2011-0539 | 2029-12-31 | ssh-keygen; only sftp-server is built
+openssh | CVE-2011-4327 | 2029-12-31 | ssh-keysign; only sftp-server is built
+openssh | CVE-2008-3844 | 2036-12-31 | tampered Red Hat packages of 2008; ours is the upstream tarball, pinned by sha256

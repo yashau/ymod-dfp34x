@@ -330,6 +330,38 @@ tree, review the new options, and copy `.config` back. For yash, check that
 every name in `fw/yash/completion.list` is still in its `share/completion/`
 (the build fails otherwise).
 
+## Known CVEs
+
+`python3 tools/check-cves.py` asks NVD for the CVEs of every program in
+`fw/sources`, and of musl, which is linked into each of them, at the pinned
+version. For a program on GitHub (yash) it also reads the repo's published
+security advisories. `.github/workflows/cves.yml` runs it weekly, by hand, and
+when a file that decides the result changes. It fails on:
+
+- a CVE that is neither accepted nor patched, with its severity and link;
+- an entry in `fw/cve/accepted` that is past its date or matches nothing any
+  more, and a program in `fw/sources` without a line in `fw/cve/components`;
+- a service that is down or answers oddly, after retries: "could not check",
+  exit status 3 instead of 1.
+
+A newer upstream release is a warning with its link.
+
+For a CVE it finds, in this order:
+
+1. update the program;
+2. carry upstream's fix as `fw/busybox/<name>.patch`, with the CVE id in the
+   first line: the check then counts it as patched;
+3. accept it in `fw/cve/accepted`, with a last day and a reason that is true of
+   yMod's build. A reason that says something is not built has to be read again
+   when that program's build options change.
+
+It can't see:
+
+- the stock kernel and the vendor's binaries, whose sources aren't published;
+- a CVE NVD hasn't yet assigned to a product, which can take weeks;
+- anything about yash beyond its own advisories: NVD doesn't list it;
+- the build-only toolchain, left out on purpose.
+
 ## Licences
 
 The repo is MIT ([LICENSE](../LICENSE)). The programs the image is built

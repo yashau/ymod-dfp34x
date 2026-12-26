@@ -78,6 +78,8 @@ jobs:
         run: actionlint
       - name: Python tools compile
         run: python -m py_compile tools/*.py
+      - name: CVE check (tools/check-cves.py, recorded answers)
+        run: python tools/test-check-cves.py
       - name: Markdown links and anchors
         run: python tools/check-links.py
       - name: LibreNMS definitions against the MIB
