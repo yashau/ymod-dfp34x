@@ -168,7 +168,8 @@ A new model needs:
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
 - its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares;
 - its datapath, the code for its forwarding engine:
-  `fw/odi/src/dp_<MODEL_DATAPATH>.c`, everything `datapath.h` declares.
+  `fw/odi/src/dp_<MODEL_DATAPATH>.c`, and `dp_<MODEL_DATAPATH>_*.c` if there are
+  any, everything `datapath.h` declares.
   The rest of `fw/odi/src` is shared. The board and the datapath carry settings
   out and never decide whether one is valid: one `odi.toml` is good on every model
   ([What differs between models](../docs/design/models.md));
@@ -176,7 +177,7 @@ A new model needs:
   tell the stick, what is its own; and its line in the index
   ([docs/README.md](../docs/README.md)) and in the top README's hardware table;
 - tests for it: `tests/fake_hw.c`, `tests/unit.c` and the boot suites expect the
-  2IY3's.
+  2IY3's. `tests/unit_rtk.c` tests `dp_rtk.c` in every model's `make test`.
 
 `tools/flash-inactive-bank.sh` runs alone on the stick, so it carries its own
 copy of the kernel build and stock version;

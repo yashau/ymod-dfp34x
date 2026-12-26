@@ -4,8 +4,8 @@ Sticks sold under similar names differ in hardware and firmware, so every fact
 in a model's directory (`fw/models/<model>/`) and page (`docs/models/<model>/`)
 is read from that stick's own dump. Two headers in `fw/odi/src` are the line
 between what is shared and what a model brings: `datapath.h`, the forwarding
-engine (`dp_rg.c`: the 2IY3's `pf_rg`), and `board.h`, the rest of the
-hardware. `model.conf` names the file behind each:
+engine (`dp_rg.c`: the 2IY3's `pf_rg`; `dp_rtk*.c`: the 2C3's `pf_rtk`), and
+`board.h`, the rest of the hardware. `model.conf` names the file behind each:
 
 | Shared | Per model |
 |---|---|
@@ -50,7 +50,8 @@ What the 2C3 has that the 2IY3 has not, and the other way round:
    per stick and must never be rewritten.
 2. `pf_rtk.ko` instead of `pf_rg.ko`, no `/proc/rg` writes, no RG init,
    LAN interface or gateway service ports, and storm control without the
-   `Init_rg_api` defaults.
+   `Init_rg_api` defaults
+   ([its rules to the CPU](../models/dfp-34x-2c3/management.md)).
 3. An `igmpd`, which yMod has no use for (IGMP snooping is dropped with IPTV,
    see [Decisions](coverage.md#decisions)).
 4. Its feature plugin set differs (`bdp_00000100.so`, `rdp_00000004.so` added,
