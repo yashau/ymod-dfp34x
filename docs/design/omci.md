@@ -176,3 +176,12 @@ of each version against it shows that.
   `/proc/load_reboot`. That's legitimate and stays.
 - **Synchronize time**: stock sets the system clock from the OLT's time,
   read as UTC; the image's copy never does ([The OLT's time](../models/dfp-34x-2iy3/patches.md)).
+- **Remote command (ONU Remote Debug, ME 158)**: stock `mib_OnuRemoteDbg.so`
+  ran the command the OLT sets as root through a shell. The image's copy makes
+  that a no-op: the ME stays present and answers the OLT, but runs nothing
+  ([OLT shell hardening](../models/dfp-34x-2iy3/patches.md#olt-shell-hardening)).
+- **Flash write (HSQ Default ME)**: stock `mib_hsq_default.so` ran `flash set`
+  as root with OLT-supplied identity strings, letting the OLT write the stick's
+  flash. The image's copy drops those shell-outs and keeps the plugin's
+  `flash get` identity reads
+  ([OLT shell hardening](../models/dfp-34x-2iy3/patches.md#olt-shell-hardening)).
