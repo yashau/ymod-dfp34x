@@ -11,14 +11,14 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612251109Z"
+    LAST-UPDATED "202612262052Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
     DESCRIPTION
-        "Status of a DFP-34X-2IY3 GPON ONU stick running the yMod
-        firmware: the GPON state and alarms, the optics (DOM), and
-        yMod itself, with notifications for every failure.
+        "Status of a GPON ONU stick running the yMod firmware: the
+        GPON state and alarms, the optics (DOM), and yMod itself, with
+        notifications for every failure. sysDescr names the model.
 
         The enterprise number 1187710599 is an unregistered private
         number, not an IANA Private Enterprise Number: a random value
@@ -29,7 +29,7 @@ ymodMIB MODULE-IDENTITY
 
         What proves each value read through the Realtek RTDRV interface
         is in docs/design/rtdrv.md."
-    REVISION "202612251109Z"
+    REVISION "202612262052Z"
     DESCRIPTION
         "First version."
     ::= { enterprises 1187710599 }
