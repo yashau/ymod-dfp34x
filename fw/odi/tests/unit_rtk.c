@@ -34,6 +34,7 @@ static struct {
 	uint32_t aclon[4];
 	uint32_t force;             /* the LAN port's MAC force, register 0x1b4 */
 	uint32_t ab[RT_MACAB_WORDS]; /* and what it forces */
+	uint32_t br0_port; /* br0's MAC in the L2 table */
 	uint32_t limit, limact;
 	uint32_t rate[16], mode[16];
 	uint32_t storm_on[4][4];
@@ -246,6 +247,15 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 			rt_put32(b + 0xcc + 4 * (size_t)i, sw.ab[i]);
 	} else if (opt == 12822 && rt_be32(b) == 0xbb0001b4u) {
 		rt_put32(b + 4, sw.force);
+	} else if (opt == rt_calls[RT_L2_ADDR_GET].opt) {
+		if (!sw.br0_port || memcmp(b + RT_L2_UCAST + 4, mac, 6))
+			return 7;
+		rt_put32(b + RT_L2_UCAST + 0x14, sw.br0_port);
+	} else if (opt == rt_calls[RT_PVID_GET].opt || opt == rt_calls[RT_VLAN_EN_GET].opt ||
+		   opt == rt_calls[RT_VLAN_PORT_GET].opt || opt == rt_calls[RT_VLAN_FID_GET].opt ||
+		   opt == rt_calls[RT_VLAN_ACCEPT_GET].opt ||
+		   opt == rt_calls[RT_VLAN_IGRFLT_GET].opt) {
+		return 0; /* 0, as pf_rtk leaves them */
 	} else if (opt == rt_calls[RT_METER_GET].opt) {
 		i = rt_be32(b + 0x1c);
 		rt_put32(b + 4, sw.mode[i] ? sw.rate[i] : sw.rate[i] & ~7u);
@@ -913,6 +923,83 @@ static void test_storm(void)
 	CHECK(storm() == 0 && sw.nset == 0);
 }
 
+static void test_show(void)
+{
+	struct hw_ro ro;
+	FILE *o;
+
+	reset();
+	ro = hw_readonly(&hw);
+	o = open_out();
+	dp_mac_table_line(&ro, o);
+	sw.limit = 64;
+	sw.limact = RTK_LEARN_DROP;
+	dp_mac_table_line(&ro, o);
+	sw.limact = RTK_LEARN_FORWARD;
+	dp_mac_table_line(&ro, o);
+	sw.deaf = 1;
+	dp_mac_table_line(&ro, o);
+	fclose(o);
+	CHECK(strstr(out, "mac table   learning limit on lan none\n") == out);
+	CHECK(strstr(out, "learning limit on lan 64, then drop\n"));
+	CHECK(strstr(out, "learning limit on lan 64, then forward\n"));
+	CHECK(strstr(out, "learning limit on lan Operation not permitted"));
+
+	sw.deaf = 0;
+	sw.br0_port = 3;
+	o = open_out();
+	dp_state(&ro, o);
+	sw.br0_port = 0;
+	port_admin(0);
+	dp_state(&ro, o);
+	br0_mac = NULL;
+	dp_state(&ro, o);
+	dp_probe(&ro, DP_PROBE_SETUP, 1, o);
+	fclose(o);
+	CHECK(strstr(out, "pvid lan=0 cpu=0 vlan-function=0\nvlan 0 member=0 untag=0 fid=0\n"
+			  "l2 br0: port=3 flags=0x0 index=0\nlan port enabled=1\n"
+			  "port lan accept=0 igr-filter=0 acl=1\n") == out);
+	CHECK(strstr(out, "l2 br0: miss (") && strstr(out, "lan port enabled=0\n"));
+	CHECK(strstr(out, "l2 br0: no MAC\n"));
+	CHECK(sw.rg == 0 && sw.nset == 0);
+}
+
+#ifdef ODI_DEBUG
+static void test_dbg(void)
+{
+	uint32_t rate, ifg;
+	char err[80] = "";
+	struct hw_ro ro;
+	int32_t id = -1;
+	FILE *o;
+
+	reset();
+	ro = hw_readonly(&hw);
+	CHECK(dp_dbg_off() == 0);
+	CHECK(dp_dbg_rule_add(&hw, mac, &id, err, sizeof(err)) == 0 && id == 0);
+	CHECK(trapped(0, mac, 0, 0) == 0 && dp_dbg_rule_present(&hw, id, mac) == 1);
+	CHECK(dp_dbg_rule_del(&hw, id, err, sizeof(err)) == 0 && acls() == 0);
+	CHECK(dp_dbg_rule_present(&hw, id, mac) == 0);
+	rt_put32(sw.acl[0].e + 0xfc, 1);
+	CHECK(dp_dbg_rule_add(&hw, mac, &id, err, sizeof(err)) == -1 && strstr(err, "in use"));
+	memset(&sw.acl[0], 0, sizeof(sw.acl[0]));
+	sw.refuse = -1;
+	CHECK(dp_dbg_rule_add(&hw, mac, &id, err, sizeof(err)) == -1 && strstr(err, "Entry_add"));
+	CHECK(dp_dbg_rule_del(&hw, 0, err, sizeof(err)) == -1 && strstr(err, "Entry_del"));
+	sw.refuse = 0;
+	CHECK(dp_dbg_meter_set(&hw, 5, 800, 1) == 0 && sw.rate[5] == 800);
+	CHECK(dp_dbg_meter_get(&hw, 5, &rate, &ifg) == 0 && rate == 800);
+	sw.deaf = 1;
+	CHECK(dp_dbg_meter_get(&hw, 5, &rate, &ifg) == -1 && rate == 0);
+	CHECK(dp_dbg_rule_add(&hw, mac, &id, err, sizeof(err)) == -1 && strstr(err, "not read"));
+	o = open_out();
+	dp_dbg_vlans(&ro, o);
+	dp_dbg_meters(&ro, 16, o);
+	fclose(o);
+	CHECK(!*out);
+}
+#endif
+
 static void test_flood(void)
 {
 	FILE *o;
@@ -981,6 +1068,10 @@ int main(void)
 	test_learn();
 	test_storm();
 	test_flood();
+	test_show();
+#ifdef ODI_DEBUG
+	test_dbg();
+#endif
 	clear_dir(dir);
 	printf("unit-rtk: %d checks, %d failed\n", checks, fails);
 	return fails != 0;

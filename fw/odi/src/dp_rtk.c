@@ -469,3 +469,76 @@ int dp_learn_drift(const struct cfg *c, const struct rtio *ro)
 		return -1;
 	return got != want || rt_dec_l2_limact(buf) != RTK_LEARN_DROP;
 }
+
+#ifdef ODI_DEBUG
+/* ---- the ladder (ladder.h) ---- */
+
+/* The lowest, and free but for the cases above (SLOT_MAC). */
+#define SLOT_DBG 0
+
+/* Nothing keeps pf_rtk off: skip-rg is RG's. */
+int dp_dbg_off(void)
+{
+	return 0;
+}
+
+int dp_dbg_rule_add(const struct hw *h, const unsigned char mac[6], int32_t *id, char *err, size_t cap)
+{
+	struct slot s = { SLOT_DBG, { RTK_RULE_MAC, { 0 }, 0, 0 } };
+	int valid = 0, there = slot_look(&h->rt.ro, &s, &valid), rc;
+	char e[48];
+
+	if (there < 0 || (valid && !there)) {
+		snprintf(err, cap, "switch ACL %d %s", SLOT_DBG, valid ? "in use" : "not read");
+		return -1;
+	}
+	memcpy(s.rule.mac, mac, 6);
+	if ((rc = rtk_rule_add(&h->rt, s.index, &s.rule))) {
+		snprintf(err, cap, "rtk_acl_igrRuleEntry_add: %s", rt_strerr(rc, e, sizeof(e)));
+		return -1;
+	}
+	*id = SLOT_DBG;
+	return 0;
+}
+
+/* By its kind: the get returns no MAC. */
+int dp_dbg_rule_present(const struct hw *h, int32_t id, const unsigned char mac[6])
+{
+	struct slot s = { (uint32_t)id, { RTK_RULE_MAC, { 0 }, 0, 0 } };
+	int valid;
+
+	(void)mac;
+	return slot_look(&h->rt.ro, &s, &valid) == 1;
+}
+
+int dp_dbg_rule_del(const struct hw *h, int32_t id, char *err, size_t cap)
+{
+	char e[48];
+	int rc = rtk_rule_del(&h->rt, (uint32_t)id);
+
+	if (rc)
+		snprintf(err, cap, "rtk_acl_igrRuleEntry_del: %s", rt_strerr(rc, e, sizeof(e)));
+	return rc ? -1 : 0;
+}
+
+/* pf_rtk has no meters of its own: the switch's. */
+int dp_dbg_meter_get(const struct hw *h, uint32_t i, uint32_t *rate, uint32_t *ifg)
+{
+	uint8_t b[RT_BUF_MAX];
+	int rc;
+
+	*rate = *ifg = 0;
+	rt_enc_meter_get(b, (int)i);
+	if (!(rc = rt_do_get(&h->rt.ro, RT_METER_GET, b)))
+		rt_dec_meter(b, rate, ifg);
+	return rc;
+}
+
+int dp_dbg_meter_set(const struct hw *h, uint32_t i, uint32_t rate, uint32_t ifg)
+{
+	uint8_t b[RT_BUF_MAX];
+
+	rt_enc_meter_set(b, (int)i, rate, ifg != 0);
+	return rt_do_set(&h->rt, RT_METER_SET, b);
+}
+#endif

@@ -20,8 +20,6 @@
 
 #include "hw.h"
 
-#define PIN_LAN_VLAN 4009 /* the RG LAN interface's VLAN (dp_rg.c) */
-
 /* br0's one port. */
 #define PIN_PORT "eth0.2"
 
@@ -40,9 +38,7 @@ int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails);
 /* eth0.2's re-adds since boot. */
 int pin_port_readds(void);
 /* `odi probe`: br0's port ("pin br0 port eth0.2: ok (brport=yes
- * promisc=yes flags=0x1103, re-added 0 times)") and what omci_app last
- * wrote to RG's hybrid PPTP port mask with its delif (mib_EthUni: 1 <<
- * the PON port, plus 1 << each UNI port set to bridged). The debug
+ * promisc=yes flags=0x1103, re-added 0 times)"). The debug
  * image's state dumps leave it out: they are compared second by second,
  * and its 1 s lines already carry br0's ports (debug.sh). */
 void pin_port_status(const struct hw_ro *h, FILE *out);

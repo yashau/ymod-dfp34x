@@ -682,7 +682,7 @@ static void pass_trap(const struct hw *h, FILE *o)
 	}
 #ifdef ODI_DEBUG
 	/* skip-rg: odi init added no trap (dp_rg.c) */
-	if (dbg_skip_rg())
+	if (dp_dbg_off())
 		return;
 #endif
 	r = dp_mgmt_check(h, o);

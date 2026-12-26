@@ -85,7 +85,7 @@ read](models.md#the-2c3-against-the-2iy3); the ones the design needs:
 | `rtk_port_macForceAbility_get/set(port, &ab)` | get 11450, set 11445 | — | 260 | port @0, the ability words @0xcc; `host.speed`, `duplex`, `flow_control`. Reads switch register 0x180 + 4 × port ([2IY3](../models/dfp-34x-2iy3/serdes.md#the-host-port-force-registers)) |
 | `rtk_port_macForceAbilityState_get/set(port, en)` | get 11451, set 11446 | — | 260 | port @0, enable @0x18. Reads register 0x1b4 + 4 × port: enabled when the word isn't 0 |
 | `rtk_gpio_databit_set(pin, value)` | set | 12920 | 20 | pin @0, value @12; the two laser pins ([decision 17](decisions.md)) |
-| `rtk_rg_aclFilterAndQos_add(&rule, &idx)` | get | 13250 | 424 | the 416-byte rule, the index @0x1a0 (`fw/odi/src/rtdrv.h`) |
+| `rtk_rg_aclFilterAndQos_add(&rule, &idx)` | get | 13250 | 424 | the 416-byte rule, the index @0x1a0 (`fw/odi/src/dp_rg_calls.h`) |
 | `rtk_rg_aclFilterAndQos_find(&rule, &idx)` | get | 13251 | 424 | the index in and out @0x1a0; the rule at it or the next one |
 | `rtk_rg_shareMeter_set(idx, rate, ifg)` | set | 13253 | 12 | the three in order; the DHCPv6 control-packet meter |
 | `rtusr_reg_address_get(addr, &v)` | get | 12822 | 8 | address @0 (with the `0xbb000000` base), value @4 |
@@ -140,7 +140,8 @@ it (the 2IY3's proofs):
   four `rtk_l2_*` gets, `rtk_port_link_get`,
   `rtk_l2_portLookupMissAction_set`, `rtk_pon_led_SpecType_set`.
 
-Every call in `rtdrv.c`'s table is proven for the 2IY3. The GPON counter,
+Every call in `rtdrv.c`'s table, and every `rtk_rg_*` one in
+`dp_rg_calls.c`'s, is proven for the 2IY3. The GPON counter,
 flow, queue, FEC, RDI, BER and rogue gets have no reading of `odi`'s from a
 stick yet, so `odi` tags their values `[unverified]`. Their options, lengths
 and layouts are the same on the 2C3 (`librtk.so` and kernel).

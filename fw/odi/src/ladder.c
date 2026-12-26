@@ -10,7 +10,6 @@
 
 #include "datapath.h"
 #include "dbg.h"
-#include "pin.h"
 #include "rtdrv.h"
 #include "util.h"
 
@@ -19,7 +18,7 @@
 #define LD_BURST 8
 #define LD_REFILL 3
 #define LD_STATE 192           /* a step's state text */
-#define LD_RG_RATE_MAX 524287u /* the largest rate the meter field holds (19 bits) */
+#define LD_RATE_MAX 524287u /* the largest rate the meter field holds (19 bits) */
 #define LD_PORT_BIT(p) (1u << (p))
 
 static const char *const step_name[LADDER_STEPS] = { "rg-trap",   "acl-trap",  "vlan-off",
@@ -28,36 +27,6 @@ static const char *const storm_name[4] = { "uc", "umc", "mc", "bc" };
 
 /* ---- switch calls: the VLAN sets below are the ladder's alone
  * (rtdrv.c's table has their options and the layouts) ---- */
-
-/* Step 2's RG ACL: LAN port and DMAC br0's MAC, trapped to the CPU, at
- * a weight above every other rule odi adds (the trap's and the ARP
- * copy's 500) */
-static void acl_rule(const struct ladder *l, struct rt_rg_acl *a)
-{
-	memset(a, 0, sizeof(*a));
-	a->fields_lo = RT_ACL_F_INGRESS_PORT | RT_ACL_F_DMAC;
-	a->weight = LADDER_ACL_WEIGHT;
-	a->port_mask = LD_PORT_BIT(RT_PORT_LAN);
-	memcpy(a->dmac, l->mac, 6);
-	memset(a->dmac_mask, 0xff, 6);
-	a->action = RT_ACL_TRAP;
-}
-
-/* 1 RG's rule at idx is the ladder's, 0 not (or none there): its
- * filter, port mask, DMAC and action (the weight RG may not echo back) */
-static int acl_ours(const struct hw *h, const struct ladder *l, int32_t idx)
-{
-	uint8_t b[RT_BUF_MAX];
-	struct rt_rg_acl a, want;
-
-	rt_enc_rg_acl_find(b, idx);
-	if (rt_do_get(&h->rt.ro, RT_RG_ACL_FIND, b) || rt_dec_rg_acl_idx(b) != idx)
-		return 0;
-	rt_dec_rg_acl(b, &a);
-	acl_rule(l, &want);
-	return a.fields_lo == want.fields_lo && a.port_mask == want.port_mask &&
-	       a.action == want.action && !memcmp(a.dmac, want.dmac, 6);
-}
 
 static int vlan_en_get(const struct hw *h, uint32_t *v)
 {
@@ -126,29 +95,6 @@ static int storm_set(const struct hw *h, int type, uint32_t en)
 
 	rt_enc_storm_port_set(b, RT_PORT_LAN, type, (int)en);
 	return rt_do_set(&h->rt, RT_STORM_PORT_SET, b);
-}
-
-static int rg_meter_get(const struct hw *h, uint32_t idx, uint32_t *rate, uint32_t *ifg)
-{
-	uint8_t b[RT_BUF_MAX];
-	int rc;
-
-	*rate = *ifg = 0;
-	rt_enc(b, RT_RG_METER_GET);
-	rt_put32(b, idx);
-	if ((rc = rt_do_get(&h->rt.ro, RT_RG_METER_GET, b)))
-		return rc;
-	*rate = rt_be32(b + 4);
-	*ifg = rt_be32(b + 8);
-	return 0;
-}
-
-static int rg_meter_set(const struct hw *h, uint32_t idx, uint32_t rate, uint32_t ifg)
-{
-	uint8_t b[RT_BUF_MAX];
-
-	rt_enc_rg_meter(b, idx, rate, ifg);
-	return rt_do_set(&h->rt, RT_RG_METER_SET, b);
 }
 
 /* ---- lines ---- */
@@ -282,7 +228,7 @@ struct ctx {
 	const struct hw *h;
 	struct ladder *l;
 	FILE *o;
-	int skip_rg;
+	int off; /* the engine is (dp_dbg_off) */
 };
 
 static void st_trap(const struct ctx *c, char *s, size_t cap)
@@ -296,7 +242,7 @@ static int ap_trap(const struct ctx *c, char *before, char *after, size_t cap)
 {
 	int r;
 
-	if (c->skip_rg) {
+	if (c->off) {
 		snprintf(before, cap, "skip-rg: no RG");
 		return 0;
 	}
@@ -322,56 +268,38 @@ static void st_acl(const struct ctx *c, int32_t idx, char *s, size_t cap)
 		snprintf(s, cap, "rg acl none");
 	else
 		snprintf(s, cap, "rg acl %d %s", (int)idx,
-			 acl_ours(c->h, c->l, idx) ? "present" : "gone");
+			 dp_dbg_rule_present(c->h, idx, c->l->mac) ? "present" : "gone");
 }
 
-/* An RG ACL (RG owns the switch's own: rtdrv.h); the add answers its
- * index. */
 static int ap_acl(const struct ctx *c, char *before, char *after, size_t cap)
 {
-	uint8_t b[RT_BUF_MAX];
-	struct rt_rg_acl a;
-	int rc;
-
 	c->l->sv.acl_idx = -1;
-	if (c->skip_rg) {
+	if (c->off) {
 		snprintf(before, cap, "skip-rg: no RG");
 		return 0;
 	}
 	st_acl(c, -1, before, cap);
-	acl_rule(c->l, &a);
-	rt_enc_rg_acl(b, &a);
-	if ((rc = rt_do_rg(&c->h->rt, RT_RG_ACL_ADD, b))) {
-		snprintf(after, cap, "rtk_rg_aclFilterAndQos_add: %s", rterr(rc));
+	if (dp_dbg_rule_add(c->h, c->l->mac, &c->l->sv.acl_idx, after, cap))
 		return -1;
-	}
-	c->l->sv.acl_idx = rt_dec_rg_acl_idx(b);
 	st_acl(c, c->l->sv.acl_idx, after, cap);
 	return 1;
 }
 
 /* Deletes only the ladder's own rule: an index that holds anything else
- * by now (RG renumbered, OMCI) is left alone. */
+ * by now (the engine renumbered, OMCI) is left alone. */
 static void un_acl(const struct ctx *c, char *before, char *after, size_t cap)
 {
-	uint8_t b[RT_BUF_MAX];
 	int32_t idx = c->l->sv.acl_idx;
-	int rc;
 
 	st_acl(c, idx, before, cap);
 	c->l->sv.acl_idx = -1;
 	if (idx < 0)
 		return;
-	if (!acl_ours(c->h, c->l, idx)) {
+	if (!dp_dbg_rule_present(c->h, idx, c->l->mac)) {
 		snprintf(after, cap, "rg acl %d no longer the ladder's; left alone", (int)idx);
 		return;
 	}
-	/* rtk_rg_aclFilterAndQos_del: the index, 4 bytes (rtdrv.c) */
-	rt_enc(b, RT_RG_ACL_DEL);
-	rt_put32(b, (uint32_t)idx);
-	if ((rc = rt_do_set(&c->h->rt, RT_RG_ACL_DEL, b)))
-		snprintf(after, cap, "rtk_rg_aclFilterAndQos_del: %s", rterr(rc));
-	else
+	if (!dp_dbg_rule_del(c->h, idx, after, cap))
 		st_acl(c, idx, after, cap);
 }
 
@@ -429,7 +357,7 @@ static void un_vlanoff(const struct ctx *c, char *before, char *after, size_t ca
 
 static int st_4009(const struct ctx *c, char *s, size_t cap, uint32_t *member, uint32_t *untag)
 {
-	int rc = vlan_get(c->h, PIN_LAN_VLAN, member, untag);
+	int rc = vlan_get(c->h, LADDER_VLAN, member, untag);
 
 	if (rc)
 		snprintf(s, cap, "vlan 4009 ?(%s)", rterr(rc));
@@ -450,7 +378,7 @@ static int ap_4009(const struct ctx *c, char *before, char *after, size_t cap)
 	want_u = v->untag | LD_PORT_BIT(RT_PORT_LAN);
 	if (want_m == v->member && want_u == v->untag)
 		return 0;
-	rc = vlan_set(c->h, PIN_LAN_VLAN, want_m, want_u);
+	rc = vlan_set(c->h, LADDER_VLAN, want_m, want_u);
 	(void)st_4009(c, after, cap, &m, &u);
 	return rc ? -1 : 1;
 }
@@ -460,7 +388,7 @@ static void un_4009(const struct ctx *c, char *before, char *after, size_t cap)
 	uint32_t m, u;
 
 	(void)st_4009(c, before, cap, &m, &u);
-	(void)vlan_set(c->h, PIN_LAN_VLAN, c->l->sv.member, c->l->sv.untag);
+	(void)vlan_set(c->h, LADDER_VLAN, c->l->sv.member, c->l->sv.untag);
 	(void)st_4009(c, after, cap, &m, &u);
 }
 
@@ -480,9 +408,9 @@ static int ap_pvid(const struct ctx *c, char *before, char *after, size_t cap)
 
 	if (st_pvid(c, before, cap, &c->l->sv.pvid_lan))
 		return -1;
-	if (c->l->sv.pvid_lan == PIN_LAN_VLAN)
+	if (c->l->sv.pvid_lan == LADDER_VLAN)
 		return 0;
-	rc = rt_pvid_set(&c->h->rt, RT_PORT_LAN, PIN_LAN_VLAN);
+	rc = rt_pvid_set(&c->h->rt, RT_PORT_LAN, LADDER_VLAN);
 	(void)st_pvid(c, after, cap, &lan);
 	return rc ? -1 : 1;
 }
@@ -518,15 +446,15 @@ static int st_meters(const struct ctx *c, char *s, size_t cap, struct ld_save *v
 	}
 	if (v)
 		v->nmeters = 0;
-	if (c->skip_rg) {
+	if (c->off) {
 		if (o < cap)
 			snprintf(s + o, cap - o, "; rg meters: skip-rg");
 		return bad;
 	}
 	if (o < cap)
 		o += (size_t)snprintf(s + o, cap - o, "; rg meters at 0:");
-	for (i = 0, k = 0; i < LADDER_RG_METERS; i++) {
-		if (rg_meter_get(c->h, i, &rate, &ifg) || rate)
+	for (i = 0, k = 0; i < LADDER_METERS; i++) {
+		if (dp_dbg_meter_get(c->h, i, &rate, &ifg) || rate)
 			continue;
 		k++;
 		if (v) {
@@ -556,7 +484,7 @@ static int ap_meters(const struct ctx *c, char *before, char *after, size_t cap)
 		}
 	for (k = 0; k < v->nmeters; k++) {
 		any = 1;
-		rc |= rg_meter_set(c->h, v->meter[k], LD_RG_RATE_MAX, v->ifg[k]);
+		rc |= dp_dbg_meter_set(c->h, v->meter[k], LD_RATE_MAX, v->ifg[k]);
 	}
 	if (!any)
 		return 0;
@@ -575,7 +503,7 @@ static void un_meters(const struct ctx *c, char *before, char *after, size_t cap
 		if (v->storm[t])
 			(void)storm_set(c->h, t, v->storm[t]);
 	for (k = 0; k < v->nmeters; k++)
-		(void)rg_meter_set(c->h, v->meter[k], 0, v->ifg[k]);
+		(void)dp_dbg_meter_set(c->h, v->meter[k], 0, v->ifg[k]);
 	(void)st_meters(c, after, cap, NULL);
 }
 
@@ -728,7 +656,7 @@ void ladder_pass(const struct hw *h, struct ladder *l, int locked, FILE *o)
 	c.h = h;
 	c.l = l;
 	c.o = o;
-	c.skip_rg = dbg_skip_rg();
+	c.off = dp_dbg_off();
 	if (!ladder_on()) {
 		if (l->st == LD_STEP) {
 			if (!locked)

@@ -18,6 +18,7 @@
 #include "../src/ctl.h"
 #include "../src/datapath.h"
 #include "../src/dp_rg.h"
+#include "../src/dp_rg_calls.h"
 #include "../src/flash.h"
 #include "../src/fw.h"
 #include "../src/guard.h"
@@ -757,10 +758,10 @@ static int buf_is(const uint8_t *buf, unsigned len, const struct word *w, int n)
 	return 1;
 }
 
-#define BUF_IS(buf, call, ...)                                                                 \
-	do {                                                                                   \
-		static const struct word w_[] = { __VA_ARGS__ };                               \
-		CHECK(buf_is(buf, rt_calls[call].len, w_, (int)(sizeof(w_) / sizeof(w_[0])))); \
+#define BUF_IS(buf, call, ...)                                                                   \
+	do {                                                                                     \
+		static const struct word w_[] = { __VA_ARGS__ };                                 \
+		CHECK(buf_is(buf, fake_call(call)->len, w_, (int)(sizeof(w_) / sizeof(w_[0])))); \
 	} while (0)
 
 /* A transport that records the last call and answers the RG index. */
@@ -816,12 +817,12 @@ static void test_rtdrv_rg(void)
 	struct rt_rg_lan l, l2;
 
 	/* every rtk_rg_* call is a getsockopt in and out ('r') */
-	CHECK(rt_calls[RT_RG_INIT_SET].opt == 13219 && rt_calls[RT_RG_INIT_SET].len == 156 &&
-	      rt_calls[RT_RG_INIT_SET].dir == 'r');
-	CHECK(rt_calls[RT_RG_LAN_ADD].opt == 13220 && rt_calls[RT_RG_LAN_ADD].len == 76 &&
-	      rt_calls[RT_RG_LAN_ADD].dir == 'r');
-	CHECK(rt_calls[RT_RG_GWSVC_ADD].opt == 13308 && rt_calls[RT_RG_GWSVC_ADD].len == 16 &&
-	      rt_calls[RT_RG_GWSVC_ADD].dir == 'r');
+	CHECK(rt_rg_call(RT_RG_INIT_SET)->opt == 13219 && rt_rg_call(RT_RG_INIT_SET)->len == 156 &&
+	      rt_rg_call(RT_RG_INIT_SET)->dir == 'r');
+	CHECK(rt_rg_call(RT_RG_LAN_ADD)->opt == 13220 && rt_rg_call(RT_RG_LAN_ADD)->len == 76 &&
+	      rt_rg_call(RT_RG_LAN_ADD)->dir == 'r');
+	CHECK(rt_rg_call(RT_RG_GWSVC_ADD)->opt == 13308 && rt_rg_call(RT_RG_GWSVC_ADD)->len == 16 &&
+	      rt_rg_call(RT_RG_GWSVC_ADD)->dir == 'r');
 	CHECK(RT_RG_LAN_CONF == 72 && RT_RG_INTF_LANCONF == 0x24);
 
 	/* initParam: word 0 is igmpSnooping 31:30, macBasedTag 29,
@@ -887,10 +888,10 @@ static void test_rtdrv_rg(void)
 
 	/* aclFilterAndQos_add: 416 bytes + index @0x1a0 = 424; every field
 	 * at its own offset (the bits are dp_rg.c's to choose) */
-	CHECK(rt_calls[RT_RG_ACL_ADD].opt == 13250 && rt_calls[RT_RG_ACL_ADD].len == 424 &&
-	      rt_calls[RT_RG_ACL_ADD].dir == 'r' && RT_RG_ACL_IDX == 0x1a0);
-	CHECK(rt_calls[RT_RG_METER_SET].opt == 13253 && rt_calls[RT_RG_METER_SET].len == 12 &&
-	      rt_calls[RT_RG_METER_SET].dir == 's');
+	CHECK(rt_rg_call(RT_RG_ACL_ADD)->opt == 13250 && rt_rg_call(RT_RG_ACL_ADD)->len == 424 &&
+	      rt_rg_call(RT_RG_ACL_ADD)->dir == 'r' && RT_RG_ACL_IDX == 0x1a0);
+	CHECK(rt_rg_call(RT_RG_METER_SET)->opt == 13253 && rt_rg_call(RT_RG_METER_SET)->len == 12 &&
+	      rt_rg_call(RT_RG_METER_SET)->dir == 's');
 	{
 		struct rt_rg_acl a;
 		static const uint8_t m[6] = { 1, 2, 3, 4, 5, 6 }, mm[6] = { 7, 8, 9, 10, 11, 12 };
@@ -970,20 +971,20 @@ static void test_rtdrv_rg(void)
 
 	/* interface_del: a set, 13219 (initParam_set's number on the get
 	 * side), the index alone */
-	CHECK(rt_calls[RT_RG_INTF_DEL].opt == 13219 && rt_calls[RT_RG_INTF_DEL].len == 4 &&
-	      rt_calls[RT_RG_INTF_DEL].dir == 's');
+	CHECK(rt_rg_call(RT_RG_INTF_DEL)->opt == 13219 && rt_rg_call(RT_RG_INTF_DEL)->len == 4 &&
+	      rt_rg_call(RT_RG_INTF_DEL)->dir == 's');
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_intf_del(b, 3);
 	BUF_IS(b, RT_RG_INTF_DEL, { 0, 3 });
 	/* cvlan_del: a set, 13222, the VID alone */
-	CHECK(rt_calls[RT_RG_CVLAN_DEL].opt == 13222 && rt_calls[RT_RG_CVLAN_DEL].len == 4 &&
-	      rt_calls[RT_RG_CVLAN_DEL].dir == 's');
+	CHECK(rt_rg_call(RT_RG_CVLAN_DEL)->opt == 13222 && rt_rg_call(RT_RG_CVLAN_DEL)->len == 4 &&
+	      rt_rg_call(RT_RG_CVLAN_DEL)->dir == 's');
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_cvlan_del(b, 4009);
 	BUF_IS(b, RT_RG_CVLAN_DEL, { 0, 4009 });
 	/* cvlan_add: a getsockopt, cvlan_get's struct */
-	CHECK(rt_calls[RT_RG_CVLAN_ADD].opt == 13238 && rt_calls[RT_RG_CVLAN_ADD].len == 28 &&
-	      rt_calls[RT_RG_CVLAN_ADD].dir == 'r');
+	CHECK(rt_rg_call(RT_RG_CVLAN_ADD)->opt == 13238 && rt_rg_call(RT_RG_CVLAN_ADD)->len == 28 &&
+	      rt_rg_call(RT_RG_CVLAN_ADD)->dir == 'r');
 
 	/* an 'r' call goes out as a getsockopt with the whole struct and
 	 * comes back with it; the get and set paths refuse it, and it
@@ -1000,10 +1001,10 @@ static void test_rtdrv_rg(void)
 	rt_enc_rg_gwsvc(b, 123, 1);
 	CHECK(rt_do_rg(&io, RT_RG_GWSVC_ADD, b) == 0 && rgio.opt == 13308 && rgio.len == 16);
 	CHECK(rgio.gets == 3);
-	CHECK(rt_do_get(&io.ro, RT_RG_LAN_ADD, b) == -22);
-	CHECK(rt_do_set(&io, RT_RG_INIT_SET, b) == -22);
+	CHECK(rt_do_rg_get(&io.ro, RT_RG_LAN_ADD, b) == -22);
+	CHECK(rt_do_rg_set(&io, RT_RG_INIT_SET, b) == -22);
 	CHECK(rt_do_rg(&io, RT_RG_INIT_GET, b) == -22);
-	CHECK(rt_do_rg(&io, RT_STORM_PORT_SET, b) == -22);
+	CHECK(rt_do_rg(&io, RT_RG_METER_SET, b) == -22);
 	CHECK(rgio.gets == 3 && rgio.sets == 0);
 }
 
@@ -1230,17 +1231,23 @@ static void test_rtdrv(void)
 	CHECK(rt_calls[RT_MAXPKT_SET].opt == 12127 && rt_calls[RT_MAXPKT_SET].len == 656);
 	CHECK(rt_calls[RT_STORM_PORT_SET].opt == 12726 && rt_calls[RT_STORM_PORT_SET].dir == 's');
 	CHECK(rt_calls[RT_DEVINFO].opt == 12119 && rt_calls[RT_DEVINFO].dir == 'g');
-	CHECK(rt_calls[RT_RG_INIT_GET].opt == 13218 && rt_calls[RT_RG_INIT_GET].len == 156 &&
-	      rt_calls[RT_RG_INIT_GET].dir == 'g');
-	CHECK(rt_calls[RT_RG_INTF_FIND].opt == 13235 && rt_calls[RT_RG_INTF_FIND].len == 396 &&
-	      rt_calls[RT_RG_INTF_FIND].dir == 'g');
-	CHECK(rt_calls[RT_RG_ACL_FIND].opt == 13251 && rt_calls[RT_RG_ACL_FIND].len == 424 &&
-	      rt_calls[RT_RG_ACL_FIND].dir == 'g');
+	CHECK(rt_rg_call(RT_RG_INIT_GET)->opt == 13218 && rt_rg_call(RT_RG_INIT_GET)->len == 156 &&
+	      rt_rg_call(RT_RG_INIT_GET)->dir == 'g');
+	CHECK(rt_rg_call(RT_RG_INTF_FIND)->opt == 13235 &&
+	      rt_rg_call(RT_RG_INTF_FIND)->len == 396 && rt_rg_call(RT_RG_INTF_FIND)->dir == 'g');
+	CHECK(rt_rg_call(RT_RG_ACL_FIND)->opt == 13251 && rt_rg_call(RT_RG_ACL_FIND)->len == 424 &&
+	      rt_rg_call(RT_RG_ACL_FIND)->dir == 'g');
 	/* every call is proven: rtdrv.c, docs/models/dfp-34x-2iy3/kernel.md;
 	 * the GPON ones carry values no stick has shown yet: [unverified] */
 	for (k = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
 		CHECK(rt_calls[k].verified == !(k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET));
+	}
+	for (; k < RT_RG_END; k++) {
+		const struct rtcall *c = rt_rg_call((enum rg_call)k);
+
+		CHECK(c->len <= RT_BUF_MAX && c->name && !strncmp(c->name, "rtk_rg_", 7));
+		CHECK(c->verified);
 	}
 
 	memset(b, 0xee, sizeof(b));
@@ -1290,10 +1297,10 @@ static void test_rtdrv(void)
 	rt_enc_l2_limit_get(b, RT_L2_LIMACT_GET, 2);
 	BUF_IS(b, RT_L2_LIMACT_GET, { 0x34, 2 });
 	/* RG's software learning limit (2IY3 librtk c9f9c, cf494) */
-	CHECK(rt_calls[RT_RG_SALIMIT_SET].opt == 13239 && rt_calls[RT_RG_SALIMIT_SET].len == 12 &&
-	      rt_calls[RT_RG_SALIMIT_SET].dir == 's');
-	CHECK(rt_calls[RT_RG_SALIMIT_GET].opt == 13275 && rt_calls[RT_RG_SALIMIT_GET].len == 12 &&
-	      rt_calls[RT_RG_SALIMIT_GET].dir == 'g');
+	CHECK(rt_rg_call(RT_RG_SALIMIT_SET)->opt == 13239 &&
+	      rt_rg_call(RT_RG_SALIMIT_SET)->len == 12 && rt_rg_call(RT_RG_SALIMIT_SET)->dir == 's');
+	CHECK(rt_rg_call(RT_RG_SALIMIT_GET)->opt == 13275 &&
+	      rt_rg_call(RT_RG_SALIMIT_GET)->len == 12 && rt_rg_call(RT_RG_SALIMIT_GET)->dir == 'g');
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_salimit_set(b, 0, 64);
 	BUF_IS(b, RT_RG_SALIMIT_SET, { 0, 64 }, { 4, 2 }, { 8, 0 });
@@ -2914,10 +2921,10 @@ static void test_mgmt_trap(void)
 	{
 		uint8_t b[RT_BUF_MAX];
 
-		CHECK(rt_calls[RT_RG_ACL_DEL].opt == 13227 && rt_calls[RT_RG_ACL_DEL].len == 4 &&
-		      rt_calls[RT_RG_ACL_DEL].dir == 's');
+		CHECK(rt_rg_call(RT_RG_ACL_DEL)->opt == 13227 &&
+		      rt_rg_call(RT_RG_ACL_DEL)->len == 4 && rt_rg_call(RT_RG_ACL_DEL)->dir == 's');
 		memset(b, 0xee, sizeof(b));
-		rt_enc(b, RT_RG_ACL_DEL);
+		rt_enc_rg(b, RT_RG_ACL_DEL);
 		CHECK(b[0] == 0 && b[3] == 0);
 	}
 	/* in the table (the fake's index 0): nothing added */

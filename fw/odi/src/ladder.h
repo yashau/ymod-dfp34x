@@ -17,12 +17,12 @@
  * echo counters and eth0.2's packet counters; a step that did not help
  * is undone before the next. The first step that helps stays and ends
  * the ladder ("ladder: step N restored management"); so does the last
- * one failing. The steps touch only the LAN port, the CPU port and RG's
- * LAN side, never the PON:
+ * one failing. The steps touch only the LAN port, the CPU port and the
+ * engine's LAN side (datapath.h; "rg" in the names is the 2IY3's), never
+ * the PON:
  *
- *   1 rg-trap    the RG management trap (dp_rg.c), added again if gone
- *   2 acl-trap   an RG ACL at weight LADDER_ACL_WEIGHT, above every
- *                other: ingress port 0 and DMAC br0's MAC, trap to the
+ *   1 rg-trap    the management trap (dp_mgmt_check), added again if gone
+ *   2 acl-trap   a rule above every other: ingress port 0 and DMAC br0's MAC, trap to the
  *                CPU (action 2). An undo deletes it only while the
  *                index still holds the ladder's rule
  *   3 vlan-off   VLAN function off, PVID 0 on ports 0 and 3 (the 2C3's
@@ -30,7 +30,7 @@
  *   4 vlan-4009  port 0 an untagged member of VLAN 4009, the CPU port a
  *                member (diagnostic)
  *   5 pvid-4009  port 0's PVID back to 4009 (diagnostic)
- *   6 meters     port 0's storm control off, every RG share meter at
+ *   6 meters     port 0's storm control off, every share meter at
  *                rate 0 at the maximum (diagnostic)
  *
  * With no unicast seen by O5 + LADDER_AFTER_O5 s it says once that it
@@ -54,8 +54,8 @@
 #define LADDER_QUIET 5     /* s without unicast to br0 that start it */
 #define LADDER_WAIT 15     /* s each step is given */
 #define LADDER_STEPS 6
-#define LADDER_RG_METERS 32 /* RG share meters looked at by step 6 */
-#define LADDER_ACL_WEIGHT 1000 /* step 2's RG ACL, above odi's 500 and 400 */
+#define LADDER_METERS 32   /* share meters looked at by step 6 */
+#define LADDER_VLAN 4009   /* steps 4 and 5: RG's LAN interface's VLAN */
 
 enum { LD_WAIT_O5, LD_WATCH, LD_STEP, LD_DONE, LD_OFF };
 
@@ -67,7 +67,7 @@ struct ld_save {
 	uint32_t member, untag;
 	uint32_t storm[4]; /* port 0's enable per storm type, uc umc mc bc */
 	unsigned nmeters;
-	uint32_t meter[LADDER_RG_METERS], ifg[LADDER_RG_METERS];
+	uint32_t meter[LADDER_METERS], ifg[LADDER_METERS];
 };
 
 struct ladder {

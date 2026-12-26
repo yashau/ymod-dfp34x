@@ -4,7 +4,7 @@ Sticks sold under similar names differ in hardware and firmware, so every fact
 in a model's directory (`fw/models/<model>/`) and page (`docs/models/<model>/`)
 is read from that stick's own dump. Two headers in `fw/odi/src` are the line
 between what is shared and what a model brings: `datapath.h`, the forwarding
-engine (`dp_rg.c`: the 2IY3's `pf_rg`; `dp_rtk*.c`: the 2C3's `pf_rtk`), and
+engine (`dp_rg*.c`: the 2IY3's `pf_rg`; `dp_rtk*.c`: the 2C3's `pf_rtk`), and
 `board.h`, the rest of the hardware. `model.conf` names the file behind each:
 
 | Shared | Per model |
@@ -15,7 +15,7 @@ engine (`dp_rg.c`: the 2IY3's `pf_rg`; `dp_rtk*.c`: the 2C3's `pf_rtk`), and
 | [management on `br0`](management.md) | what lets it reach the CPU through the switch |
 | [the VLAN modes](vlan.md) | the patched vendor binaries they need |
 | [the image](image.md) | the files kept from stock, sizes, RAM |
-| [the RTDRV calls](rtdrv.md) | the proof that this kernel takes them |
+| [the RTDRV calls](rtdrv.md) every kernel has | the engine's own calls, the proof that this kernel takes them all |
 
 **One `odi.toml` is valid on every model.** The board and the datapath
 decide how a setting is carried out, never whether it is valid, so a file
