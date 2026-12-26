@@ -41,7 +41,7 @@ show acl-filter`): it sets the internal priority to 7, or for two of
 them a share meter. None traps, drops or permits, so none decides what
 reaches the CPU; they decide which queue a control packet waits in. The
 field offsets and filter bits are the ones `diag`'s `rg set acl-filter`
-handlers write (`fw/odi/src/rtdrv.h`).
+handlers write (`fw/odi/src/dp_rg_calls.h`).
 
 Ports are bit masks: LAN = `RG_get_lan_phyPortMask` = 0x1, PON =
 `RG_get_wan_phyPortMask` = 1 << the PON's physical port = 0x4, CPU = 0x8.

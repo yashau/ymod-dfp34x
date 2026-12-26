@@ -166,7 +166,8 @@ A new model needs:
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
 - its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares;
 - its datapath, the code for its forwarding engine:
-  `fw/odi/src/dp_<MODEL_DATAPATH>.c`, everything `datapath.h` declares.
+  `fw/odi/src/dp_<MODEL_DATAPATH>.c` and `dp_<MODEL_DATAPATH>_*.c`, everything
+  `datapath.h` declares.
   The rest of `fw/odi/src` is shared. The board and the datapath carry settings
   out and never decide whether one is valid: one `odi.toml` is good on every model
   ([What differs between models](../docs/design/models.md));
@@ -196,7 +197,7 @@ and runs make targets in it:
 
 ```sh
 fw/lint.sh                    # make check: lint, sanitize, fuzz-ci, cov
-fw/lint.sh lint               # analyze, tidy, scan, cppcheck
+fw/lint.sh lint               # boundary, analyze, tidy, scan, cppcheck
 fw/lint.sh sanitize           # clang ASan+UBSan, MSan, Valgrind
 fw/lint.sh -j4 fuzz-ci        # every fuzzer for FUZZ_TIME seconds (60), 4 at once
 fw/lint.sh cov                # coverage report
@@ -206,6 +207,7 @@ fw/lint.sh fuzz FUZZER=xml FUZZ_TIME=3600   # one long fuzzing run
 | Target | What it does |
 | --- | --- |
 | `test` | unit and the shell suites (`SUITES`: `tests/cli.sh`, `banks.sh`, `boot.sh`, `guard.sh`, `lognet.sh`, `attn.sh`, `debug.sh`) with GCC ASan+UBSan (no recovery), `_FORTIFY_SOURCE=3`, `-fstack-protector-strong`; replays every fuzz seed; checks `coverage.tsv` (`tests/coverage.sh`). `fw/build.sh` runs it too. |
+| `boundary` | only `src/dp_*` and `src/board_*` name a forwarding engine's calls, files or modules. |
 | `analyze` | GCC `-fanalyzer` on every file, built both with fake and with real hardware. |
 | `tidy` | clang-tidy with `fw/odi/.clang-tidy`. Each disabled check has a comment saying why. |
 | `scan` | clang's scan-build with the security, unix and nullability checkers. |
