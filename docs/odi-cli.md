@@ -176,6 +176,8 @@ ext-vlan    attach: on (stock)
 rate-limit  max(CIR,PIR) (patched)
 libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)
 omci-time   ignored (patched: the OLT's Synchronize time never sets the clock)
+remote-dbg  no shell (patched: the OLT's ONU Remote Debug command runs nothing)
+hsq-default no flash write (patched: the OLT cannot write flash through the HSQ Default ME)
 pf_rg       untag-write patch loaded
 omci_app    running (pid 412)
 confirm     armed, 271 s left: odi config confirm, or it rolls back

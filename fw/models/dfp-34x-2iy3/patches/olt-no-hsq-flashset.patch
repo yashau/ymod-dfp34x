@@ -1,0 +1,60 @@
+# The OLT cannot write flash through the HSQ Default ME's shell-out
+# (docs/models/dfp-34x-2iy3/patches.md "OLT shell hardening"). Applied by
+# fw/scripts/patch-bin.py when the image is assembled; only these values
+# are in the repo, never the binary.
+#
+# Stock mib_hsq_default.so (the vendor "HSQ Default" ME) builds flash
+# commands from OLT-supplied attribute strings and runs them in a shell as
+# root: its handler (HSQDefDrvCfg, 0x256c) snprintfs "flash set <key>
+# <value>" with the OLT's vendor id, GPON serial, ONU model and serial, and
+# passes each to system (0x26ec, 0x2738, 0x2920, 0x297c via 0x296c,
+# 0x2a20). The value is OLT text, so the OLT reaches a shell.
+#
+# The patch neutralises each of these flash-set shell-outs while leaving
+# the identity reads intact. The read path is popen("flash get <key>")
+# (0x27e4) for GPON_SN / HW_SERIAL_NO and its pclose; odi relies on those
+# flash keys for identity import, so they are untouched.
+#
+# Four write call sites lose their call: jalr t9 (0320f809) -> move v0,zero
+# (00001021), so system is never reached and the handler carries on with a
+# success return.
+#   0x26ec  flash set <vendor id>
+#   0x2738  flash set <manufacturer>
+#   0x2920  flash set <GPON serial>
+#   0x2a20  flash set <ONU model>
+# The fifth write shares its jalr with the read path's pclose (0x297c is
+# reached both from the write at 0x296c and from the parse-error cleanup),
+# so instead of the call the branch that leads to it is retargeted:
+#   296c 10000003  b  0x297c   -> 10000005  b  0x2984
+# which skips the write's jalr (0x297c) and lands past it; the cleanup
+# pclose reached on the error path (through 0x2974) is unaffected. The
+# plugin still loads; a Set of these attributes is acknowledged but no
+# flash is written from OLT text.
+#
+# Note: the handler also runs three fixed, OLT-triggered commands with no
+# OLT text in them ("flash default cs"/"hs", a file remove) at 0x261c,
+# 0x2630, 0x2654; those carry no OLT data into the shell and are left (see
+# the PR's exec-path map).
+in      lib/omci/mib_hsq_default.so
+out     lib/odi/mib_hsq_default.so
+md5     51d86b9eba9609a50c31b701711d9dab
+offset  0x26ec
+old     0320f809
+new     00001021
+offset  0x2738
+old     0320f809
+new     00001021
+offset  0x2920
+old     0320f809
+new     00001021
+offset  0x296c
+old     10000003
+new     10000005
+offset  0x2a20
+old     0320f809
+new     00001021
+md5_out 300cdab5f3141956907df11715913e16
+# the handler, stock and patched (fw/scripts/patch-proof.sh)
+proof   0x256c:0x540
+# the functional test (fw/scripts/patch-emu.py)
+emu     olt-no-hsq-flashset

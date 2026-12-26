@@ -449,6 +449,60 @@ static void oa_state(const struct hw_ro *h, FILE *out)
 		    : "stock (the OLT's Synchronize time sets the clock, taken as UTC)");
 }
 
+/* Every vlan.mode: the OLT cannot run a shell command as root through the
+ * ONU Remote Debug ME, class 158
+ * (fw/models/dfp-34x-2iy3/patches/olt-no-remote-cmd.patch). Stock
+ * mib_OnuRemoteDbg.so hands the Command attribute the OLT sets straight to
+ * popen and runs it as root. The copy turns that Set into a no-op that
+ * answers the OLT (success) without running anything; the ME stays in the
+ * MIB, so an OLT MIB audit still finds class 158. odi bind-mounts it over
+ * the stock plugin before omci_app starts (not in safe mode, which starts
+ * no omci_app). */
+#define ORD_STOCK "/lib/omci/mib_OnuRemoteDbg.so"
+#define ORD_PATCHED "/lib/odi/mib_OnuRemoteDbg.so"
+
+static int ord_sync(const struct hw *h, const char *pfx, FILE *o)
+{
+	return patch_sync(h, ORD_STOCK, ORD_PATCHED, "omci remote-dbg",
+			  "the OLT can run a shell command through the ONU Remote Debug ME",
+			  "the OLT's ONU Remote Debug command runs nothing", pfx, o);
+}
+
+static void ord_state(const struct hw_ro *h, FILE *out)
+{
+	fprintf(out, "%s\n",
+		lib_mounted(h, ORD_STOCK)
+		    ? "no shell (patched: the OLT's ONU Remote Debug command runs nothing)"
+		    : "stock (the OLT can run a shell command through the ONU Remote Debug ME)");
+}
+
+/* Every vlan.mode: the OLT cannot write flash through the HSQ Default ME's
+ * shell-out (fw/models/dfp-34x-2iy3/patches/olt-no-hsq-flashset.patch).
+ * Stock mib_hsq_default.so builds "flash set <key> <value>" from the OLT's
+ * vendor id, GPON serial, ONU model and serial and runs each with system
+ * as root. The copy drops those flash-set shell-outs and keeps the
+ * "flash get" identity reads odi relies on (GPON_SN, HW_SERIAL_NO). odi
+ * bind-mounts it over the stock plugin before omci_app starts (not in safe
+ * mode, which starts no omci_app). */
+#define HSQ_STOCK "/lib/omci/mib_hsq_default.so"
+#define HSQ_PATCHED "/lib/odi/mib_hsq_default.so"
+
+static int hsq_sync(const struct hw *h, const char *pfx, FILE *o)
+{
+	return patch_sync(h, HSQ_STOCK, HSQ_PATCHED, "omci hsq-default",
+			  "the OLT can write flash through the HSQ Default ME",
+			  "the OLT cannot write flash through the HSQ Default ME", pfx, o);
+}
+
+static void hsq_state(const struct hw_ro *h, FILE *out)
+{
+	fprintf(
+	    out, "%s\n",
+	    lib_mounted(h, HSQ_STOCK)
+		? "no flash write (patched: the OLT cannot write flash through the HSQ Default ME)"
+		: "stock (the OLT can write flash through the HSQ Default ME)");
+}
+
 int board_omci_patches(const struct cfg *c, const struct hw *h, const char *pfx, FILE *o)
 {
 	int fails = ev_sync(c, h, pfx, o) != 0;
@@ -456,6 +510,8 @@ int board_omci_patches(const struct cfg *c, const struct hw *h, const char *pfx,
 	fails += rl_sync(h, pfx, o) != 0;
 	fails += lm_sync(h, pfx, o) != 0;
 	fails += oa_sync(h, pfx, o) != 0;
+	fails += ord_sync(h, pfx, o) != 0;
+	fails += hsq_sync(h, pfx, o) != 0;
 	return fails;
 }
 
@@ -469,6 +525,10 @@ void board_patch_lines(const struct hw_ro *h, const struct cfg *c, FILE *out)
 	lm_state(h, out);
 	fprintf(out, "%s", c ? "omci-time   " : "omci time: ");
 	oa_state(h, out);
+	fprintf(out, "%s", c ? "remote-dbg  " : "omci remote-dbg: ");
+	ord_state(h, out);
+	fprintf(out, "%s", c ? "hsq-default " : "omci hsq-default: ");
+	hsq_state(h, out);
 	fprintf(out, "%s", c ? "pf_rg       " : "pf_rg: ");
 	rg_state(h, out);
 }

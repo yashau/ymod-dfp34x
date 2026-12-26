@@ -62,7 +62,8 @@ mkdir -p "$R/proc/net" "$R/etc" "$T/cfg"
 # (board_2iy3.c): odi init mounts them
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" &&
 	echo patched >"$R/lib/odi/pf_rg.ko" && echo patched >"$R/lib/odi/libomci_mib.so" &&
-	echo patched >"$R/lib/odi/omci_app"
+	echo patched >"$R/lib/odi/omci_app" &&
+	echo patched >"$R/lib/odi/mib_OnuRemoteDbg.so" && echo patched >"$R/lib/odi/mib_hsq_default.so"
 cat >"$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd1: 00000400 00001000 "env"

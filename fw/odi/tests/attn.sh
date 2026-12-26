@@ -53,7 +53,8 @@ reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 bank() { echo "console=ttyS0,57600 root=31:$1 rootfstype=squashfs" >"$R/proc/cmdline"; }
 
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$R/lib/odi" "$R/fake" "$T/cfg"
-for f in mib_ExtVlanTagOperCfgData.so mib_Dot1RateLimiter.so pf_rg.ko libomci_mib.so omci_app; do
+for f in mib_ExtVlanTagOperCfgData.so mib_Dot1RateLimiter.so pf_rg.ko libomci_mib.so omci_app \
+	mib_OnuRemoteDbg.so mib_hsq_default.so; do
 	echo patched >"$R/lib/odi/$f"
 done
 cat >"$R/proc/mtd" <<'EOF'

@@ -1,6 +1,6 @@
 # Patched stock binaries (2IY3)
 
-Five stock files get a patched copy
+Seven stock files get a patched copy
 ([how they are applied and checked](../../design/image.md#patched-stock-binaries)):
 
 | Patch | File | What | When |
@@ -10,6 +10,8 @@ Five stock files get a patched copy
 | `libomci-mib` | `lib/libomci_mib.so` | the same for the meters' second writer ([The second rate writer](#patched-stock-binaries-2iy3)), and the pvid downstream untag ([pvid downstream](#the-vlan-patches)) | every mode, not safe mode |
 | `pf-rg-untag` | `lib/modules/pf_rg.ko` | the VLAN untag sets written ([The untag sets](#the-vlan-patches)); the function's section moves to the end of the file and grows by 48 bytes for the code | every mode, not safe mode |
 | `omci-no-settime` | `bin/omci_app` | the OLT's Synchronize time never sets the clock ([The OLT's time](#patched-stock-binaries-2iy3)) | every mode, not safe mode |
+| `olt-no-remote-cmd` | `lib/omci/mib_OnuRemoteDbg.so` | the OLT cannot run a shell command through the ONU Remote Debug ME ([OLT shell hardening](#olt-shell-hardening)) | every mode, not safe mode |
+| `olt-no-hsq-flashset` | `lib/omci/mib_hsq_default.so` | the OLT cannot write flash through the HSQ Default ME ([OLT shell hardening](#olt-shell-hardening)) | every mode, not safe mode |
 
 **The second rate writer.** `mib_Dot1RateLimiter.so`'s handler sets nothing
 while the bridge has no UNI (port mask 0). When the UNI joins,
@@ -46,6 +48,39 @@ branches past the call: the PM interval sync and the response (flag 1 at
 content byte 2) stay what stock sends after a successful set, and the clock
 stays odi's (`odi.clock` at boot, then NTP). `odi show status`:
 `omci-time   ignored (patched: ...)`; `odi probe`: `omci time: ...`.
+
+## OLT shell hardening
+
+Two stock OMCI plugins ran commands as root from attribute values the OLT
+sends, so the line terminal on the far end of the fibre could execute code on
+the stick. Both patches remove that: the plugins stay loadable and their MEs
+stay in the MIB (an OLT MIB audit still finds them), the plugins' read paths
+keep working, and the attribute writes that used to reach a shell no longer
+run anything. Each patch neutralises the exec call sites in a copy of the
+plugin; the repository holds only the changed bytes and the reviewed
+disassembly (`<name>.proof`), never the stock plugin, and the emulation test
+([patch-emu](../../design/image.md#patched-stock-binaries)) proves the patched
+code spawns no process where the stock code does.
+
+**ONU Remote Debug (`olt-no-remote-cmd`).** The ONU Remote Debug ME (class
+158) exists for the OLT to run a diagnostic command on the ONU and read its
+output. Stock `mib_OnuRemoteDbg.so` passed the command the OLT set straight to
+`popen`, i.e. to `/bin/sh -c`, as root. The patch turns that Set into a no-op:
+the plugin loads, class 158 stays present and answers the OLT with success,
+but the command the OLT supplies runs nothing. `odi show status`:
+`remote-dbg  no shell (patched: ...)`; `odi probe`: `omci remote-dbg: ...`.
+
+**HSQ Default (`olt-no-hsq-flashset`).** Stock `mib_hsq_default.so`, on an
+OLT-driven HSQ Default ME write, built `flash set <key> <value>` strings from
+OLT-supplied identity fields (vendor id, GPON serial, ONU model and serial)
+and ran each with `system` as root, letting the OLT write arbitrary values
+into the stick's flash and inject through the unquoted value. The patch drops
+those flash-set shell-outs. It keeps the plugin's `flash get` reads, which odi
+relies on for identity import (`GPON_SN`, `HW_SERIAL_NO`), and leaves the
+plugin's fixed, OLT-triggered maintenance commands (which carry no OLT text in
+the command) working. `odi show status`:
+`hsq-default no flash write (patched: ...)`; `odi probe`:
+`omci hsq-default: ...`.
 
 ## The VLAN patches
 
