@@ -14,9 +14,10 @@ The ports go to DIR/ports as name=port lines once all are bound. Each
 NTP or DNS query is logged to DIR/ntp.log or DIR/dns.log. DIR/ntp-late,
 when there, holds two times in seconds: how late an NTP request is read
 (before its receive stamp) and the reply sent (after its transmit stamp),
-as on a loaded host. Exits on SIGTERM or after --timeout seconds.
+as on a loaded host. Exits on SIGTERM, or once the test that started it is
+gone.
 
-usage: fakenet.py --dir DIR [--name host=ip]... [--timeout S]
+usage: fakenet.py --dir DIR [--name host=ip]...
 """
 import argparse
 import os
@@ -83,8 +84,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--name", action="append", default=[])
-    ap.add_argument("--timeout", type=float, default=120)
     a = ap.parse_args()
+    parent = os.getppid()
     names = dict(n.split("=", 1) for n in a.name)
     os.makedirs(a.dir, exist_ok=True)
     sel = selectors.DefaultSelector()
@@ -103,8 +104,7 @@ def main():
             f.write("%s=%d\n" % (k, v))
     os.rename(tmp, os.path.join(a.dir, "ports"))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    end = time.time() + a.timeout
-    while time.time() < end:
+    while os.getppid() == parent:
         for key, _ in sel.select(0.5):
             s, kind = key.fileobj, key.data
             data, peer = s.recvfrom(4096)
