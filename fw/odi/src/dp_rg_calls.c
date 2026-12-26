@@ -4,8 +4,8 @@
 
 #include <string.h>
 
-/* a call's place in the table below */
-#define IX(c) ((c) - RT_RG_FIRST)
+/* a call's place in the table below: RT_RG_INIT_GET is the first */
+#define IX(c) ((c) - RT_RG_INIT_GET)
 
 /* A comment that starts with "kernel" is the proof, as in rtdrv.c's table. */
 static const struct rtcall calls[IX(RT_RG_END)] = {
