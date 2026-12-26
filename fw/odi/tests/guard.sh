@@ -77,11 +77,12 @@ frames() {
 }
 
 mkdir -p "$R/proc/net" "$R/etc" "$T/cfg"
-# the image's patched rate limiter, libomci_mib, pf_rg and omci_app
-# (board_2iy3.c): odi init mounts them
+# the image's patched rate limiter, libomci_mib, pf_rg, omci_app and the
+# OLT-shell-hardening plugins (board_2iy3.c): odi init mounts them
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" &&
 	echo patched >"$R/lib/odi/pf_rg.ko" && echo patched >"$R/lib/odi/libomci_mib.so" &&
-	echo patched >"$R/lib/odi/omci_app"
+	echo patched >"$R/lib/odi/omci_app" &&
+	echo patched >"$R/lib/odi/mib_OnuRemoteDbg.so" && echo patched >"$R/lib/odi/mib_hsq_default.so"
 cat >"$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd1: 00000400 00001000 "env"

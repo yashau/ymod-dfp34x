@@ -781,9 +781,125 @@ def test_omci_no_settime(path, elfmod):
     return "clock never set; PM sync requested, response flag 1 (stock's after a set)"
 
 
+def emu_cstr(m, addr, maxlen=4096):
+    """A NUL-terminated string read from the machine's memory."""
+    out = bytearray()
+    while len(out) < maxlen:
+        b = m.u.mem_read(addr + len(out), 1)[0]
+        if not b:
+            break
+        out.append(b)
+    return out.decode("latin1")
+
+
+def test_olt_no_remote_cmd(path, elfmod):
+    """onu_remote_dbg_drv_cfg_handler (0x2658) with the OLT setting the ONU
+    Remote Debug ME's Command attribute: the stock plugin hands the OLT's
+    text to popen, the patched one runs nothing and returns 0.
+
+    MIB_IsInAttrSet says the attribute is present and mib_FindEntry returns
+    a zeroed entry; popen returns NULL so stock takes its "popen failed"
+    path. The test passes only when popen was never called."""
+    popen_calls = []
+    entry = {}
+
+    def find_entry(m):          # mib_FindEntry(table, id, &entry): write one, 1
+        entry.setdefault("e", m.alloc(64))
+        m.wr32(m.r("a2"), entry["e"])
+        return 1
+
+    def strcmp(m):
+        a, b = emu_cstr(m, m.r("a0")), emu_cstr(m, m.r("a1"))
+        return 0 if a == b else (1 if a > b else -1)
+
+    def popen(m):
+        popen_calls.append(emu_cstr(m, m.r("a0")))
+        return 0                # NULL
+
+    imports = {"MIB_IsInAttrSet": lambda m: 1, "mib_FindEntry": find_entry,
+               "strcmp": strcmp, "popen": popen,
+               "printf": lambda m: 0, "putchar": lambda m: 0}
+    m, addr = load_so(path, elfmod, imports)
+    cmd = "reboot; cat /etc/odi/mac_key"        # anything but the "help" guard
+    attr = m.alloc(64, b"\0\0\0" + cmd.encode() + b"\0")        # command at +3
+    m.call(addr["onu_remote_dbg_drv_cfg_handler"], [0, attr, 0, 0])
+    check(not popen_calls, "the OLT's Command reached popen: %r" % popen_calls)
+    return "no popen; the OLT's Command %r is not run" % cmd
+
+
+def test_olt_no_hsq_flashset(path, elfmod):
+    """HSQDefDrvCfg (0x256c) with the OLT setting the vendor id (attribute
+    5) and the GPON serial (attribute 6): the stock plugin builds
+    "flash set <key> <value>" from the OLT's text and runs it with system;
+    the patched one runs no flash set, while the identity read path
+    popen("flash get ...") still runs.
+
+    strchr returns NULL so attribute 6 stops after its flash-get read (its
+    parse and writes are proven dead by the .proof, not exercised here)."""
+    system_calls, popen_calls = [], []
+
+    def memset(m):
+        m.u.mem_write(m.r("a0"), bytes([m.r("a1") & 0xff]) * m.r("a2"))
+        return m.r("a0")
+
+    def strncpy(m):
+        n = m.r("a2")
+        src = bytes(m.u.mem_read(m.r("a1"), n))
+        z = src.find(b"\0")
+        z = n if z < 0 else z
+        m.u.mem_write(m.r("a0"), src[:z] + b"\0" * (n - z))
+        return m.r("a0")
+
+    def snprintf(m):
+        buf, size, fmt = m.r("a0"), m.r("a1"), emu_cstr(m, m.r("a2"))
+        args = [m.r("a3"), m.rd32(m.r("sp") + 16)]      # only %s is used here
+        out, ai, i = "", 0, 0
+        while i < len(fmt):
+            if fmt[i:i + 2] == "%s":
+                out += emu_cstr(m, args[ai] if ai < len(args) else 0)
+                ai += 1
+                i += 2
+            else:
+                out += fmt[i]
+                i += 1
+        out = out.encode("latin1")[:max(0, size - 1)]
+        m.u.mem_write(buf, out + b"\0")
+        return len(out)
+
+    def system(m):
+        system_calls.append(emu_cstr(m, m.r("a0")))
+        return 0
+
+    def popen(m):
+        popen_calls.append(emu_cstr(m, m.r("a0")))
+        return m.alloc(64)          # a non-NULL FILE *
+
+    def fgets(m):
+        m.u.mem_write(m.r("a0"), b"GPON_SN=OLDSN\n\0")
+        return m.r("a0")
+
+    imports = {"MIB_IsInAttrSet": lambda m: 1 if m.r("a1") in (5, 6) else 0,
+               "memset": memset, "strncpy": strncpy, "snprintf": snprintf,
+               "system": system, "popen": popen, "fgets": fgets,
+               "strchr": lambda m: 0, "pclose": lambda m: 0,
+               "strlen": lambda m: 0, "strncat": lambda m: 0, "strcat": lambda m: 0,
+               "printf": lambda m: 0, "putchar": lambda m: 0}
+    m, addr = load_so(path, elfmod, imports)
+    vendor = "ACME"
+    attr = m.alloc(64, b"\0\0\0\0\0" + vendor.encode() + b"\0")  # bytes 3,4 = 0
+    m.call(addr["HSQDefDrvCfg"], [0, attr, 0, 0])
+    bad = [c for c in system_calls if "flash set" in c]
+    check(not bad, "the OLT's attribute reached a flash-set shell-out: %r" % bad)
+    check(any("flash get" in c for c in popen_calls),
+          "the flash-get read path did not run: %r" % popen_calls)
+    return "no flash set (system calls %r); reads ran (%r)" % (system_calls, popen_calls)
+
+
 TESTS = {"pf-rg-untag": test_pf_rg_untag, "rate-limiter-pir": test_rate_limiter_pir,
          "ext-vlan-off": test_ext_vlan_off, "libomci-mib": test_libomci_mib,
-         "omci-no-settime": test_omci_no_settime}
+         "omci-no-settime": test_omci_no_settime,
+         "olt-no-remote-cmd": test_olt_no_remote_cmd,
+         "olt-no-hsq-flashset": test_olt_no_hsq_flashset}
 ROOT = None             # the root the files are in (main)
 
 

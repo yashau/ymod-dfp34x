@@ -1,0 +1,35 @@
+# The OLT cannot run a shell command through the ONU Remote Debug ME
+# (class 158) (docs/models/dfp-34x-2iy3/patches.md "OLT shell hardening"). Applied by
+# fw/scripts/patch-bin.py when the image is assembled; only these values
+# are in the repo, never the binary.
+#
+# Stock mib_OnuRemoteDbg.so is the MIB plugin for the ONU Remote Debug
+# managed entity (class 158). Its config handler
+# (onu_remote_dbg_drv_cfg_handler, 0x2658) takes the Command attribute the
+# OLT sets and hands the text straight to popen (0x2748, mode "r"), so the
+# OLT runs that text in a shell as root and reads its output back. That is
+# the only popen in the plugin; nothing else sanitises or restricts it.
+#
+# The patch turns the set into a no-op that still answers the OLT. At the
+# popen call site:
+#   2748 0320f809  jalr  t9                 popen(command,"r")
+#   274c ac400014  sw    zero,20(v0)         (delay slot: zero a local field)
+# become:
+#   2748 10000094  b     0x299c             return, running nothing
+#   274c 00001021  move  v0,zero            (delay slot: return code 0)
+# so control jumps to the handler's epilogue (0x299c) with the success
+# code the "Command attribute not present" path already returns, and popen
+# is never reached. The plugin still loads and class 158 stays in the MIB,
+# so an OLT MIB audit still finds the ME; a Set of its Command attribute is
+# acknowledged but executes nothing. Nothing branches into 0x2748..0x274c.
+in      lib/omci/mib_OnuRemoteDbg.so
+out     lib/odi/mib_OnuRemoteDbg.so
+md5     5d728abf5a6483169f1d6cc71a9b0122
+offset  0x2748
+old     0320f809ac400014
+new     1000009400001021
+md5_out ea50b9fb5811042bc47431b73da182af
+# the handler, stock and patched (fw/scripts/patch-proof.sh)
+proof   0x2658:0x360
+# the functional test (fw/scripts/patch-emu.py)
+emu     olt-no-remote-cmd

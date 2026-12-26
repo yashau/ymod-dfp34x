@@ -36,10 +36,11 @@ reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 # The 2IY3 flash layout (sizes scaled down: 16 KiB kernels, 64 KiB rootfs).
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$T/cfg"
 # the image's patched ME 171, rate-limiter and libomci_mib libraries,
-# pf_rg and omci_app (board_2iy3.c)
+# pf_rg, omci_app and the OLT-shell-hardening plugins (board_2iy3.c)
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_ExtVlanTagOperCfgData.so" &&
 	echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" && echo patched >"$R/lib/odi/pf_rg.ko" &&
-	echo patched >"$R/lib/odi/libomci_mib.so" && echo patched >"$R/lib/odi/omci_app"
+	echo patched >"$R/lib/odi/libomci_mib.so" && echo patched >"$R/lib/odi/omci_app" &&
+	echo patched >"$R/lib/odi/mib_OnuRemoteDbg.so" && echo patched >"$R/lib/odi/mib_hsq_default.so"
 cat >"$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd0: 00040000 00001000 "boot"
@@ -610,6 +611,54 @@ mv "$T/oap" "$R$OAP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   omci_app: mounting $OAP over $OA: " "$T/out"
+# the OLT-shell-hardening plugin mib_OnuRemoteDbg.so (board_2iy3.c), in
+# every mode: mounted over the stock plugin before omci_app starts
+ORD=/lib/omci/mib_OnuRemoteDbg.so ORDP=/lib/odi/mib_OnuRemoteDbg.so
+reboot
+run 0 show status
+has '^remote-dbg  stock (the OLT can run a shell command through the ONU Remote Debug ME)$' "$T/out"
+run 0 init
+has "^bind $ORDP on $ORD\$" "$T/log"
+has "^odi init:   omci remote-dbg: $ORDP mounted over $ORD: the OLT.s ONU Remote Debug command runs nothing$" "$T/out"
+has 'done, 0 failures' "$T/out"
+run 0 show status
+has '^remote-dbg  no shell (patched: the OLT.s ONU Remote Debug command runs nothing)$' "$T/out"
+run 0 probe
+has '^omci remote-dbg: no shell (patched: the OLT.s ONU Remote Debug command runs nothing)$' "$T/out"
+# not in the image: said, and a failure
+mv "$R$ORDP" "$T/ordp"
+reboot
+run 1 init
+has "^odi init:   omci remote-dbg: $ORDP is not in the image: the OLT can run a shell command through the ONU Remote Debug ME$" "$T/out"
+mv "$T/ordp" "$R$ORDP"
+# a mount that fails: said, and a failure
+reboot
+FAKE_BIND_FAIL=1 run 1 init
+has "^odi init:   omci remote-dbg: mounting $ORDP over $ORD: " "$T/out"
+# the OLT-shell-hardening plugin mib_hsq_default.so (board_2iy3.c), in
+# every mode: mounted over the stock plugin before omci_app starts
+HSQ=/lib/omci/mib_hsq_default.so HSQP=/lib/odi/mib_hsq_default.so
+reboot
+run 0 show status
+has '^hsq-default stock (the OLT can write flash through the HSQ Default ME)$' "$T/out"
+run 0 init
+has "^bind $HSQP on $HSQ\$" "$T/log"
+has "^odi init:   omci hsq-default: $HSQP mounted over $HSQ: the OLT cannot write flash through the HSQ Default ME$" "$T/out"
+has 'done, 0 failures' "$T/out"
+run 0 show status
+has '^hsq-default no flash write (patched: the OLT cannot write flash through the HSQ Default ME)$' "$T/out"
+run 0 probe
+has '^omci hsq-default: no flash write (patched: the OLT cannot write flash through the HSQ Default ME)$' "$T/out"
+# not in the image: said, and a failure
+mv "$R$HSQP" "$T/hsqp"
+reboot
+run 1 init
+has "^odi init:   omci hsq-default: $HSQP is not in the image: the OLT can write flash through the HSQ Default ME$" "$T/out"
+mv "$T/hsqp" "$R$HSQP"
+# a mount that fails: said, and a failure
+reboot
+FAKE_BIND_FAIL=1 run 1 init
+has "^odi init:   omci hsq-default: mounting $HSQP over $HSQ: " "$T/out"
 # the patched pf_rg.ko (board_2iy3.c), in every mode: mounted over the stock
 # module before its insmod, which then loads the patched copy
 RG=/lib/modules/pf_rg.ko RGP=/lib/odi/pf_rg.ko
