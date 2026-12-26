@@ -17,3 +17,51 @@
 >  b88:	01284825 	or	t1,t1,t0
 >  b8c:	03e00008 	jr	ra
 >  b90:	afa90024 	sw	t1,36(sp)
+928c940
+<   a8:	0040f809 	jalr	v0
+---
+>   a8:	04110007 	bal	c8 <pf_rtl96xx_InitPlatform+0xc8>
+936a949,991
+>   c8:	27bdffe0 	addiu	sp,sp,-32
+>   cc:	afbf001c 	sw	ra,28(sp)
+>   d0:	afb10018 	sw	s1,24(sp)
+>   d4:	27f1008c 	addiu	s1,ra,140
+>   d8:	0040f809 	jalr	v0
+>   dc:	00408021 	move	s0,v0
+>   e0:	3c088018 	lui	t0,0x8018
+>   e4:	2508e820 	addiu	t0,t0,-6112
+>   e8:	16080010 	bne	s0,t0,12c <pf_rtl96xx_InitPlatform+0x12c>
+>   ec:	8e09fe1c 	lw	t1,-484(s0)
+>   f0:	3c0aae32 	lui	t2,0xae32
+>   f4:	354a0004 	ori	t2,t2,0x4
+>   f8:	152a000c 	bne	t1,t2,12c <pf_rtl96xx_InitPlatform+0x12c>
+>   fc:	3c0b8019 	lui	t3,0x8019
+>  100:	8d69afdc 	lw	t1,-20516(t3)
+>  104:	3c0a3084 	lui	t2,0x3084
+>  108:	354affff 	ori	t2,t2,0xffff
+>  10c:	152a0007 	bne	t1,t2,12c <pf_rtl96xx_InitPlatform+0x12c>
+>  110:	2610fda8 	addiu	s0,s0,-600
+>  114:	02202821 	move	a1,s1
+>  118:	0200f809 	jalr	s0
+>  11c:	24040004 	li	a0,4
+>  120:	02202821 	move	a1,s1
+>  124:	0200f809 	jalr	s0
+>  128:	24040005 	li	a0,5
+>  12c:	8fbf001c 	lw	ra,28(sp)
+>  130:	8fb10018 	lw	s1,24(sp)
+>  134:	03e00008 	jr	ra
+>  138:	27bd0020 	addiu	sp,sp,32
+>  13c:	27bdffe0 	addiu	sp,sp,-32
+>  140:	afbf001c 	sw	ra,28(sp)
+>  144:	afa40010 	sw	a0,16(sp)
+>  148:	afa50014 	sw	a1,20(sp)
+>  14c:	24040010 	li	a0,16
+>  150:	24050001 	li	a1,1
+>  154:	24060008 	li	a2,8
+>  158:	3c028019 	lui	v0,0x8019
+>  15c:	2442afc8 	addiu	v0,v0,-20536
+>  160:	0040f809 	jalr	v0
+>  164:	27a70010 	addiu	a3,sp,16
+>  168:	8fbf001c 	lw	ra,28(sp)
+>  16c:	03e00008 	jr	ra
+>  170:	27bd0020 	addiu	sp,sp,32

@@ -8,7 +8,7 @@ Seven stock files get a patched copy
 | `ext-vlan-off` | `lib/omci/mib_ExtVlanTagOperCfgData.so` | ME 171 never attached ([The ME 171 attach](#the-vlan-patches)) | pvid mode |
 | `rate-limiter-pir` | `lib/omci/mib_Dot1RateLimiter.so` | the OLT's rate limits as max(CIR,PIR), bursts as max(CBS,PBS), or 0x3fff when both are 0; stock reads CIR and CBS alone, so an OLT that sets only PIR gets a 0-kbps meter ([calix-axos.md](../../olts/calix-axos.md#storm-control)) | every mode, not safe mode |
 | `libomci-mib` | `lib/libomci_mib.so` | the same for the meters' second writer ([The second rate writer](#patched-stock-binaries-2iy3)), and the pvid downstream untag ([pvid downstream](#the-vlan-patches)) | every mode, not safe mode |
-| `pf-rg-untag` | `lib/modules/pf_rg.ko` | the VLAN untag sets written ([The untag sets](#the-vlan-patches)); the function's section moves to the end of the file and grows by 48 bytes for the code | every mode, not safe mode |
+| `pf-rg-untag` | `lib/modules/pf_rg.ko` | the VLAN untag sets written ([The untag sets](#the-vlan-patches)), and the GPON driver's SD and SF changes sent to odi ([SD and SF changes](#sd-and-sf-changes)); each function's section moves to the end of the file and grows for the code | every mode, not safe mode |
 | `omci-no-settime` | `bin/omci_app` | the OLT's Synchronize time never sets the clock ([The OLT's time](#patched-stock-binaries-2iy3)) | every mode, not safe mode |
 | `olt-no-remote-cmd` | `lib/omci/mib_OnuRemoteDbg.so` | the OLT cannot run a shell command through the ONU Remote Debug ME ([OLT shell hardening](#olt-shell-hardening)) | every mode, not safe mode |
 | `olt-no-hsq-flashset` | `lib/omci/mib_hsq_default.so` | the OLT cannot write flash through the HSQ Default ME ([OLT shell hardening](#olt-shell-hardening)) | every mode, not safe mode |
@@ -168,3 +168,22 @@ Delete`), and PPPoE runs over an untagged router (Calix line, `vlan.vid`
 66). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and
 Tagging); in
 `auto` the rule is left as it was.
+
+## SD and SF changes
+
+The GPON driver compares the bit errors of one BER interval, whose length the
+OLT sets, with its two thresholds, and holds the SD and SF states for that
+interval. `rtk_gpon_alarmStatus_get`, which odi reads once a second, misses a
+state shorter than that. At each change of either the driver also calls the
+handlers registered for alarm types 5 (SD) and 4 (SF) with (type, state). Stock
+registers none: `rtk_gponapp_evtHdlAlarm_reg` has no caller in the kernel, and
+no module imports it.
+
+`/lib/odi/pf_rg.ko` registers one for both types when it loads, in the function
+that registers the PLOAM handler. It sends the two words to user app 16, `odi
+daemon`, by the way `pf_rg` hands PLOAM messages to `omci_app`. Nothing goes to
+`omci_app` or the OLT, and nothing is sent while no daemon is registered. The
+module's stock imports don't name the two kernel functions it needs, so the
+patch has their 2IY3 addresses and checks the kernel at them first: on another
+kernel it registers nothing and odi keeps to its reads. What odi reports:
+[Alarms that come and go](../../monitoring.md#alarms-that-come-and-go).

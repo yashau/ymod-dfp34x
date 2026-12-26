@@ -3,7 +3,7 @@
 # fw/scripts/patch-bin.py when the image is assembled; only these values
 # are in the repo, never the module.
 #
-# pf_rg's omci_MaintainVlanTable (section [287], .text.omci_MaintainVlanTable)
+# 1. pf_rg's omci_MaintainVlanTable (section [287], .text.omci_MaintainVlanTable)
 # builds two per-VID port masks from the OLT's rules: member (s2) and
 # untag (s1), both kmem_cache_alloc(.., 0x80d0: GFP_KERNEL | __GFP_ZERO).
 # Only one branch sets an untag bit (0x340..0x35c): a rule of filter
@@ -78,13 +78,89 @@
 # sh_offset, sh_size bytes (Linux 2.6.30 kernel/module.c, load_module).
 # The stock bytes at 0xbf0c stay in the file, unused.
 #
+# 2. The driver's SF and SD changes go to odi daemon (docs/monitoring.md,
+# "Events"). The GPON driver's BER timer (2IY3 kernel 80186ad0) holds a
+# new SD or SF state for one BER interval, which the OLT sets, so
+# rtk_gpon_alarmStatus_get, read once a second, misses short ones. On
+# each change of either it calls the alarm handlers of types 5 (SD) and 4
+# (SF) with (type, state), when one is registered (80186c40..80186c7c).
+# Stock registers none: rtk_gponapp_evtHdlAlarm_reg (8017e5c8) has no
+# caller in the kernel and no module imports it.
+#
+# pf_rtl96xx_InitPlatform (section [305]) registers the PLOAM handler.
+# Its call becomes one of the code below, which makes that call, then
+# registers a handler that sends {type, state} (two words) to user app 16
+# through pkt_redirect_kernelApp_sendPkt, as pf_rg's ploam_to_user does
+# for app 1 from the same kind of context (an atomic skb, a netlink send
+# that doesn't wait). With no odi daemon the app is unknown and nothing is
+# sent. Nothing goes to omci_app or the OLT.
+#   a4 24420000  addiu v0,v0,%lo(rtk_gponapp_evtHdlPloam_reg)  (relocated, kept)
+#   a8 0040f809  jalr  v0        becomes  04110007  bal 0xc8
+#   ac 24840000  addiu a0,a0,%lo(omci_ploam_callback)          (relocated, kept)
+#
+# No relocation can be added, so the two kernel functions stock pf_rg
+# doesn't import here are absolute addresses of the 2IY3's kernel. The
+# code uses them only when the loader gave rtk_gponapp_evtHdlPloam_reg the
+# address it has there and a word of each function is the one expected;
+# on any other kernel it registers nothing. pf_rg is never unloaded (its
+# exit leaves the OMCI handler registered too).
+#
+#   c8 27bdffe0  addiu sp, sp, -0x20     reg: frame
+#   cc afbf001c  sw    ra, 0x1c(sp)
+#   d0 afb10018  sw    s1, 0x18(sp)
+#   d4 27f1008c  addiu s1, ra, 0x8c      &cb: ra is 0xb0
+#   d8 0040f809  jalr  v0                evtHdlPloam_reg(omci_ploam_callback)
+#   dc 00408021  move  s0, v0            its address (delay slot)
+#   e0 3c088018  lui   t0, 0x8018        0x8017e820
+#   e4 2508e820  addiu t0, t0, -0x17e0
+#   e8 16080010  bne   s0, t0, 0x12c     another kernel: out
+#   ec 8e09fe1c  lw    t1, -0x1e4(s0)    the word at 0x8017e63c
+#   f0 3c0aae32  lui   t2, 0xae32        sw s2,4(s1): the slot store
+#   f4 354a0004  ori   t2, t2, 4
+#   f8 152a000c  bne   t1, t2, 0x12c
+#   fc 3c0b8019  lui   t3, 0x8019
+#   100 8d69afdc  lw    t1, -0x5024(t3)   the word at 0x8018afdc
+#   104 3c0a3084  lui   t2, 0x3084        andi a0,a0,0xffff: sendPkt's app
+#   108 354affff  ori   t2, t2, 0xffff
+#   10c 152a0007  bne   t1, t2, 0x12c
+#   110 2610fda8  addiu s0, s0, -0x258    evtHdlAlarm_reg
+#   114 02202821  move  a1, s1
+#   118 0200f809  jalr  s0                evtHdlAlarm_reg(4: SF, cb)
+#   11c 24040004  addiu a0, zero, 4
+#   120 02202821  move  a1, s1
+#   124 0200f809  jalr  s0                evtHdlAlarm_reg(5: SD, cb)
+#   128 24040005  addiu a0, zero, 5
+#   12c 8fbf001c  lw    ra, 0x1c(sp)      out:
+#   130 8fb10018  lw    s1, 0x18(sp)
+#   134 03e00008  jr    ra
+#   138 27bd0020  addiu sp, sp, 0x20      back to 0xb0
+#   13c 27bdffe0  addiu sp, sp, -0x20     cb(type, state): frame
+#   140 afbf001c  sw    ra, 0x1c(sp)
+#   144 afa40010  sw    a0, 0x10(sp)      type
+#   148 afa50014  sw    a1, 0x14(sp)      state
+#   14c 24040010  addiu a0, zero, 0x10    odi's user app
+#   150 24050001  addiu a1, zero, 1       to user space
+#   154 24060008  addiu a2, zero, 8       8 bytes
+#   158 3c028019  lui   v0, 0x8019        0x8018afc8
+#   15c 2442afc8  addiu v0, v0, -0x5038
+#   160 0040f809  jalr  v0                pkt_redirect_kernelApp_sendPkt
+#   164 27a70010  addiu a3, sp, 0x10      {type, state} (delay slot)
+#   168 8fbf001c  lw    ra, 0x1c(sp)
+#   16c 03e00008  jr    ra
+#   170 27bd0020  addiu sp, sp, 0x20
+#
+# Room: the section moves to the end of the file as [287] did, a copy at
+# 0x27d98 and the code after it; its header's sh_offset and sh_size
+# (0x17ed0) become 0x27d98 and 0x174.
+#
 # The copy goes to "out"; odi bind-mounts it over "in" before odi init
 # loads pf_rg.ko, in every vlan.mode.
 in        lib/modules/pf_rg.ko
 out       lib/odi/pf_rg.ko
 md5       560c59700174af40cefe89eca64a02db
-size      0x27d98
+size      0x27f0c
 copy      0xbf0c:0xb64:0x27204
+copy      0xf4d0:0xc8:0x27d98
 # section [287]'s sh_offset and sh_size
 offset    0x17c00
 old       0000bf0c00000b64
@@ -97,8 +173,21 @@ new       0411010700621825
 offset    0x27d68
 old       000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 new       00104080022840218d0800008fa90024afa3002024020fa9120200022402fffe012248240128482503e00008afa90024
-md5_out   7d92a95673fd8d9bcb5ddbd35c1ff38a
-# the function, stock and patched (fw/scripts/patch-proof.sh)
+# section [305]'s sh_offset and sh_size
+offset    0x17ed0
+old       0000f4d0000000c8
+new       00027d9800000174
+# the PLOAM handler's registration, at section offset 0xa8
+offset    0x27e40
+old       0040f809
+new       04110007
+# the code, at section offset 0xc8
+offset    0x27e60
+old       00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+new       27bdffe0afbf001cafb1001827f1008c0040f809004080213c0880182508e820160800108e09fe1c3c0aae32354a0004152a000c3c0b80198d69afdc3c0a3084354affff152a00072610fda8022028210200f80924040004022028210200f809240400058fbf001c8fb1001803e0000827bd002027bdffe0afbf001cafa40010afa500142404001024050001240600083c0280192442afc80040f80927a700108fbf001c03e0000827bd0020
+md5_out   0f5c023ca87d3616c4f649c49832b693
+# the functions, stock and patched (fw/scripts/patch-proof.sh)
 proof_section .text.omci_MaintainVlanTable
+proof_section .text.pf_rtl96xx_InitPlatform
 # the functional test (fw/scripts/patch-emu.py)
 emu     pf-rg-untag

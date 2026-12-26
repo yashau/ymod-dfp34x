@@ -67,6 +67,7 @@ class Machine:
         self.u.mem_map(DATA, 0x1000000)
         self.u.mem_map(SENTINEL, 0x1000)
         self.next_data, self.next_stub = DATA, STUBS
+        self.kpages = set()       # kernel(): the pages mapped
         self.stubs = {}           # address -> (name, python function)
         self.u.hook_add(uc.UC_HOOK_CODE, self._stub_hook, begin=STUBS, end=STUBS + 0xffff)
 
@@ -90,6 +91,21 @@ class Machine:
             self.w("v0", fn(self))
             self.w("pc", self.r("ra"))
         self.u.hook_add(uc.UC_HOOK_CODE, hook, begin=addr, end=addr)
+
+    def kernel(self, addr, fn=None, word=None):
+        """The 2IY3's kernel at addr (kseg0): a function fn runs as (it
+        returns to ra with fn's result), or only one word of its code."""
+        page = addr & 0x1ffff000
+        if page not in self.kpages:
+            self.kpages.add(page)
+            self.u.mem_map(page, 0x1000)
+        if word is not None:
+            self.u.mem_write(addr & 0x1fffffff, struct.pack(">I", word))
+        if fn:
+            self.u.mem_write(addr & 0x1fffffff, JR_RA_NOP)
+            self.u.hook_add(uc.UC_HOOK_CODE, lambda u, a, size, _: self.w("v0", fn(self) or 0),
+                            begin=addr, end=addr)
+        return addr
 
     def _stub_hook(self, u, addr, size, _):
         if addr in self.stubs:
@@ -212,7 +228,8 @@ def load_ko_section(path, elfmod, secname, imports):
     """A Machine with the module loaded as Linux 2.6.30
     (arch/mips/kernel/module.c) loads it: the named section at KO_TEXT,
     every other allocated section in DATA (its bytes, zeros for NOBITS),
-    every relocation applied; undefined symbols as in load_so. Returns
+    every relocation applied; undefined symbols as in load_so, or at a
+    kernel address: (address, function). Returns
     (machine, {section index: address}, {undefined name: address},
     {defined name: address})."""
     with open(path, "rb") as f:
@@ -247,7 +264,8 @@ def load_ko_section(path, elfmod, secname, imports):
             return a, name
         if name not in undef:
             v = imports.get(name)
-            undef[name] = m.alloc(v) if isinstance(v, int) else m.stub(name, v)
+            undef[name] = (m.alloc(v) if isinstance(v, int) else m.kernel(*v) if isinstance(v, tuple)
+                           else m.stub(name, v))
         return undef[name], name
 
     for k in range(symsec[5] // 16):
@@ -288,6 +306,73 @@ def load_ko_section(path, elfmod, secname, imports):
 # ---- the tests -----------------------------------------------------------
 
 def test_pf_rg_untag(path, elfmod):
+    """pf_rg.ko, both of its hunks; both parts run, and all their faults
+    are reported together."""
+    return _parts((_pr_untag, _pr_alarm), path, elfmod)
+
+
+def _parts(parts, path, elfmod):
+    faults, out = [], []
+    for part in parts:
+        try:
+            out.append(part(path, elfmod))
+        except Fail as e:
+            faults.append(str(e))
+    if faults:
+        raise Fail("; ".join(faults))
+    return "; ".join(out)
+
+
+def _pr_alarm(path, elfmod):
+    """pf_rtl96xx_InitPlatform on the 2IY3's kernel (the addresses and the
+    words it checks): the PLOAM handler registered as in stock, then one
+    handler for alarm types 4 (SF) and 5 (SD). That handler, called as the
+    BER timer calls it, sends {type, state} to user app 16 once. With
+    another address, or another word at either place, only the PLOAM
+    handler is registered; and stock's error path registers nothing."""
+    PLOAM, ALARM, STORE, SEND, ANDI = 0x8017e820, 0x8017e5c8, 0x8017e63c, 0x8018afc8, 0x8018afdc
+
+    def init(ploam=PLOAM, store=0xae320004, andi=0x3084ffff, initial=0):
+        reg, sent = [], []
+
+        def send(m):
+            sent.append((m.r("a0"), m.r("a1"), m.r("a2"), bytes(m.u.mem_read(m.r("a3"), m.r("a2")))))
+            return 0xffffffff               # no odi daemon: an unknown app
+
+        m, placed, undef, defined = load_ko_section(
+            path, elfmod, ".text.pf_rtl96xx_InitPlatform",
+            {"rtk_gponapp_evtHdlPloam_reg": (ploam, lambda m: reg.append(("ploam", m.r("a0")))),
+             "rtk_gponapp_initial": lambda m: initial, "gDrvCtrl": 4})
+        m.kernel(ALARM, lambda m: reg.append((m.r("a0"), m.r("a1"))))
+        m.kernel(STORE, word=store)
+        m.kernel(SEND, send)
+        m.kernel(ANDI, word=andi)
+        m.call(KO_TEXT, [], regs={"s0": 0x1111, "s1": 0x2222})
+        check(m.r("v0") == (1 if initial else 0), "init returned %d" % m.r("v0"))
+        check((m.r("s0"), m.r("s1"), m.r("sp")) == (0x1111, 0x2222, STACK - 0x1000),
+              "init changed s0, s1 or sp")
+        return m, reg, sent, defined["omci_ploam_callback"]
+
+    m, reg, sent, ploam_cb = init()
+    check(reg[:1] == [("ploam", ploam_cb)], "the PLOAM handler: %s" % reg[:1])
+    check([r[0] for r in reg[1:]] == [4, 5], "SF and SD handlers registered: %s, want 4 and 5" % reg[1:])
+    cb = reg[1][1]
+    check(reg[2][1] == cb and KO_TEXT <= cb < KO_TEXT + 0x1000, "handlers at 0x%x, 0x%x" % (cb, reg[2][1]))
+    for t, state in ((5, 1), (4, 0), (5, 0), (4, 1)):
+        del sent[:]
+        m.call(cb, [t, state], regs={"s0": 0x1111, "s1": 0x2222})
+        check(sent == [(16, 1, 8, struct.pack(">II", t, state))], "type %d state %d sent %s" % (t, state, sent))
+        check((m.r("s0"), m.r("s1"), m.r("sp")) == (0x1111, 0x2222, STACK - 0x1000),
+              "the handler changed s0, s1 or sp")
+    for what, kw in (("another kernel", {"ploam": PLOAM + 0x40}), ("another evtHdlAlarm_reg", {"store": 0}),
+                     ("another sendPkt", {"andi": 0})):
+        _, reg, _, ploam_cb = init(**kw)
+        check(reg == [("ploam", ploam_cb)], "%s: registered %s" % (what, reg))
+    check(init(initial=1)[1] == [], "registered after rtk_gponapp_initial failed")
+    return "SF and SD changes to user app 16; none on another kernel"
+
+
+def _pr_untag(path, elfmod):
     """omci_MaintainVlanTable from its delete loop to its frees (0xa0..
     0x7a0), run several times against a fake RG: per run, what each VID is
     left with after the OLT's rule list changes.
@@ -574,15 +659,7 @@ def test_libomci_mib(path, elfmod):
 
     auto: the same function with any other PrivateVlanCfg, or a rule of
     another VID, leaves the rule as it was."""
-    faults, out = [], []
-    for part in (_lm_rates, _lm_pvid, _lm_auto):
-        try:
-            out.append(part(path, elfmod))
-        except Fail as e:
-            faults.append(str(e))
-    if faults:
-        raise Fail("; ".join(faults))
-    return "; ".join(out)
+    return _parts((_lm_rates, _lm_pvid, _lm_auto), path, elfmod)
 
 
 def _lm_rates(path, elfmod):

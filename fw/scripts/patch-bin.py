@@ -11,11 +11,12 @@ more hunks: offset, then old and new (hex bytes, the same length). Hunks
 may not overlap.
 
 Optional, once each: size, the result's length, when it is longer than
-in (the new bytes are zeros until a copy or a hunk fills them); emu, the
-functional test fw/scripts/patch-emu.py runs; and proof_section, an ELF
-section whose code fw/scripts/patch-proof.sh disassembles (objdump -drz)
-in in and out and diffs. Optional and repeatable: proof, "start:length", a file range it disassembles raw in
-both instead; copy, "from:length:to", a copy of in's bytes at from into
+in (the new bytes are zeros until a copy or a hunk fills them); and emu,
+the functional test fw/scripts/patch-emu.py runs. Optional and
+repeatable: proof_section, an ELF section whose code
+fw/scripts/patch-proof.sh disassembles (objdump -drz) in in and out and
+diffs; proof, "start:length", a file range it disassembles raw in both
+instead; copy, "from:length:to", a copy of in's bytes at from into
 the grown part (to at or past the end of in). Copies come first, then the
 hunks, whose old bytes are checked against the stock bytes, the copies
 and the zeros.
@@ -29,9 +30,9 @@ import os
 import sys
 
 ONCE = ("in", "out", "md5", "md5_out")
-OPT = ("size", "proof_section", "emu")
+OPT = ("size", "emu")
 HUNK = ("offset", "old", "new")
-KEYS = ONCE + OPT + HUNK + ("copy", "proof")
+KEYS = ONCE + OPT + HUNK + ("copy", "proof", "proof_section")
 
 
 def die(msg):
@@ -50,7 +51,7 @@ def nums(path, n, v, count):
 
 
 def spec_read(path):
-    s, hunks, copies, proofs = {}, [], [], []
+    s, hunks, copies, proofs, sections = {}, [], [], [], []
     with open(path) as f:
         for n, line in enumerate(f, 1):
             line = line.split("#", 1)[0].strip()
@@ -66,6 +67,11 @@ def spec_read(path):
             if k == "proof":
                 proofs.append(nums(path, n, parts[1], 2))
                 continue
+            if k == "proof_section":
+                if parts[1] in sections:
+                    die("%s:%d: proof_section %s twice" % (path, n, parts[1]))
+                sections.append(parts[1])
+                continue
             if k == "offset":
                 hunks.append({"line": n})
             elif k in HUNK and not hunks:
@@ -79,7 +85,7 @@ def spec_read(path):
     missing = [k for k in ONCE if k not in s]
     if missing or not hunks:
         die("%s: missing %s" % (path, " ".join(missing) or "a hunk (offset, old, new)"))
-    if proofs and "proof_section" in s:
+    if proofs and sections:
         die("%s: proof or proof_section, not both" % path)
     if copies and "size" not in s:
         die("%s: copy needs size" % path)
@@ -105,7 +111,7 @@ def spec_read(path):
     for a, b in zip(copies, copies[1:]):
         if a[2] + a[1] > b[2]:
             die("%s: copies to 0x%x and 0x%x overlap" % (path, a[2], b[2]))
-    s["hunks"], s["copies"], s["proofs"] = hunks, copies, proofs
+    s["hunks"], s["copies"], s["proofs"], s["sections"] = hunks, copies, proofs, sections
     return s
 
 
@@ -145,8 +151,8 @@ def main(argv):
         s = spec_read(argv[1])
         print(s["in"])
         print(s["out"])
-        if "proof_section" in s:
-            print("section %s" % s["proof_section"])
+        for name in s["sections"]:
+            print("section %s" % name)
         for a, n in s["proofs"]:
             print("range 0x%x 0x%x" % (a, a + n))
         return

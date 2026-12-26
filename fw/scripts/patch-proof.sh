@@ -9,7 +9,7 @@
 #   patch-proof.sh <spec> <root> [<expected>]
 #   patch-proof.sh --print <spec> <root>
 #
-# The spec's proof_section: that ELF section, objdump -drz (with its
+# The spec's proof_section lines: each ELF section, objdump -drz (with its
 # relocations) of in and out. Its proof lines instead: each file range,
 # objdump -Dz -b binary of in and out. <expected> defaults to the spec's
 # name with .proof; when that file is missing, the difference is printed
