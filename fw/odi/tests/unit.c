@@ -16,6 +16,8 @@
 #include "../src/cfg.h"
 #include "../src/confirm.h"
 #include "../src/ctl.h"
+#include "../src/datapath.h"
+#include "../src/dp_rg.h"
 #include "../src/flash.h"
 #include "../src/fw.h"
 #include "../src/guard.h"
@@ -803,7 +805,7 @@ static int rg_lan_eq(const struct rt_rg_lan *a, const struct rt_rg_lan *b)
 
 /* The RG calls odi init makes, against libmib's Init_rg_api,
  * Init_RG_ELan and RTK_RG_gatewayService_add and the librtk wrappers
- * (2IY3): rtdrv.c and board_2iy3.c give the addresses. */
+ * (2IY3): rtdrv.c and dp_rg.c give the addresses. */
 static void test_rtdrv_rg(void)
 {
 	static const struct rt_rg_init stock = { 1, 1, 1, 0, 4001, 4002, 4000, 4005, 4012 };
@@ -884,7 +886,7 @@ static void test_rtdrv_rg(void)
 	BUF_IS(b, RT_RG_GWSVC_ADD, { 0, 1 }, { 4, 0x12340000 }, { 8, 2 });
 
 	/* aclFilterAndQos_add: 416 bytes + index @0x1a0 = 424; every field
-	 * at its own offset (the bits are board_2iy3.c's to choose) */
+	 * at its own offset (the bits are dp_rg.c's to choose) */
 	CHECK(rt_calls[RT_RG_ACL_ADD].opt == 13250 && rt_calls[RT_RG_ACL_ADD].len == 424 &&
 	      rt_calls[RT_RG_ACL_ADD].dir == 'r' && RT_RG_ACL_IDX == 0x1a0);
 	CHECK(rt_calls[RT_RG_METER_SET].opt == 13253 && rt_calls[RT_RG_METER_SET].len == 12 &&
@@ -2572,7 +2574,7 @@ static void test_lock_cloexec(void)
  * 12-byte rtk_rg_softwareSourceAddrLearningLimit_set: limit, drop, RG
  * port 0); odi makes no switch rtk_l2_* learning, ageing or flush set,
  * which would change the table behind RG's copy. */
-static void test_apply_l2(void)
+static void test_learn_limit(void)
 {
 	struct hw *h = fake_hw();
 	char err[200];
@@ -2585,46 +2587,46 @@ static void test_apply_l2(void)
 	/* boot, default: nothing at all, RG keeps its own (none) */
 	fake_reset();
 	cfg_init(&c1);
-	CHECK(apply_l2(NULL, &c1, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(NULL, &c1, &h->rt, null) == 0);
 	CHECK(fake.nsets == 0 && fake.ngets == 0);
 
 	/* boot with a limit */
 	fake_reset();
 	cfg_init(&c2);
 	set1(&c2, "switch.learning_limit", "64", err, sizeof(err));
-	CHECK(apply_l2(NULL, &c2, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(NULL, &c2, &h->rt, null) == 0);
 	CHECK(fake.nsets == 1);
 	CHECK(set_is(0, RT_RG_SALIMIT_SET, 0, 64, 4, RT_RG_SA_DROP, 8, RT_PORT_LAN));
 
 	/* live, back to 0: RG's none (-1) */
 	fake_reset();
-	CHECK(apply_l2(&c2, &c1, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(&c2, &c1, &h->rt, null) == 0);
 	CHECK(fake.nsets == 1);
 	CHECK(set_is(0, RT_RG_SALIMIT_SET, 0, (uint32_t)RT_RG_SA_UNLIMITED, 4, RT_RG_SA_DROP, 8,
 		     RT_PORT_LAN));
 
 	/* live, unchanged: nothing */
 	fake_reset();
-	CHECK(apply_l2(&c2, &c2, &h->rt, null) == 0 && fake.nsets == 0);
+	CHECK(dp_learn_apply(&c2, &c2, &h->rt, null) == 0 && fake.nsets == 0);
 
 	/* a failing set is reported */
 	fake_reset();
 	fake.set_rc = 0x10008;
-	CHECK(apply_l2(&c1, &c2, &h->rt, null) != 0);
+	CHECK(dp_learn_apply(&c1, &c2, &h->rt, null) != 0);
 	fake.set_rc = 0;
 
 	/* drift: only with a limit; the fake's RG reads none, or
 	 * $FAKE_L2_LIMIT with drop */
 	fake_reset();
-	CHECK(l2_drift(&c1, &h->rt.ro) == 0 && fake.ngets == 0);
-	CHECK(l2_drift(&c2, &h->rt.ro) == 1);
+	CHECK(dp_learn_drift(&c1, &h->rt.ro) == 0 && fake.ngets == 0);
+	CHECK(dp_learn_drift(&c2, &h->rt.ro) == 1);
 	setenv("FAKE_L2_LIMIT", "64", 1);
-	CHECK(l2_drift(&c2, &h->rt.ro) == 0);
+	CHECK(dp_learn_drift(&c2, &h->rt.ro) == 0);
 	setenv("FAKE_L2_LIMIT", "63", 1);
-	CHECK(l2_drift(&c2, &h->rt.ro) == 1);
+	CHECK(dp_learn_drift(&c2, &h->rt.ro) == 1);
 	unsetenv("FAKE_L2_LIMIT");
 	fake_reset();
-	CHECK(apply_l2(cfg_defaults(), &c2, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(cfg_defaults(), &c2, &h->rt, null) == 0);
 	CHECK(fake.nsets == 1 && fake.ngets == 0);
 	fclose(null);
 }
@@ -2757,7 +2759,7 @@ static void test_mgmt_trap(void)
 	}
 	/* in the table (the fake's index 0): nothing added */
 	fake_reset();
-	CHECK(mgmt_trap_check(h, o) == 0);
+	CHECK(dp_mgmt_check(h, o) == 0);
 	CHECK(fake.nsets == 0);
 	/* gone (index 0 empty, a QoS rule at 2): the walk
 	 * passes the rules that are not it, then the trap is added again, LAN
@@ -2774,24 +2776,24 @@ static void test_mgmt_trap(void)
 		rt_enc_rg_acl(b, &a);
 		CHECK(rt_do_rg(&h->rt, RT_RG_ACL_ADD, b) == 0 && rt_dec_rg_acl_idx(b) == 2);
 	}
-	CHECK(mgmt_trap_check(h, o) == 1);
+	CHECK(dp_mgmt_check(h, o) == 1);
 	CHECK(fake.nsets == 2 && fake.sets[1].call == RT_RG_ACL_ADD);
 	rt_dec_rg_acl(fake.sets[1].buf, &a);
 	CHECK(a.fields_hi == 0 && a.fields_lo == (RT_ACL_F_INGRESS_PORT | RT_ACL_F_DMAC) &&
 	      a.weight == 500 && a.port_mask == 1 && !memcmp(a.dmac, kmac, 6) &&
 	      !memcmp(a.dmac_mask, "\xff\xff\xff\xff\xff\xff", 6) &&
 	      a.action == RT_ACL_TRAP_TO_PS && a.qos_actions == 0);
-	CHECK(mgmt_trap_check(h, o) == 0);
+	CHECK(dp_mgmt_check(h, o) == 0);
 	CHECK(fake.nsets == 2);
 	/* an empty table: added every time */
 	fake_reset();
 	fake.acl_gone = 2;
-	CHECK(mgmt_trap_check(h, o) == 1 && mgmt_trap_check(h, o) == 1 && fake.nsets == 2);
+	CHECK(dp_mgmt_check(h, o) == 1 && dp_mgmt_check(h, o) == 1 && fake.nsets == 2);
 	/* a find that answers the last possible index: the walks stop there
 	 * (no index + 1 overflow), the trap walk and `odi probe bridge`'s */
 	fake_reset();
 	fake.acl_gone = 3;
-	CHECK(mgmt_trap_check(h, o) == 1 && fake.nsets == 1);
+	CHECK(dp_mgmt_check(h, o) == 1 && fake.nsets == 1);
 	{
 		struct hw_ro ro = hw_readonly(h);
 		char *pb = NULL;
@@ -2810,7 +2812,7 @@ static void test_mgmt_trap(void)
 	}
 	/* the add fails: -1 */
 	setenv("FAKE_RG_FAIL", "rtk_rg_aclFilterAndQos_add", 1);
-	CHECK(mgmt_trap_check(h, o) == -1);
+	CHECK(dp_mgmt_check(h, o) == -1);
 	unsetenv("FAKE_RG_FAIL");
 	fake_reset();
 	/* RG storm and interface finds that answer the last possible index:
@@ -2919,7 +2921,7 @@ int main(void)
 	test_fw_image();
 	test_storm_drift();
 	test_mgmt_trap();
-	test_apply_l2();
+	test_learn_limit();
 	test_guard();
 	test_guard_frames();
 	test_lock_cloexec();

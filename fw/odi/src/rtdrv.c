@@ -182,7 +182,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	/* only the two laser pin writes stock startup makes (board_2iy3.c) */
 	/* kernel 80174fa8: the pin's bit of the GPIO data register (b800330c) */
 	[RT_GPIO_DATA_SET] = { "rtk_gpio_databit_set", 's', 12920, 20, 1 },
-	/* stock startup's IPv4 multicast lookup-miss writes (board_2iy3.c).
+	/* stock startup's IPv4 multicast lookup-miss writes (dp_rg.c).
 	 * Verified: both sticks' librtk.so agree, and both sticks' stock
 	 * binaries issue it (2IY3 diag via startup, 2C3 startup itself). */
 	[RT_L2_LMISS_SET] = { "rtk_l2_portLookupMissAction_set", 's', 10832, 516, 1 },
@@ -220,7 +220,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	/* kernel 80172e6c: the VLAN function's enable bit */
 	[RT_VLAN_EN_SET] = { "rtk_vlan_vlanFunctionEnable_set", 's', 12433, 132, 1 },
 	/* stock Init_rg_api and Init_RG_ELan, and startup's gateway service
-	 * ports (board_2iy3.c). The librtk wrappers (2IY3 d38a8, d3448, cd348)
+	 * ports (dp_rg.c). The librtk wrappers (2IY3 d38a8, d3448, cd348)
 	 * copy the caller's struct in whole, getsockopt, and copy it back. */
 	/* kernel 80179c8c: the get returns it; the kernel prints word 0's flags and
 	 * the five VLANs by name (8024ca60..8024cb04) */
@@ -231,7 +231,7 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	/* kernel 8017bc20: type 0 traps the port as a frame's destination, 1 as its
 	 * source (8020faac) */
 	[RT_RG_GWSVC_ADD] = { "rtk_rg_gatewayServicePortRegister_add", 'r', 13308, 16, 1 },
-	/* Init_rg_api's control-packet ACLs (board_2iy3.c): the wrapper (2IY3
+	/* Init_rg_api's control-packet ACLs (dp_rg.c): the wrapper (2IY3
 	 * d1570) copies the 416-byte rule in with the index @0x1a0,
 	 * getsockopt 13250 with length 424, and copies both back */
 	/* kernel 8017a7a0: each field changed in turn changes that part of the

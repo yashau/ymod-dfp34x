@@ -1,6 +1,6 @@
-/* The board: what differs between stick models in odi's hardware work.
- * Everything else in src/ is shared by every stick and reaches the board
- * only through this header; board_<MODEL_BOARD>.c (fw/models/<model>/
+/* The board: what differs between stick models in odi's hardware work,
+ * but for the forwarding engine (datapath.h). Shared code reaches the
+ * board only through this header; board_<MODEL_BOARD>.c (fw/models/<model>/
  * model.conf) implements all of it.
  *
  * A board decides how a setting is carried out, never whether it is valid:
@@ -32,48 +32,12 @@ int board_sfp_start(const struct hw *h, FILE *o);
  * labels w wide. */
 void board_host_eeprom_lines(const struct hw_ro *h, int w, FILE *out);
 
-/* ---- odi init's steps, in the order it runs them ---- */
+/* ---- odi init, once omci_app runs ---- */
 
-/* A step of its own: the forwarding engine's init, storm control
- * (apply_storm) at the point stock sets it, and the kernel modules. safe:
- * safe mode, with the stock modules only. macp: br0's MAC as it will be;
- * NULL: the kernel's. */
-int board_drivers(const struct hw *h, const struct cfg *c, int safe, const unsigned char *macp,
-		  FILE *o);
-/* br0 is up, without an address: what lets c's management addresses
- * reach the CPU (vlan: management.vlan), and the management trap. */
-int board_mgmt(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp, FILE *o);
-/* Stock startup's writes once omci_app runs. The first two are steps of
- * their own; without the laser pins the PON may stay short of O5. */
+/* Stock startup's writes, each a step of its own; without the laser pins
+ * the PON may stay short of O5. */
 int board_pon_led(const struct hw *h, FILE *o);
 int board_laser_pins(const struct hw *h, FILE *o);
-int board_switch_last(const struct hw *h, FILE *o);
-
-/* ---- management and the switch, while odi runs ---- */
-
-/* odi config apply (and a rollback) of management.address or
- * management.extra_addresses: what board_mgmt set for the old addresses
- * goes, c's comes (management.address on vlan, the management.vlan this
- * boot runs), and the host port is as before. Lines start with pfx;
- * returns the number of steps that failed. */
-int board_lan_apply(const struct hw *h, const struct cfg *c, int vlan, const char *pfx, FILE *o);
-/* The management trap: frames from the LAN port to br0's MAC go to the
- * CPU, whatever the OLT's rules do. Added again when it is gone: 0 it is
- * there (or off), 1 added again, -1 br0's MAC unknown or the add
- * failed. mgmt_trap_present() (the debug build's ladder) only looks: 1
- * there, 0 not, -1 off or br0's MAC unknown. */
-int mgmt_trap_check(const struct hw *h, FILE *o);
-#ifdef ODI_DEBUG
-int mgmt_trap_present(const struct hw *h);
-#endif
-/* switch.learning_limit on the LAN port. from NULL (boot): set only a
- * limit; otherwise only when it differs from `from`, and back at 0 it is
- * none. 0 or -1. */
-int apply_l2(const struct cfg *from, const struct cfg *to, const struct rtio_rw *rt, FILE *out);
-/* 1 if c sets switch.learning_limit and the LAN port's is not it (OMCI
- * can change it), else 0; -1 if it can't be read. apply_l2(cfg_defaults(),
- * c, ...) sets it again. */
-int l2_drift(const struct cfg *c, const struct rtio *ro);
 
 /* ---- the patched vendor files (docs/models/dfp-34x-2iy3/patches.md) ---- */
 

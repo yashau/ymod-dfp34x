@@ -12,7 +12,8 @@ Guidance for AI agents working on this repo or on an ODI DFP-34X stick.
   index (a new doc gets its line there). Using yMod on any stick: `docs/*.md`
   (the four there do not move, `odi`'s output names them). What is true of
   one stick only: `docs/models/<model>/`, the id of `fw/models/<model>/`;
-  the line between the two is `fw/odi/src/board.h`'s. An OLT or ISP setup:
+  `board.h` and `datapath.h` in `fw/odi/src` are the line between the two. An
+  OLT or ISP setup:
   `docs/olts/`; a router: `docs/routers/`. How yMod works on every model:
   `docs/design/`. A shared doc that needs a model's fact links its page or
   names the model.

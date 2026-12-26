@@ -846,7 +846,7 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 	probe_bridge(h, out);
 	switch_acls(&h->rt, out);
 	/* RG: what odi init's rtk_rg_initParam_set and
-	 * rtk_rg_lanInterface_add left (board_2iy3.c). The same lines on a stock
+	 * rtk_rg_lanInterface_add left (dp_rg.c). The same lines on a stock
 	 * boot show what stock's Init_rg_api and Init_RG_ELan set. */
 	rt_enc(b, RT_RG_INIT_GET);
 	if (!pcall(h, RT_RG_INIT_GET, b, "", "diag rg get init", 1, out)) {
