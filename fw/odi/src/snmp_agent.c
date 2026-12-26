@@ -42,7 +42,8 @@ static int last_cfg_state = -1;
 static int rolled_before; /* a rollback in the boot before, to report */
 static int rolled_reload; /* the next reload is a rollback's */
 static const struct hw *hw;
-#define DESCR_FMT "DFP-34X-2IY3 GPON ONU stick, yMod %s, stock base %s"
+/* ODI_MODEL_NAME: from the Makefile (fw/models/<model>/model.conf) */
+#define DESCR_FMT ODI_MODEL_NAME " GPON ONU stick, yMod %s, stock base %s"
 static char base[40]; /* stock_base(): odi is the firmware; this is what it is built on */
 /* room for the format with both strings at their longest */
 static char descr[sizeof(DESCR_FMT) + sizeof(ODI_VERSION) + sizeof(base)];

@@ -1,4 +1,4 @@
-"""Apply a byte patch (fw/image/patches/*.patch) to a file of the rootfs.
+"""Apply a byte patch (fw/models/<model>/patches/*.patch) to a file of the rootfs.
 
     patch-bin.py <spec> <root>          write <root>/<out> from <root>/<in>
     patch-bin.py --check <spec> <root>  only check <root>/<out>'s md5

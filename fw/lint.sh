@@ -9,12 +9,16 @@
 #   fw/lint.sh tag                 print the lint image's tag (a hash of fw/lint/)
 #
 # Make variables pass through as arguments: fw/lint.sh fuzz FUZZER=toml
-# FUZZ_TIME=600. Needs Docker. Results land in fw/odi/build/ (git-ignored).
+# FUZZ_TIME=600. MODEL, here or in the environment, picks the stick model
+# (fw/README.md, "Models"). Needs Docker. Results land in fw/odi/build/ (git-ignored).
 set -eu
 
 absdir() { (cd "$1" && { pwd -W 2>/dev/null || pwd; }); }
 FW=$(absdir "$(dirname "$0")")
 export MSYS_NO_PATHCONV=1
+for a in "$@"; do case $a in MODEL=*) MODEL=${a#MODEL=} ;; esac; done
+# shellcheck source=models/model.sh
+. "$FW/models/model.sh"
 
 image_tag() {
 	h=$(cd "$FW/lint" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
@@ -45,4 +49,4 @@ ensure_image
 # allows (Linux 6.x defaults), and Docker's default seccomp profile refuses
 # that personality. The container is a throwaway build sandbox either way.
 exec docker run --rm --security-opt seccomp=unconfined -u "$(id -u):$(id -g)" -e HOME=/var/tmp -e TMPDIR=/var/tmp \
-	-v "$FW/odi:/src" -w /src "$IMAGE" make "$@"
+	-e MODEL="$MODEL" -v "$FW/odi:/src" -v "$FW/models:/models:ro" -w /src "$IMAGE" make "$@"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the firmware's programs for the DFP-34X-2IY3 in the builder container.
+# Build the firmware's programs for a stick model in the builder container.
 #
 #   fw/build.sh           builder image if missing, then BusyBox, dropbear,
 #                         OpenSSH's sftp-server, yash and odi (after its
@@ -18,11 +18,14 @@
 # Needs Docker. The first image build compiles the cross toolchain (15-25
 # minutes); the image is tagged with a hash of everything in fw/build/, so it
 # is rebuilt only when that changes. Downloads are cached in fw/dl/.
+# MODEL picks the stick model, a directory of fw/models (fw/README.md, "Models").
 set -eu
 
 absdir() { (cd "$1" && { pwd -W 2>/dev/null || pwd; }); }
 FW=$(absdir "$(dirname "$0")")
 export MSYS_NO_PATHCONV=1
+# shellcheck source=models/model.sh
+. "$FW/models/model.sh"
 
 image_tag() {
 	h=$(cd "$FW/build" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
@@ -88,7 +91,7 @@ ensure_image
 mkdir -p "$FW/out" "$FW/dl"
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/var/tmp \
 	-e ODI_VERSION="$ODI_VERSION" -e ODI_VERSION_FROM="$ODI_VERSION_FROM" -e ODI_COMMIT="$ODI_COMMIT" -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
-	-e ODI_DEBUG="${ODI_DEBUG:-}" \
+	-e ODI_DEBUG="${ODI_DEBUG:-}" -e MODEL="$MODEL" \
 	-v "$FW:/repo/fw:ro" -v "$FW/out:/out" -v "$FW/dl:/dl" \
 	"$IMAGE" sh -euc '
 		S=/repo/fw/scripts

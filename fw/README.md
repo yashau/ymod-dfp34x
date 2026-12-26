@@ -1,7 +1,8 @@
 # Custom firmware: build
 
-Sources of the DFP-34X-2IY3's custom firmware. The stock kernel and Realtek
-blobs are kept; the programs here are built from source.
+Sources of yMod for the DFP-34X-2IY3. The stock kernel and Realtek
+blobs are kept; the programs here are built from source. What is specific to
+a stick model is in [one directory](#models).
 
 ## Build
 
@@ -139,6 +140,35 @@ script. It also enforces one rule for scripts: a script the docs run by path
 (`git update-index --chmod=+x`); one that is not executable is written
 `sh <script>` in the docs.
 
+## Models
+
+`fw/models/<model>/` holds everything specific to a stick model, and the
+directory's name is its device id:
+
+| File | What it holds |
+| --- | --- |
+| `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build. `KEY=value`, read by sh and make |
+| `keep` | the files taken from the stock rootfs dump |
+| `patches/` | byte patches for kept files, each with its `.proof` ([Patched stock binaries](../docs/ymod-patches.md)) |
+
+`MODEL=<model>` selects it for `fw/build.sh`, `fw/build-image.sh`,
+`fw/lint.sh` and `make -C fw/odi`; without it `fw/models/default` names the
+model. An unknown name fails with the list of known ones.
+
+A new model needs:
+
+- the three above, read from that stick's own dump: sticks sold under similar
+  names differ in hardware, kernel modules and libraries
+  ([The two sticks](../docs/odi-coverage.md#the-two-sticks));
+- a functional test in `fw/scripts/patch-emu.py` for each patch;
+- an entry in the `model` matrices of `.github/workflows/`;
+- odi's hardware code: `fw/odi/src` and its tests are written for the 2IY3.
+
+`tools/flash-inactive-bank.sh` runs alone on the stick, so it carries its own
+copy of the kernel build and stock version;
+`tools/test-flash-inactive-bank.sh` compares them with `model.conf`, and
+`tools/test-models.sh` tests the selection.
+
 ## Checking odi
 
 `fw/odi` (the `odi` program) is built with a strict warning set under
@@ -204,20 +234,20 @@ fw/build-image.sh <stock-rootfs-dump.bin> <authorized_keys> <rootfs.bin>
 ```
 
 builds `fw/out/` and then the rootfs ([docs/ymod-image.md](../docs/ymod-image.md)): it takes
-exactly the files listed in `fw/image/keep` (the vendor OMCI stack, its
+exactly the files listed in the [model](#models)'s `keep` (the vendor OMCI stack, its
 libraries and modules) from your own stock rootfs dump (the `r0` or `r1`
 partition, from `tools/stick-nc.py dump`), adds BusyBox, dropbear (with
 `scp`), `sftp-server`, odi (also installed as the `nv` and `flash` shims;
 the stock `nv` becomes `nv.real`), yash with `/usr/share/yash`, and
 `fw/image/root/` (inittab, `rcS`, `/etc` files, root's yash profile and
 rc), writes the byte-patched
-copies of kept vendor files (`fw/image/patches`, applied by
+copies of kept vendor files (the model's `patches/`, applied by
 `fw/scripts/patch-bin.py`, which fails the build if the stock file or the
 patched bytes are not the ones a patch is for), bakes `<authorized_keys>` in
 as `/etc/odi/authorized_keys` (ssh-ed25519 only: `fw/scripts/check-keys.sh`
 refuses the file otherwise), and packs it as squashfs (LZMA, 128 KiB
 blocks).
-It fails if the image doesn't fit the 2512 KiB rootfs partition with 64 KiB
+It fails if the image doesn't fit the model's rootfs partition with 64 KiB
 to spare (`MIN_FREE`), and prints a size breakdown and the padded MD5 for
 `tools/flash-inactive-bank.sh`.
 
@@ -238,7 +268,7 @@ and SFTP and scp: dropbear's sftp subsystem path is the executable
 `sftp-server`, and `/bin/scp` is dropbear's. The tree is written to
 `<rootfs.bin>.tree`.
 
-Every image carries `/etc/odi/manifest` (device `dfp-34x-2iy3`, version,
+Every image carries `/etc/odi/manifest` (the model's device id, version,
 commit, build time, and the sha256 of everything else in it,
 `fw/scripts/payload-sha256.py`), and the build writes `<rootfs.bin>.manifest`
 next to the image: the same, plus the image's size, sha256 and padded MD5.

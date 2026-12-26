@@ -16,7 +16,14 @@ concurrency:
 
 jobs:
   fuzz:
+    name: fuzz (${{ matrix.model }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [dfp-34x-2iy3]
+    env:
+      MODEL: ${{ matrix.model }}
     # 13 harnesses x 30 min, nproc at once, plus the lint image
     timeout-minutes: 300
     steps:
@@ -51,7 +58,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: odi-fuzz-weekly
+          name: odi-fuzz-weekly-${{ matrix.model }}
           path: |
             fw/odi/build/fuzz/*.log
             fw/odi/build/fuzz/summary.txt

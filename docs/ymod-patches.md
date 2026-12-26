@@ -2,7 +2,7 @@
 
 Five stock files get a patched copy in `/lib/odi`, which `odi init` bind-mounts
 over the original. The repository holds only the patch, never the file:
-`fw/image/patches/<name>.patch` names the input, its md5, each hunk's
+`fw/models/dfp-34x-2iy3/patches/<name>.patch` names the input, its md5, each hunk's
 offset with the old and new bytes, and the output's md5 when the file
 grows. When the image is assembled (`fw/scripts/assemble-rootfs.sh`), each
 patch passes four checks or the build fails:

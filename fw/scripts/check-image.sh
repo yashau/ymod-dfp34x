@@ -7,8 +7,8 @@
 #  - anything of the stock firmware that must not ship is in it (web UI,
 #    telnet, diag, configd and the rest of the vendor settings stack);
 #  - an ELF is neither one of ours (audited with fw/build/audit.sh), nor in
-#    the keep list (KEEP, default fw/image/keep), nor a patched copy
-#    (PATCHES, default fw/image/patches), or a patched copy's md5 is not
+#    the keep list (KEEP, default $MODEL_DIR/keep), nor a patched copy
+#    (PATCHES, default $MODEL_DIR/patches), or a patched copy's md5 is not
 #    its patch's;
 #  - a vendor ELF's interpreter or NEEDED library is missing;
 #  - dropbearmulti would allocate UNIX98 PTYs, which the kernel lacks
@@ -31,8 +31,8 @@ umask 022
 
 [ $# -eq 1 ] || { echo "usage: $0 <rootfs.bin>" >&2; exit 2; }
 IMG=$1
-KEEP=${KEEP:-$FW/image/keep}
-PATCHES=${PATCHES:-$FW/image/patches}
+KEEP=${KEEP:-$MODEL_DIR/keep}
+PATCHES=${PATCHES:-$MODEL_DIR/patches}
 X=$WORK/check
 OURS="bin/busybox bin/dropbearmulti ${SFTP_SERVER#/} bin/odi bin/yash"
 bad=0
@@ -64,7 +64,7 @@ else
 	keys=$(grep -vE '^(#|$)' "$M" | sed 's/ = .*//' | tr '\n' ' ')
 	[ "$keys" = "device version commit build_time payload_sha256 " ] ||
 		problem "manifest: keys are '$keys', want device version commit build_time payload_sha256"
-	[ "$(mval device "$M")" = dfp-34x-2iy3 ] || problem "manifest: device '$(mval device "$M")', want dfp-34x-2iy3"
+	[ "$(mval device "$M")" = "$MODEL_DEVICE" ] || problem "manifest: device '$(mval device "$M")', want $MODEL_DEVICE"
 	mval version "$M" | grep -qxE '[A-Za-z0-9._+-]{1,64}' || problem "manifest: bad version"
 	mval commit "$M" | grep -qxE '[0-9a-f]{40}' || problem "manifest: bad commit"
 	mval build_time "$M" | grep -qxE '[0-9]{1,12}' || problem "manifest: bad build_time"
