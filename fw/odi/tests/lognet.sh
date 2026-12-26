@@ -52,6 +52,29 @@ wait_for() {
 devlog() {
 	python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM); s.sendto(sys.argv[2].encode(),sys.argv[1])' "$T/run/dev-log" "$1"
 }
+# wait_n <n> <pattern> <file>: n lines with it, up to 15 s
+wait_n() {
+	i=0
+	while [ "$(grep -c -- "$2" "$3")" -lt "$1" ]; do
+		i=$((i + 1))
+		if [ $i -gt 150 ]; then bad "timed out waiting for $1 lines with $2 in $3"; return 1; fi
+		sleep 0.1
+	done
+	ok
+}
+# apply: config apply, and the daemon has read it (it then writes
+# resolv.conf, changed or not)
+apply() {
+	rm -f "$T/run/resolv.conf"
+	run 0 config apply
+	i=0
+	while [ ! -e "$T/run/resolv.conf" ]; do
+		i=$((i + 1))
+		if [ $i -gt 150 ]; then bad "the daemon did not read the applied config"; return 1; fi
+		sleep 0.1
+	done
+	ok
+}
 start_daemon() {
 	"$ODI" daemon --foreground >"$T/dout" 2>&1 </dev/null &
 	dpid=$!
@@ -109,7 +132,7 @@ python3 -I "$HERE/fakenet.py" --dir "$T/net" --name time.test=127.0.0.1 \
 	--name logs.test=127.0.0.1 --name traps.test=127.0.0.1 >"$T/net.out" 2>&1 &
 npid=$!
 i=0
-while [ ! -s "$T/net/ports" ] && [ $i -lt 100 ]; do i=$((i + 1)); sleep 0.1; done
+while [ ! -s "$T/net/ports" ] && [ $i -lt 200 ]; do i=$((i + 1)); sleep 0.1; done
 port() { sed -n "s/^$1=//p" "$T/net/ports"; }
 # LOGNET_LATE="<read> <send>": the whole run with late NTP replies
 # shellcheck disable=SC2086 # two arguments
@@ -137,6 +160,7 @@ hostname = "stick1"
 EOF
 run 0 show time
 has 'not synced: no RTC and no saved time' "$T/out"
+began=$(date +%s)
 start_daemon
 wait_for 'first sync' "$T/net/syslog.log"
 S=$T/net/syslog.log
@@ -156,9 +180,9 @@ has 'last sync   20' "$T/out"
 has 'rate        0.0 ppm' "$T/out"
 has 'next        in ' "$T/out"
 # the clock is real now: odi.clock was saved (once a day at most)
-now=$(date +%s)
+now=$(date +%s) # and the synced clock is less than 1 s off
 saved=$(cat "$T/cfg/odi.clock" 2>/dev/null || echo 0)
-if [ $((saved - now)) -le 5 ] && [ $((now - saved)) -le 5 ]; then ok; else bad "odi.clock $saved, now $now"; fi
+if [ "$saved" -ge $((began - 1)) ] && [ "$saved" -le $((now + 1)) ]; then ok; else bad "odi.clock $saved, not in $began to $now"; fi
 # local syslog and omci_app, after the sync: real timestamps
 devlog '<30>Dec 16 10:00:00 dropbear[42]: Exit (root)'
 wait_for 'dropbear 42' "$S"
@@ -200,23 +224,19 @@ has 'nx.test: no such name' "$T/out"
 
 # -- live changes: format, level, ring size
 run 0 set log.format rfc3164
-run 0 config apply
+apply
 has 'odi daemon picks up the change' "$T/out"
-sleep 0.5
 devlog '<30>dropbear[43]: second'
 wait_for 'dropbear\[43\]: second' "$S"
 hasE '^<30>[A-Z][a-z]{2} [ 0-9][0-9] [0-9:]{8} stick1 dropbear\[43\]: second$' "$S"
 run 0 set log.level err
-run 0 config apply
-sleep 0.5
+apply
 devlog '<30>x[1]: info-line'
 devlog '<27>x[2]: err-line'
 wait_for 'err-line' "$S"
 lacks 'info-line' "$S"
 run 0 set log.ring_kb 4
-run 0 config apply
-i=0
-while [ "$(wc -c <"$T/run/log")" != 4128 ] && [ $i -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+apply
 if [ "$(wc -c <"$T/run/log")" = 4128 ]; then ok; else bad "ring not resized"; fi
 run 0 log
 has 'x\[2\]: err-line' "$T/out"
@@ -231,32 +251,28 @@ run 0 unset log.format
 # log.hostname empty: system.hostname (default "ymod"), never the GPON
 # serial
 run 0 unset log.hostname
-run 0 config apply
-sleep 0.5
+apply
 devlog '<30>x[3]: default-host'
 wait_for 'default-host' "$S"
 hasE '^<30>1 20[^ ]+Z ymod x 3 - - default-host$' "$S"
 lacks 'ABCD12345678' "$S"
 run 0 set system.hostname edge-1
-run 0 config apply
-sleep 0.5
+apply
 devlog '<30>x[3]: named-host'
 wait_for 'named-host' "$S"
 hasE '^<30>1 20[^ ]+Z edge-1 x 3 - - named-host$' "$S"
 run 0 unset system.hostname
-run 0 config apply
+apply
 # a target added by config apply gets only new lines, not the ring
 run 0 set log.targets "logs.test:$P_syslog" "127.0.0.1:$P_syslog"
-run 0 config apply
-sleep 0.5
+apply
 devlog '<30>x[4]: two-targets'
-wait_for 'two-targets' "$S"
-sleep 0.5
+wait_n 2 'two-targets' "$S"
 count 2 'two-targets' "$S"
 count 1 'eth0: link down' "$S"
 count 1 'default-host' "$S"
 run 0 set log.targets "logs.test:$P_syslog"
-run 0 config apply
+apply
 stop_daemon
 has 'odi daemon: stopped' "$T/dout"
 if [ -e "$T/run/dev-log" ]; then bad "dev-log left behind"; else ok; fi
@@ -272,7 +288,7 @@ rm "$T/run/proc-kmsg" # read; /proc/kmsg hands out each line once
 start_daemon
 wait_for 'clock slew' "$T/log"
 lacks 'clock step' "$T/log"
-sleep 0.5
+wait_n 2 'odi daemon: started' "$S" # after what was in the ring before it
 count 1 'eth0: link down' "$S"
 run 0 log
 has 'odi daemon: started' "$T/out"
@@ -394,12 +410,11 @@ cat >"$T/cfg/odi.toml" <<EOF
 servers = ["127.0.0.1:$P_silent"]
 EOF
 start_daemon
-i=0
-while ! grep -q 'err=no reply' "$T/run/time" 2>/dev/null && [ $i -lt 60 ]; do i=$((i + 1)); sleep 0.1; done
+wait_for 'err=no reply' "$T/run/time"
 run 0 show time
 has 'not synced' "$T/out"
 has 'error       no reply (1 failed round)' "$T/out"
-has 'next        in 1[0-9] s' "$T/out"
+hasE 'next        in (1[0-6]|[0-9]) s' "$T/out" # 16 s from the failure
 stop_daemon
 rm -rf "${T:?}/run" && mkdir -p "$T/run"
 cat >"$T/cfg/odi.toml" <<EOF
@@ -407,8 +422,7 @@ cat >"$T/cfg/odi.toml" <<EOF
 servers = ["time.test:$P_ntp"]
 EOF
 start_daemon
-i=0
-while ! grep -q 'err=cannot resolve' "$T/run/time" 2>/dev/null && [ $i -lt 60 ]; do i=$((i + 1)); sleep 0.1; done
+wait_for 'err=cannot resolve' "$T/run/time"
 run 0 show time
 has 'cannot resolve: no DNS resolver' "$T/out"
 stop_daemon

@@ -287,7 +287,7 @@ static int guard_tick(const struct hw *h, int initpid, struct gframes *fr, int *
 	struct gstate g;
 	struct ghealth x;
 	char err[128], why[320];
-	int bank, a;
+	int bank, a, gone;
 
 	/* not armed, or armed by another odi init: not this guard's */
 	if (guard_load(&g) || g.st != G_ARMED || g.initpid != initpid)
@@ -298,6 +298,9 @@ static int guard_tick(const struct hw *h, int initpid, struct gframes *fr, int *
 		guard_save(&g);
 		return TICK_STOP;
 	}
+	/* before init-done is read: odi init writes that, then exits, so one
+	 * that was gone here and left none died */
+	gone = getppid() != g.initpid;
 	/* once seen, kept in the state for `odi system firmware status` */
 	guard_frames(h, fr);
 	if (fr->seen && !g.unicast) {
@@ -305,7 +308,7 @@ static int guard_tick(const struct hw *h, int initpid, struct gframes *fr, int *
 		guard_save(&g);
 	}
 	guard_health(&ro, &g, fr, &x);
-	a = guard_decide(&g, &x, getppid() != g.initpid, mono_now(), why, sizeof(why));
+	a = guard_decide(&g, &x, gone, mono_now(), why, sizeof(why));
 	if (a == GA_OK) {
 		if (++*good < 2)
 			return TICK_WAIT;
