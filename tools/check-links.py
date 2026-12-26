@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check that every relative link in the repo's Markdown resolves.
+"""Check that every relative link in the repo's Markdown resolves, and every
+doc named in another file.
 
 For each tracked *.md file: every inline link `[text](target)` and every
 reference definition `[label]: target` that is not a URL (http:, https:,
@@ -8,9 +9,14 @@ file, and a `#anchor` on a Markdown target (or on the file itself) must be
 one of that file's headings, slugged as GitHub does. Code spans and fenced
 code blocks are skipped.
 
+For each other tracked text file (sources, scripts, patches, workflows, the
+MIB): a path to a Markdown file under docs/, in a comment or a string, must
+name a tracked file.
+
     python3 tools/check-links.py        (from anywhere in the repo)
 
-Exit 0 when every link resolves, 1 otherwise (one line per broken link).
+Exit 0 when every link and path resolves, 1 otherwise (one line for each
+broken one).
 """
 
 import os
@@ -23,6 +29,7 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1")
 INLINE = re.compile(r"!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 REFDEF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
+DOC_PATH = re.compile(r"(?<![\w-])docs/[\w./-]*?\.md\b")
 EXTERNAL = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
@@ -62,6 +69,15 @@ def scan(path):
                 links.append((n, m.group(1)))
             links.extend((n, t) for t in INLINE.findall(text))
     return anchors, links
+
+
+def doc_paths(path):
+    """The docs/ Markdown files a text file names (line, path)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [(n, p) for n, line in enumerate(f, 1) for p in DOC_PATH.findall(line)]
+    except UnicodeDecodeError:  # a binary: fuzz seeds
+        return []
 
 
 def main():
@@ -107,10 +123,20 @@ def main():
                 if anchor not in anchors_of(dest):
                     print(f"{src}:{n}: {target}: no heading #{anchor} in {dest}")
                     bad += 1
+    named = 0
+    for src in sorted(tracked - set(md)):
+        if not os.path.isfile(src):
+            continue
+        for n, target in doc_paths(src):
+            named += 1
+            if target not in tracked:
+                print(f"{src}:{n}: {target}: no such file in the repo")
+                bad += 1
     if bad:
-        print(f"check-links: {bad} broken of {count} relative links", file=sys.stderr)
+        print(f"check-links: {bad} broken of {count} relative links and {named} doc paths",
+              file=sys.stderr)
         return 1
-    print(f"check-links: {count} relative links in {len(md)} files ok")
+    print(f"check-links: {count} relative links in {len(md)} files and {named} doc paths ok")
     return 0
 
 
