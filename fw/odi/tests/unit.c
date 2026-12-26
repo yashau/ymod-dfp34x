@@ -30,6 +30,7 @@
 #include "../src/sds.h"
 #include "../src/show.h"
 #include "../src/toml.h"
+#include "../src/tool.h"
 #include "../src/ubootenv.h"
 #include "../src/util.h"
 #include "check.h"
@@ -2003,7 +2004,7 @@ static void test_flash(void)
 	 * among them */
 	for (k = 0; flash_keys[k]; k++)
 		CHECK(strcmp(fget(flash_keys[k], &c1, NULL), "(fail)") != 0);
-	CHECK(k == 16);
+	CHECK(k == 17);
 }
 
 /* ---- stock XML import ---- */
@@ -3066,8 +3067,76 @@ static void test_mgmt_trap(void)
 #include "unit_res.c" /* NOLINT(bugprone-suspicious-include) */
 #include "unit_sds.c" /* NOLINT(bugprone-suspicious-include) */
 
+/* A stock tool under tool_run: sh -c script, its log in *out. */
+static int tool_sh(const char *script, int limit_ms, char **out)
+{
+	char *argv[] = { exec_arg("/bin/sh"), exec_arg("-c"), exec_arg(script), NULL };
+	size_t len = 0;
+	FILE *f;
+	int rc;
+
+	*out = NULL;
+	CHECK((f = open_memstream(out, &len)) != NULL);
+	if (!f)
+		return -1;
+	rc = tool_run(argv, limit_ms, f);
+	fclose(f);
+	return rc;
+}
+
+static void test_tool(void)
+{
+	char *argv[] = { exec_arg("/nonexistent/tool"), NULL }, want[256], *out;
+	long long t;
+	size_t n = 0;
+	const char *p;
+
+	CHECK(tool_sh("echo one; echo; echo two >&2; exit 7", 10000, &out) == 7);
+	CHECK_STR(out, TOOL_PFX "one\n" TOOL_PFX "two\n");
+	free(out);
+	/* colours, control characters, tabs, bytes past ASCII */
+	CHECK(tool_sh("printf '\\033[1;33;46ma\\tb\\033[m\\r\\007c\\177\\342\\n\\033(d\\033[1\\ne'",
+		      10000, &out) == 0);
+	CHECK_STR(out, TOOL_PFX "a bc?\n" TOOL_PFX "d\n" TOOL_PFX "e\n");
+	free(out);
+	/* a long line is cut */
+	CHECK(tool_sh("printf '%0300d\\nx\\n' 0", 10000, &out) == 0);
+	snprintf(want, sizeof(want), TOOL_PFX "%0160d\n" TOOL_PFX "x\n", 0);
+	CHECK_STR(out, want);
+	free(out);
+	/* the first TOOL_LINES lines, then how many more */
+	CHECK(tool_sh("i=0; while [ $i -lt 1236 ]; do echo l$i; i=$((i + 1)); done", 60000, &out) ==
+	      0);
+	for (p = out; p && *p; p++)
+		n += *p == '\n';
+	CHECK(n == TOOL_LINES + 1);
+	CHECK(out && strstr(out, TOOL_PFX "l127\n" TOOL_PFX "(1108 more lines)\n") != NULL);
+	free(out);
+	/* a signal, and a program that is not there */
+	CHECK(tool_sh("kill -TERM $$", 10000, &out) == 128 + 15);
+	free(out);
+	CHECK(tool_run(argv, 10000, stdout) == 127);
+	/* the limit: what was printed before it is there */
+	t = mono_ms();
+	CHECK(tool_sh("echo on; trap '' TERM; while :; do sleep 60; done", 300, &out) == -ETIMEDOUT);
+	t = mono_ms() - t;
+	CHECK(t >= 300 && t < 30000);
+	CHECK_STR(out, TOOL_PFX "on\n");
+	free(out);
+	/* something left behind that holds the output does not hold the boot */
+	t = mono_ms();
+	CHECK(tool_sh("sleep 20 & echo gone", 60000, &out) == 0);
+	CHECK(mono_ms() - t < 15000);
+	CHECK_STR(out, TOOL_PFX "gone\n");
+	free(out);
+	/* one that closed its output is still waited for */
+	CHECK(tool_sh("exec >/dev/null 2>&1; sleep 1; exit 4", 60000, &out) == 4);
+	free(out);
+}
+
 int main(void)
 {
+	test_tool();
 	test_toml();
 	test_registry();
 	test_validators();

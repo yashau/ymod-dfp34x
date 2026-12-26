@@ -20,11 +20,25 @@
 
 /* ---- the EEPROM the host reads ---- */
 
-/* odi init, after the first mode: the EEPROM and DDM the host reads. */
+/* odi init, a step of its own once the laser driver and the kernel
+ * modules are up: the EEPROM and DDM the host reads. */
 int board_sfp_start(const struct hw *h, FILE *o);
 /* odi show optics: the vendor and part lines, as the host reads them,
  * labels w wide. */
 void board_host_eeprom_lines(const struct hw_ro *h, int w, FILE *out);
+
+/* ---- odi init: the laser chip ---- */
+
+/* The laser chip's setup, a step of its own, done as the model's stock
+ * firmware does it and at the same point: odi init comes by each of these,
+ * and the board acts at one. board_laser_at: whether that is at. What goes
+ * wrong is logged, not counted: stock goes on too. */
+enum laser_point {
+	LASER_BEFORE_MODULES, /* dp_engine_start is done, dp_modules_start is not */
+	LASER_AFTER_OMCI      /* omci_app has started; before the laser pins */
+};
+int board_laser_at(enum laser_point at);
+void board_laser_driver(const struct hw *h, enum laser_point at, FILE *o);
 
 /* ---- odi init, once omci_app runs ---- */
 

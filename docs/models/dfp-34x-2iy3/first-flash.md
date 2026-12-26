@@ -461,7 +461,7 @@ output to a file (names in brackets). Mask identities before sending.
    as in `rootfs.bin.manifest`; `0`; and a log of
    `odi init: <step>` lines ending in `odi init: done, 0 failures`. On the
    first boot the config step says `odi init:   imported N stock settings
-   into /var/config/odi.toml`. The `odi init: RG and OMCI driver` and `odi init: management`
+   into /var/config/odi.toml`. The `odi init: RG`, `odi init: OMCI driver` and `odi init: management`
    steps show no `failed` line, and the management step names `RG LAN
    interface 0:` with the management address and has a `management trap:
    LAN port -> <br0's MAC> to the CPU (action 4)` line. The `odi init: laser pins`

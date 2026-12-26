@@ -94,7 +94,8 @@ mode set (`/var/run/odi/host-force`), not "not forced".
 The kernel shows the host an SFP EEPROM of its own, with vendor and part number
 (a 2IY3 calls itself `DFP-34X-2C2` there), and live diagnostics ([DOM to the
 host](../../monitoring.md#dom-to-the-host)). `odi init` writes 1 to
-`/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does after the mode.
+`/proc/lan_sds/sfp_app`, as stock `runlansds.sh` does, after the laser chip's setup
+and the kernel modules.
 
 **Diagnostics.** The kernel keeps them fresh: the stock image runs no userland
 program that writes them. `sfpapp` (4 KB) only registers a packet redirect for
@@ -102,8 +103,8 @@ the host's in-band LOID set, `flash default cs` and LOID auth status query (its
 strings are the `flash set LOID`, `omcicli set loid`, `omcicli get loidauth`
 and `flash default` commands and nothing about DDM); the only scripted access
 to `/proc/lan_sds` is `runlansds.sh` writing `lan_sds_cfg` and `sfp_app`;
-`europa_drv.ko`, the one module with "Update DDMI A2" code, drives a laser chip
-the 2IY3 doesn't load. What is left is the `sfp_main` kernel thread (SFP DDM
+`europa_drv.ko`, the one module with "Update DDMI A2" code, is loaded for an
+RTL8290B laser chip only. What is left is the `sfp_main` kernel thread (SFP DDM
 emulation), which runs without any of them. So the daemon writes nothing for
 the host. `odi init` still writes `sfp_app` 1, as stock does: it starts that
 thread, and 0 stops it (kernel 8018d68c). The check is in

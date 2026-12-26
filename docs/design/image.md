@@ -14,7 +14,7 @@ question; nothing found argues against C.
 2.6.30 allocates one data block and three fragment blocks of cache at mount
 time and keeps them for the life of the mount, so its fixed cost is four
 blocks: 1 MiB at the stock 256 KiB, 512 KiB at 128 KiB. Smaller blocks also
-mean less to decompress per page fault. The 2IY3's 128 KiB image leaves 643 KB
+mean less to decompress per page fault. The 2IY3's 128 KiB image leaves 496 KB
 free. Realtek's LZMA squashfs may differ from mainline here; comparing the slab
 on yMod and on the stock bank settles it
 ([Verify](stick-tests.md#verify-on-a-stick)).

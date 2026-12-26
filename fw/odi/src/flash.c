@@ -13,8 +13,8 @@
 #include "show.h"
 #include "util.h"
 
-/* The 13 keys omci_app reads (MAC_KEY .. OMCI_SW_VER2), then the three
- * the hsq plugin adds. */
+/* The 13 keys omci_app reads (MAC_KEY .. OMCI_SW_VER2), the three the hsq
+ * plugin adds, and the one insert_europa.sh reads. */
 const char *const flash_keys[] = { "MAC_KEY",
 				   "ELAN_MAC_ADDR",
 				   "PORT_REMAPPING",
@@ -31,12 +31,15 @@ const char *const flash_keys[] = { "MAC_KEY",
 				   "GPON_SN",
 				   "HW_SERIAL_NO",
 				   "HW_CWMP_MANUFACTURER",
+				   "PON_MODE",
 				   NULL };
 
 /* omci_app's built-in ELAN MAC, the Realtek SDK placeholder (also the
  * configd default). mac_check() accepts it without a MAC_KEY, so it is
  * the answer for identity.mac = "auto" when no stock setting exists. */
 #define SDK_MAC "00e04c867001"
+
+#define PON_MODE_GPON "1" /* 2 is EPON */
 
 /* The stock MAC is used only with its key: a MAC that is not the SDK's
  * without a matching MAC_KEY makes omci_app exit ("mac_check fail"). */
@@ -121,6 +124,8 @@ int flash_get(const char *key, const struct cfg *c, const struct omci_vers *v,
 		return puti(out, cap, key, cfg_int(c, K("omci.fake_ok")));
 	if (!strcmp(key, "HW_CWMP_MANUFACTURER"))
 		return put(out, cap, key, cfg_str(c, K("identity.manufacturer")));
+	if (!strcmp(key, "PON_MODE"))
+		return put(out, cap, key, PON_MODE_GPON);
 	return -1;
 }
 
@@ -293,5 +298,15 @@ int flash_main(int argc, char **argv)
 		return 0;
 	}
 	fprintf(stderr, "usage: flash get|set|all (odi's flash shim)\n");
+	return 2;
+}
+
+int mib_main(int argc, char **argv)
+{
+	if (argc == 3 && !strcmp(argv[1], "get") && !strcmp(argv[2], "PON_MODE")) {
+		printf("%s\n", PON_MODE_GPON);
+		return fflush(stdout) == EOF;
+	}
+	fprintf(stderr, "usage: mib get PON_MODE (odi's mib shim)\n");
 	return 2;
 }
