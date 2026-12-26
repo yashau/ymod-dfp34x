@@ -3,7 +3,7 @@
 # container (CI has no real dump, and none may be committed). The fake dump
 # has the stock layout: the keep set as small MIPS ELFs (dynamic, with the
 # uClibc interpreter and NEEDED entries) or dummy files, plus things that must
-# never ship (web UI, telnetd, diag, configd, libmib, the stock busybox).
+# never ship (web UI, telnetd, diag, configd, mib and libmib, the stock busybox).
 set -eu
 # shellcheck source=env.sh
 . "${FW:-/repo/fw}/scripts/env.sh"
@@ -53,6 +53,10 @@ exe "$F/bin/omci_app" -lomci_gos -lomci_fal -lomci_mib -lpr -lrtk -l:libpthread.
 	-l:libdl.so.0 -l:libc.so.0 -l:libgcc_s.so.1
 exe "$F/bin/omcicli" -lomci_gos -lomci_api -l:libc.so.0
 exe "$F/bin/nv" -l:libc.so.0
+# stock's libmib: never shipped, but rtkbosa needs one by its soname
+solib "$F/lib/libmib.so" libmib.so.0 -l:libc.so.0
+exe "$F/bin/rtkbosa" -lrtk -l:libmib.so -l:libc.so.0
+exe "$F/bin/europacli" -lrtk -l:libpthread.so.0 -l:libc.so.0
 solib "$F/lib/omci/me_a.so" me_a.so -lomci_mib -lrtk -l:libc.so.0
 solib "$F/lib/omci/mib_ExtVlanTagOperCfgData.so" mib_ExtVlanTagOperCfgData.so -lomci_mib -l:libc.so.0
 solib "$F/lib/omci/mib_Dot1RateLimiter.so" mib_Dot1RateLimiter.so -lomci_mib -l:libc.so.0
@@ -62,6 +66,7 @@ solib "$F/lib/features/internal/bdp_00000080.so" bdp_00000080.so -lomci_mib -l:l
 printf 'extern int g; int h(int);\nint f(int x) { return h(x) + g; }\n' > "$D/ko.c"
 "$T-gcc" -c -O1 -fno-pic -mno-abicalls -ffunction-sections -o "$F/lib/modules/pf_rg.ko" "$D/ko.c"
 for f in lib/omci/me_b.so lib/modules/features/me_00100000.ko lib/modules/omcidrv.ko \
+	lib/modules/europa_drv.ko etc/scripts/rtkbosa.sh etc/scripts/insert_europa.sh \
 	etc/omci_mib.cfg etc/omci_custom_opt.conf etc/version etc/buildtime; do
 	echo "fake $f" > "$F/$f"
 done
@@ -69,7 +74,7 @@ done
 # of etc/version; the synthetic dump carries the model's stock version.
 echo "$MODEL_STOCK_VERSION -- synthetic" > "$F/etc/version"
 # Never shipped.
-for f in bin/boa bin/diag bin/configd bin/telnetd bin/inetd bin/busybox lib/libmib.so \
+for f in bin/boa bin/diag bin/configd bin/telnetd bin/inetd bin/busybox bin/mib \
 	home/httpd/web/index.html etc/scripts/flash etc/inittab; do
 	echo "stock $f" > "$F/$f"
 done
@@ -179,7 +184,8 @@ for want in "/bin/nv.real" "/bin/nv -> odi" "/etc/scripts/flash -> /bin/odi" \
 	"/lib/odi/mib_ExtVlanTagOperCfgData.so" "/$RL" "/lib/odi/mib_Dot1RateLimiter.so" "/$RG" \
 	"/lib/odi/pf_rg.ko" "/bin/yash" "/usr/share/yash/completion/INIT" \
 	"/usr/share/yash/completion/odi" "/usr/share/yash/completion/cd" "/.yashrc" "/.yash_profile" \
-	"/etc/shells" "/etc/odi/passwd.safe"; do
+	"/etc/shells" "/etc/odi/passwd.safe" "/bin/rtkbosa" "/bin/europacli" "/etc/scripts/rtkbosa.sh" \
+	"/etc/scripts/insert_europa.sh" "/lib/modules/europa_drv.ko" "/bin/mib -> odi" "/lib/libmib.so.0"; do
 	if [ -f "$tree" ] && awk '{ $1 = ""; print substr($0, 2) }' "$tree" | grep -qxF "$want"; then
 		pass "has $want"
 	else
@@ -222,6 +228,25 @@ if grep -qF 'and the console'"'"'s /bin/sh run' "$D/ok.log"; then
 	pass "check-image ran the shells"
 else
 	fail "check-image ran the shells"
+fi
+
+# The laser tools are stock's to the byte, and rtkbosa.sh is run by odi
+# init with the shims it asks: mib gives the value alone, flash name=value.
+L=$D/l
+rm -rf "$L" && unsquashfs -n -d "$L" "$D/rootfs.bin" bin lib/modules lib/libmib.so.0 etc/scripts > /dev/null 2>&1 || true
+for f in bin/rtkbosa bin/europacli etc/scripts/rtkbosa.sh etc/scripts/insert_europa.sh lib/modules/europa_drv.ko; do
+	if cmp -s "$L/$f" "$F/$f"; then pass "$f is the dump's"; else fail "$f is the dump's"; fi
+done
+if [ "$(qemu-mips -0 mib "$L/bin/odi" get PON_MODE 2>&1)" = 1 ]; then pass "mib get PON_MODE"; else fail "mib get PON_MODE"; fi
+if [ "$(qemu-mips -0 flash "$L/bin/odi" get PON_MODE 2>&1)" = PON_MODE=1 ]; then
+	pass "flash get PON_MODE"
+else
+	fail "flash get PON_MODE"
+fi
+if [ "$(wc -c < "$L/lib/libmib.so.0")" -lt 2048 ] && ! cmp -s "$L/lib/libmib.so.0" "$F/lib/libmib.so"; then
+	pass "libmib.so.0 is the empty stub"
+else
+	fail "libmib.so.0 is the empty stub"
 fi
 
 # The patched copy has the new bytes; the stock library is untouched.
@@ -499,6 +524,38 @@ for t in "nosftp:$SFTP_SERVER: not in the image" "sftpmode:$SFTP_SERVER: not exe
 		pass "image without working SFTP/scp ($n) rejected"
 	else
 		cat "$D/$n.log" >&2; fail "image without working SFTP/scp ($n) rejected (for the right reason)"
+	fi
+done
+
+# ... and the vendor settings stack behind the names of our stub and shim:
+# the stock libmib, a stub with a function or with a library it needs, a
+# program as /bin/mib or none, and a stock europa tool the keep list lacks.
+"$T-gcc" -shared -nostdlib -s -Wl,-soname,libmib.so.0 -o "$D/mib-fn.so" "$D/lib.c"
+"$T-gcc" -shared -nostdlib -s -Wl,-soname,libmib.so.0 -Wl,--no-as-needed -L"$F/lib" -o "$D/mib-need.so" \
+	-x c /dev/null -x none -l:libc.so.0
+retree mib-stock cp "$F/lib/libmib.so" lib/libmib.so.0
+retree mib-fn cp "$D/mib-fn.so" lib/libmib.so.0
+retree mib-need cp "$D/mib-need.so" lib/libmib.so.0
+retree mib-name cp lib/libmib.so.0 lib/libmib.so
+retree mib-none rm lib/libmib.so.0
+retree mib-exe sh -c 'rm bin/mib; cp bin/omcicli bin/mib'
+retree mib-link ln -sf nv.real bin/mib
+retree mib-gone rm bin/mib
+retree odd-elf cp bin/europacli bin/europa2
+for t in "mib-stock:must not ship: /lib/libmib.so.0 that is not the empty stub" \
+	"mib-fn:must not ship: /lib/libmib.so.0 that is not the empty stub" \
+	"mib-need:must not ship: /lib/libmib.so.0 that is not the empty stub" \
+	"mib-name:must not ship: /lib/libmib.so " "mib-none:bin/rtkbosa: NEEDED libmib.so.0 missing" \
+	"mib-exe:must not ship: /bin/mib " "mib-link:must not ship: /bin/mib " \
+	"mib-gone:/bin/mib: not a link to odi" \
+	"odd-elf:bin/europa2: an ELF that is neither ours nor in the keep list"; do
+	n=${t%%:*}; want=${t#*:}
+	if sh "$FW/scripts/check-image.sh" "$D/$n.bin" > "$D/$n.log" 2>&1; then
+		fail "image with a wrong mib or europa file ($n) rejected"
+	elif grep -qF "$want" "$D/$n.log"; then
+		pass "image with a wrong mib or europa file ($n) rejected"
+	else
+		cat "$D/$n.log" >&2; fail "image with a wrong mib or europa file ($n) rejected (for the right reason)"
 	fi
 done
 

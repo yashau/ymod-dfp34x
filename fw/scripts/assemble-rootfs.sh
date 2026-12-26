@@ -141,6 +141,15 @@ ln -s dropbearmulti "$R/bin/scp"    # the server side of "scp -O"
 install -D -m 755 "$OUT/sftp-server" "$R$SFTP_SERVER"
 ln -s odi "$R/bin/nv"               # nv shim; the vendor nv is /bin/nv.real
 ln -s odi "$R/bin/flash"            # flash shim (omci_app runs "flash get ...")
+if [ -e "$R/bin/rtkbosa" ]; then
+	ln -s odi "$R/bin/mib"      # mib shim (rtkbosa.sh runs "mib get PON_MODE")
+	# rtkbosa is linked against libmib, the client of the vendor's settings
+	# daemon, and uses nothing in it. The loader still wants the file: an
+	# empty library, without symbols or code.
+	"$T-gcc" -shared -nostdlib -s -Wl,-soname,libmib.so.0 -Wl,--build-id=none \
+		-o "$R/lib/libmib.so.0" -x c /dev/null || fail "the empty libmib.so.0 did not build"
+	chmod 755 "$R/lib/libmib.so.0"
+fi
 
 # 3. fw/image/root: inittab, rcS, /etc files, the fwu_starter refusal
 # (docs/design/boot.md, "odi init and odi daemon": the paths it needs).
@@ -200,6 +209,10 @@ echo "rootfs: $size bytes, partition $PART, $((PART - size)) free"
 echo "size of each part packed alone (LZMA, 128 KiB blocks):"
 part_size "vendor keep set (lib, OMCI, etc)" lib bin/omci_app bin/omcicli bin/nv.real \
 	etc/omci_mib.cfg etc/omci_custom_opt.conf etc/version etc/buildtime
+if [ -e "$R/bin/rtkbosa" ]; then
+	part_size "vendor laser tools" bin/rtkbosa bin/europacli etc/scripts/rtkbosa.sh \
+		etc/scripts/insert_europa.sh lib/modules/europa_drv.ko lib/libmib.so.0
+fi
 part_size "busybox" bin/busybox
 part_size "dropbearmulti" bin/dropbearmulti
 part_size "sftp-server" "${SFTP_SERVER#/}"
