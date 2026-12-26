@@ -820,7 +820,7 @@ def test_olt_no_remote_cmd(path, elfmod):
                "strcmp": strcmp, "popen": popen,
                "printf": lambda m: 0, "putchar": lambda m: 0}
     m, addr = load_so(path, elfmod, imports)
-    cmd = "reboot; cat /etc/odi/mac_key"        # anything but the "help" guard
+    cmd = "id; echo marker"        # anything but the "help" guard
     attr = m.alloc(64, b"\0\0\0" + cmd.encode() + b"\0")        # command at +3
     m.call(addr["onu_remote_dbg_drv_cfg_handler"], [0, attr, 0, 0])
     check(not popen_calls, "the OLT's Command reached popen: %r" % popen_calls)
