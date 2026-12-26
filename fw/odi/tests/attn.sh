@@ -337,5 +337,22 @@ has '^FAULT: eth0.2 is not a port of br0 and cannot be added back: ' "$T/d"
 down
 rm -f "$R/fake/brport-gone"
 
+# -- a write that fails once (the disk full) is made by a later pass
+reboot
+run 0 init
+printf 'bank=1\nfrom=0\nversion=v9\nwhy=\n' >"$T/cfg/odi.trial"
+ln -s /dev/full "$T/run/trial-failed.tmp"
+ln -s /dev/full "$T/run/pon-recovery.tmp"
+up
+says 'problem@1187710599 reason="trialFailed"'
+absent "$T/cfg/odi.trial"
+i=0
+while [ $i -lt 200 ] && [ ! -e "$T/run/pon-recovery" ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+has '^state=' "$T/run/pon-recovery"
+down
+
 echo "attn: $n checks, $fails failed"
 [ "$fails" = 0 ]

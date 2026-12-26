@@ -28,6 +28,8 @@ has() { if [ ! -e "$2" ]; then bad "no file $2 (has $1)"; elif grep -q -- "$1" "
 lacks() { if [ ! -e "$2" ]; then bad "no file $2 (lacks $1)"; elif grep -q -- "$1" "$2"; then bad "$2 has: $1"; cat "$2" >&2; else ok; fi; }
 exists() { if [ -e "$1" ]; then ok; else bad "missing $1"; fi; }
 absent() { if [ -e "$1" ]; then bad "should not exist: $1"; else ok; fi; }
+# once_full <file>: its next write (util.c atomic_write) fails, the disk full
+once_full() { ln -s /dev/full "$1.tmp"; }
 same() { if cmp -s "$1" "$2"; then ok; else bad "$1 differs from $2"; fi; }
 # reboot: RAM (the run directory) is gone, the log starts empty, the clock
 # is back to where it starts (the host's, in these tests)
@@ -477,6 +479,14 @@ printf '3 3 1\n' >"$R/fake/sfp-app"
 run 0 daemon --passes 3
 run 0 show status
 has '^sfp app     3 messages for stock sfpapp dropped (last command 1)$' "$T/out"
+# a run file whose write fails once is written by a later pass
+rm "$T/run/sfp-app" "$T/run/resolv.conf"
+printf '3\n' >"$R/fake/sfp-app"
+once_full "$T/run/sfp-app"
+once_full "$T/run/resolv.conf"
+run 0 daemon --passes 3
+has '^1 3 0$' "$T/run/sfp-app"
+exists "$T/run/resolv.conf"
 echo err >"$R/fake/sfp-app"
 run 0 daemon --passes 2
 run 0 show status
@@ -935,10 +945,12 @@ rm -f "$T/run/omci-l2-base" "$T/cfg/odi.pvid"
 # the first rules of a boot, half of them there in the first scan: no change
 l2rules '10 66' '20 77'
 l2read 1 '10 66'
+once_full "$T/run/omci-l2-base"
 : >"$T/log"
-run 0 daemon --passes 110
+run 0 daemon --passes 130
 l2change 0
-l2reads 3 # 15, 45 and 60 s after that
+l2reads 4 # 15, 45, 60 s after that, and 120
+exists "$T/run/omci-l2-base" # written after the scan at 120 s
 rm -f "$R"/fake/omci-l2.r*
 # the same rules under other indices, in another order: no change
 L2_FIRST=200 l2rules '20 77' '10 66'
@@ -948,7 +960,9 @@ l2change 0
 l2read 4 '10 66' '20 78'
 l2read 5 '10 66' '20 78'
 : >"$T/log"
+once_full "$T/run/old-vlans"
 run 0 daemon --passes 790
+has '^0 77$' "$T/run/old-vlans" # written by a later pass
 l2reads 5
 l2change 1
 has 'vlanRules@1187710599 old="C-VID 20 -> PON 77, C-VID 10 -> PON 66" new="C-VID 20 -> PON 78, C-VID 10 -> PON 66"\]' "$T/out"
@@ -1167,6 +1181,14 @@ rm -f "$R"/fake/omci-l2.r*
 l2as off '67 0 Transparent'
 l2as 68
 run 0 daemon --passes 90
+has '^67$' "$T/cfg/odi.pvid"
+# learned, but the write fails: made again after the next scan
+rm "$T/cfg/odi.pvid"
+reboot
+run 0 init
+once_full "$T/cfg/odi.pvid"
+run 0 daemon --passes 60
+has 'keeping VID 67 in .*/odi.pvid: No space left' "$T/out"
 has '^67$' "$T/cfg/odi.pvid"
 # a VID that does not take effect: said once, then no change this boot
 l2as off '68 0 Transparent'
@@ -1515,6 +1537,19 @@ has 'kept from an earlier boot: none' "$T/out"
 run 0 show status
 has 'kept for the next boot: unusable odi.sds' "$T/out"
 FAKE_HOST_MODE=1 run 0 daemon --passes 220
+has '^1000base-x$' "$T/auto/odi.sds"
+# a write that fails is made again: the run file's 2 s later, odi.sds after
+# as long a link again
+rm -rf "$T/auto/odi.sds" "${T:?}/auto/run"
+run 0 init
+rm "$T/auto/run/host-sds"
+once_full "$T/auto/run/host-sds"
+FAKE_HOST_DOWN=1 run 0 daemon --passes 4
+if [ "$(grep -c 'odi daemon: .*/host-sds: No space left' "$T/out")" = 1 ]; then ok; else bad "host-sds: want 1 line"; fi
+exists "$T/auto/run/host-sds"
+once_full "$T/auto/odi.sds"
+FAKE_HOST_MODE=1 run 0 daemon --passes 420
+has 'host SerDes: keeping 1000base-x in .*/odi.sds: No space left' "$T/out"
 has '^1000base-x$' "$T/auto/odi.sds"
 # without the config partition nothing is kept
 rm -rf "$T/auto/odi.sds" "${T:?}/auto/run"
@@ -1905,8 +1940,13 @@ lacks 'SAFE MODE' "$T/out"
 lacks 'passwd' "$T/log"
 has 'omci_restart' "$T/log"
 has 'address = "10.9.9.10/24"' "$T/run/applied.toml"
-# a healthy boot clears the count
-ODI_SAFE_HEALTHY_S=0 run 0 daemon --passes 6
+# a healthy boot clears the count, a minute later when the write fails
+once_full "$T/cfg/odi.boots"
+ODI_SAFE_HEALTHY_S=0 run 0 daemon --passes 64
+lacks 'boot healthy' "$T/out"
+has '^1$' "$T/cfg/odi.boots"
+once_full "$T/cfg/odi.boots"
+ODI_SAFE_HEALTHY_S=0 run 0 daemon --passes 65
 has 'boot healthy: the boot-loop count is cleared' "$T/out"
 has '^0$' "$T/cfg/odi.boots"
 # not healthy yet (nothing on the SSH port): the count stays
