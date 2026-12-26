@@ -1,0 +1,10 @@
+[
+ {
+  "ghsa_id": "GHSA-vm8h-xq7x-9f6x",
+  "cve_id": "CVE-2026-155333",
+  "html_url": "https://github.com/vim/vim/security/advisories/GHSA-vm8h-xq7x-9f6x",
+  "summary": "Arbitrary Command Execution via Directory Name in Hare Filetype Detection in Vim < 9.2.1545",
+  "severity": "medium",
+  "state": "published"
+ }
+]

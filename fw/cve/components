@@ -1,0 +1,23 @@
+# The third-party C programs yMod ships and where tools/check-cves.py looks
+# them up (fw/README.md, "Known CVEs"), one a line:
+#
+#   <component> <NVD product> <releases>
+#
+# <component> is the name in fw/sources; every program there needs a line.
+# musl is linked into each of them (fw/build/toolchain.sources). The rest of
+# the toolchain only builds the firmware and is left out.
+#
+# <NVD product> is the product field of its CPE, under any vendor (NVD has
+# BusyBox under two, for one); "-" when NVD has none, and then <releases> must
+# be on GitHub, whose advisories are read instead.
+#
+# <releases>, the newest release: index:<URL> an index page with
+# <component>-<version>.tar.*, github:<owner>/<repo> the latest release and
+# the repo's published security advisories, anitya:<id> a project at
+# release-monitoring.org.
+busybox   busybox       index:https://busybox.net/downloads/
+dropbear  dropbear_ssh  index:https://matt.ucc.asn.au/dropbear/releases/
+yash      -             github:magicant/yash
+ncurses   ncurses       index:https://ftp.gnu.org/gnu/ncurses/
+openssh   openssh       index:https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/
+musl      musl          anitya:11688
