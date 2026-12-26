@@ -169,6 +169,9 @@ if [ "$order" = "write /proc/lan_sds/lan_sds_cfg 6,write /proc/lan_sds/sfp_app 1
 has 'write /proc/rg/proc_to_pipe 1' "$T/log"
 # the laser tools once, at this model's one point (the order is below)
 if [ "$(grep -c '^run_tool ' "$T/log")" = 1 ] && [ "$(grep -c '^odi init: laser driver$' "$T/out")" = 1 ]; then ok; else bad "laser step not run once"; fi
+# each a step of its own, so what hangs is logged under its own name
+order=$(sed -n 's/^odi init: \(RG.*\|laser driver\|OMCI driver\|host EEPROM\)$/\1/p' "$T/out" | tr '\n' ,)
+if [ "$order" = "RG,laser driver,OMCI driver,host EEPROM," ]; then ok; else bad "the steps around the laser driver: $order"; fi
 has 'insmod /lib/modules/omcidrv.ko' "$T/log"
 has 'insmod /lib/modules/pf_rg.ko' "$T/log"
 has 'bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01' "$T/log"
