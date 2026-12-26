@@ -205,18 +205,24 @@ In `pvid` mode the `pvid` line follows `vlan.vid`
 
 ### odi show system
 
-yMod version, the stock base it is built on, normal or safe mode, the count of
-boots in a row that were not healthy, then the same lines as
+yMod version, the stick model, the stock base it is built on, normal or safe
+mode, the count of boots in a row that were not healthy, then the same lines as
 [`odi system firmware status`](#system-firmware).
 
 ```
 odi         0.1.0+g411080a1b2c3
+model       DFP-34X-2IY3
 stock base  V1.1.4-250620
 mode        normal
 boots       0 in a row not healthy yet (safe mode after 3)
 running     bank 0 (mtd4 kernel, mtd5 rootfs)
 ...
 ```
+
+`model` is the model the image was built for, set at build time (`MODEL_NAME`
+in `fw/models/<model>/model.conf`); odi does not detect the stick. The
+[login message](design/ssh.md#login-message), SNMP's `sysDescr` and the
+`model` label of `ymod_info` give the same name.
 
 ### odi show identity
 
@@ -266,6 +272,9 @@ temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
 bytes in brackets). The temperature is the module's reading; stock `diag`
 prints a made-up one below 20 °C and from 50 °C up
 ([rtdrv.md](design/rtdrv.md)).
+
+`optics-part` is not the stick's model: on a 2IY3 it reads `DFP-34X-2C2`. The
+model is in [`odi show system`](#odi-show-system).
 
 ### odi show omci
 

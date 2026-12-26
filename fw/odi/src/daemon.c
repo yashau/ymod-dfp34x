@@ -22,7 +22,7 @@
  *   every 5 s   PON stall recovery: the ONU stuck in O2..O4 while
  *               omci_app runs -> restart omci_app, then re-activate the
  *               PON, the wait doubling (pon.recovery; events.h)
- *   every 10 s  the management trap (board.h) added again if RG's ACL
+ *   every 10 s  the management trap (datapath.h) added again if RG's ACL
  *               table lost it; after 3 checks in a row that do not
  *               find it, the daemon stops and says so
  *   O5 +15, +45, +120 s, then every 600 s  the OLT's upstream VLAN
@@ -72,6 +72,7 @@
 #include "board.h"
 #include "clock.h"
 #include "ctl.h"
+#include "datapath.h"
 #include "dns.h"
 #include "events.h"
 #include "guard.h"
@@ -680,11 +681,11 @@ static void pass_trap(const struct hw *h, FILE *o)
 		return;
 	}
 #ifdef ODI_DEBUG
-	/* skip-rg: odi init added no trap (board_2iy3.c) */
+	/* skip-rg: odi init added no trap (dp_rg.c) */
 	if (dbg_skip_rg())
 		return;
 #endif
-	r = mgmt_trap_check(h, o);
+	r = dp_mgmt_check(h, o);
 	if (r == 0) {
 		readds = 0;
 		at_set(AT_MGMTTRAP, 0, "-");
@@ -766,7 +767,7 @@ static void pass_l2(const struct hw *h, FILE *o)
 {
 	if (!cfg_int(&ca, K("switch.enforce_mac_table")))
 		return;
-	if (l2_drift(&ca, &h->rt.ro) > 0) {
+	if (dp_learn_drift(&ca, &h->rt.ro) > 0) {
 		int said = reasserted(RA_MACTABLE, "macTable",
 				      "MAC table: the learning limit on the LAN port differed from "
 				      "switch.learning_limit (%lld); written again",
@@ -775,7 +776,7 @@ static void pass_l2(const struct hw *h, FILE *o)
 		DNOTE(DN_L2, DN_ACTION,
 		      "MAC table: the learning limit on lan changed; "
 		      "re-asserted");
-		if (apply_l2(cfg_defaults(), &ca, &h->rt, said ? o : quiet(o)) && !said)
+		if (dp_learn_apply(cfg_defaults(), &ca, &h->rt, said ? o : quiet(o)) && !said)
 			fprintf(o, "odi daemon: MAC table: writing the limit again failed\n");
 	}
 }

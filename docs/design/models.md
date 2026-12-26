@@ -2,8 +2,10 @@
 
 Sticks sold under similar names differ in hardware and firmware, so every fact
 in a model's directory (`fw/models/<model>/`) and page (`docs/models/<model>/`)
-is read from that stick's own dump. `fw/odi/src/board.h` is the line between
-what is shared and what a model brings:
+is read from that stick's own dump. Two headers in `fw/odi/src` are the line
+between what is shared and what a model brings: `datapath.h`, the forwarding
+engine (`dp_rg.c`: the 2IY3's `pf_rg`), and `board.h`, the rest of the
+hardware. `model.conf` names the file behind each:
 
 | Shared | Per model |
 |---|---|
@@ -15,11 +17,11 @@ what is shared and what a model brings:
 | [the image](image.md) | the files kept from stock, sizes, RAM |
 | [the RTDRV calls](rtdrv.md) | the proof that this kernel takes them |
 
-**One `odi.toml` is valid on every model.** The board decides how a setting is
-carried out, never whether it is valid, so a file moves from one stick to
-another as it is. What one model's engine can't take is refused on all of
-them: `management.vlan` on 4000..4002, 4005, 4009 and 4012..4017 is, for the
-2IY3's RG. The code that checks values does not include `board.h`;
+**One `odi.toml` is valid on every model.** The board and the datapath
+decide how a setting is carried out, never whether it is valid, so a file
+moves from one stick to another as it is. What one model's engine can't take
+is refused on all of them: `management.vlan` on 4000..4002, 4005, 4009 and
+4012..4017 is, for the 2IY3's RG. The code that checks values includes neither header;
 `tools/test-models.sh` fails if it does.
 
 The supported model is the [DFP-34X-2IY3](../models/dfp-34x-2iy3/README.md).

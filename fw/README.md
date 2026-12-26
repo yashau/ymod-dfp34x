@@ -148,7 +148,7 @@ directory's name is its device id:
 
 | File | What it holds |
 | --- | --- |
-| `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build, odi's board. `KEY=value`, read by sh and make |
+| `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build, odi's board and datapath. `KEY=value`, read by sh and make |
 | `keep` | the files taken from the stock rootfs dump |
 | `stock.sha256` | sha256 of each kept file of the model's stock dump; the build fails unless the dump matches it and the stock version ([The dump is verified](../docs/design/image.md#the-dump-is-verified)) |
 | `patches/` | byte patches for kept files, each with its `.proof` ([how they are applied and checked](../docs/design/image.md#patched-stock-binaries)) |
@@ -166,10 +166,11 @@ A new model needs:
   ([What differs between models](../docs/design/models.md)); record `stock.sha256`
   by the recipe in [The dump is verified](../docs/design/image.md#the-dump-is-verified);
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
-- its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares.
-  The rest of `fw/odi/src` is shared and calls no other hardware code of a
-  model's own. The board carries settings out and never decides whether one is
-  valid: one `odi.toml` is good on every model
+- its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares;
+- its datapath, the code for its forwarding engine:
+  `fw/odi/src/dp_<MODEL_DATAPATH>.c`, everything `datapath.h` declares.
+  The rest of `fw/odi/src` is shared. The board and the datapath carry settings
+  out and never decide whether one is valid: one `odi.toml` is good on every model
   ([What differs between models](../docs/design/models.md));
 - its docs, `docs/models/<model>/`, with a `README.md`: status, stock base, how to
   tell the stick, what is its own; and its line in the index
@@ -181,7 +182,7 @@ A new model needs:
 copy of the kernel build and stock version;
 `tools/test-flash-inactive-bank.sh` compares them with `model.conf`, and
 `tools/test-models.sh` tests the selection, and that the code that checks a
-config includes no board header. CI finds the models by their
+config includes no board or datapath header. CI finds the models by their
 `model.conf` ([Checking odi](#checking-odi)).
 
 ## Checking odi

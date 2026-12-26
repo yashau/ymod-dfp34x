@@ -32,7 +32,7 @@ struct gstate;
  * (each failure is printed and the rest still run). */
 int odi_init(const struct hw *h, FILE *out);
 
-/* For a board's part of odi init (board.h). init_step_start: a step
+/* For the board's and the datapath's part of odi init. init_step_start: a step
  * starts, and the failures counted since the last one are that one's.
  * init_bad: "<what> failed: <rc's error>"; 1. init_wproc: one
  * /proc or /sys write; 0, or 1 when it failed, which is printed. */

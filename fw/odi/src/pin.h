@@ -20,7 +20,7 @@
 
 #include "hw.h"
 
-#define PIN_LAN_VLAN 4009 /* the RG LAN interface's VLAN (board_2iy3.c) */
+#define PIN_LAN_VLAN 4009 /* the RG LAN interface's VLAN (dp_rg.c) */
 
 /* br0's one port. */
 #define PIN_PORT "eth0.2"

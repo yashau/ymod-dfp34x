@@ -42,7 +42,8 @@ struct odi_stat {
 	unsigned alarms;           /* bit t: rtk alarm type t raised (1..7) */
 	int link_rc;
 	uint32_t sd, sync;
-	int optics_rc;
+	int optics_rc;             /* the first of the optics' reads that failed */
+	int tx_rc, rx_rc;          /* these two alone */
 	int temp_dc;               /* 0.1 degC, the module's word as is */
 	int volt_mv, bias_ua;
 	int tx_cdbm, rx_cdbm;      /* 0.01 dBm */

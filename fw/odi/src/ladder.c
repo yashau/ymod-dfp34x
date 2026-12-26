@@ -8,7 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "board.h"
+#include "datapath.h"
 #include "dbg.h"
 #include "pin.h"
 #include "rtdrv.h"
@@ -287,7 +287,7 @@ struct ctx {
 
 static void st_trap(const struct ctx *c, char *s, size_t cap)
 {
-	int p = mgmt_trap_present(c->h);
+	int p = dp_mgmt_present(c->h);
 
 	snprintf(s, cap, "rg trap %s", p > 0 ? "present" : p ? "off or br0's MAC unknown" : "gone");
 }
@@ -301,9 +301,9 @@ static int ap_trap(const struct ctx *c, char *before, char *after, size_t cap)
 		return 0;
 	}
 	st_trap(c, before, cap);
-	if (mgmt_trap_present(c->h) != 0)
+	if (dp_mgmt_present(c->h) != 0)
 		return 0;
-	r = mgmt_trap_check(c->h, c->o);
+	r = dp_mgmt_check(c->h, c->o);
 	st_trap(c, after, cap);
 	c->l->sv.trap_added = r > 0;
 	return r > 0 ? 1 : -1;
