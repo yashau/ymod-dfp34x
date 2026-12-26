@@ -120,7 +120,10 @@ struct dstate {
 	int sds_unkept;        /* odi.sds: its last write failed */
 	long long tick_ms; /* 0 under --passes: no real waits */
 	int port_fails;    /* failed adds of eth0.2 to br0 in a row */
- /* the scan of the OLT's VLAN rules (l2hint.h) */
+#ifdef ODI_DP_PORT_CHECK
+	int port_bad; /* pass_port: checks in a row not in order */
+#endif
+	/* the scan of the OLT's VLAN rules (l2hint.h) */
 	int o5_at;   /* the pass the PON entered O5, 0 not in O5 */
 	int scan_k;  /* the scans done since */
 	int scan_at; /* the pass a scan started, 0 none running */
@@ -668,6 +671,37 @@ static FILE *quiet(FILE *o)
 	return null_out ? null_out : o;
 }
 
+#ifdef ODI_DP_PORT_CHECK
+#define PORT_TRIES 3
+
+/* The host port on, whatever the OLT did, and its MAC's force as it was. The
+ * saved state may be gone or hold no link, or a call may fail: after
+ * PORT_TRIES checks in a row the force is left alone, for one without a link
+ * takes the port down, and nothing more is said until a check is in order. */
+static void pass_port(const struct hw *h, struct dstate *d, FILE *o)
+{
+	int r = dp_port_check(h, d->port_bad > PORT_TRIES ? quiet(o) : o);
+
+	if (!r) {
+		d->port_bad = 0;
+		return;
+	}
+	if (d->port_bad > PORT_TRIES)
+		return;
+	if (++d->port_bad > PORT_TRIES) {
+		fprintf(o,
+			"odi daemon: the LAN port did not come right in %d tries; its MAC force is "
+			"left alone\n",
+			PORT_TRIES);
+		return;
+	}
+	if (r > 0) {
+		fprintf(o, "odi daemon: the LAN port's MAC force had lost the link: set again\n");
+		(void)apply_port(&ca, &h->rt, o);
+	}
+}
+#endif
+
 #define TRAP_READDS 3
 
 static void pass_trap(const struct hw *h, FILE *o)
@@ -1128,8 +1162,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 		}
 		if (n % 10 == 0) {
 #ifdef ODI_DP_PORT_CHECK
-			if (dp_port_check(h, o) > 0)
-				(void)apply_port(&ca, &h->rt, o);
+			pass_port(h, d, o);
 #endif
 			pass_trap(h, o);
 			pass_storm(h, o);

@@ -52,6 +52,7 @@ static struct {
 	int uni;    /* frames to br0's MAC waiting there */
 	/* odi daemon's passes, and what the OLT does in the third */
 	int pass, lock, unlock;
+	int every;        /* ... and again after so many */
 } sw;
 
 /* rtk_port_adminEnable_set, as pf_rtk calls it for the OLT: off forces the
@@ -347,7 +348,7 @@ static long fk_sfp_app(void *ctx, unsigned char *buf, unsigned long cap)
 	(void)ctx;
 	if (cap)
 		buf[0] = 0;
-	if (++sw.pass == 3) {
+	if (++sw.pass == 3 || (sw.every && sw.pass % sw.every == 3)) {
 		if (sw.lock)
 			port_admin(0);
 		if (sw.unlock)
@@ -469,7 +470,7 @@ static unsigned acls(void)
 
 static struct hw hw;
 static struct cfg c, c0;
-static char out[4096];
+static char out[16384];
 
 /* What fn's prints: closes and reads the stream. */
 static FILE *open_out(void)
@@ -604,7 +605,8 @@ static void test_start(void)
 	fclose(o);
 	CHECK_STR(sw.log, "omcidrv.ko pf_rtk.ko ");
 	/* a boot step each */
-	CHECK(!strncmp(out, "odi init: switch\n", 17) && strstr(out, "\nodi init: OMCI driver\n"));
+	CHECK(!strncmp(out, "odi init: forwarding engine\n", 28) &&
+	      strstr(out, "\nodi init: OMCI driver\n"));
 	CHECK(sw.rate[13] == 1000 && sw.mode[13] == 1 && sw.rate[15] == 5000);
 	CHECK(sw.storm_on[0][RT_STORM_BC] && sw.storm_on[2][RT_STORM_BC]);
 
@@ -810,7 +812,7 @@ static void test_port(void)
 	CHECK(port() == 0 && !*out);
 	port_admin(1);
 	CHECK(port() == 1);
-	CHECK_STR(out, "odi daemon: the LAN port's MAC force had lost the link\n");
+	CHECK(!*out);
 	sds_mode(7);
 	port_admin(0);
 	CHECK(port() == 1 && !port_off());
@@ -818,6 +820,10 @@ static void test_port(void)
 
 /* odi daemon for so many passes, on the config in text; the OLT locks or
  * unlocks the UNI in the third. */
+static int run_every;
+static const char *run_save; /* host-force's text, NULL: as odi init has it, "": none */
+static int run_deaf;
+
 static void daemon_run(const char *text, int mode, int lock, int unlock, int passes)
 {
 	static const int left[] = { P_RECOVERY, P_HOSTFORCE, P_SDSST, P_SDS, P_APPLIED };
@@ -833,7 +839,13 @@ static void daemon_run(const char *text, int mode, int lock, int unlock, int pas
 	CHECK(load_running(&c) == 0 && port_snapshot(&hw.rt.ro, o) == 0);
 	if (port_forced(&c))
 		CHECK(apply_port(&c, &hw.rt, o) == 0);
+	if (run_save && !*run_save)
+		unlink(odi_path(P_HOSTFORCE));
+	else if (run_save)
+		CHECK(atomic_write(odi_path(P_HOSTFORCE), run_save, strlen(run_save)) >= 0);
 	sw.loose = 1;
+	sw.every = run_every;
+	sw.deaf = run_deaf;
 	sw.lock = lock;
 	sw.unlock = unlock;
 	CHECK(odi_daemon(&hw, passes, o) == 0 && sw.pass == passes);
@@ -866,6 +878,58 @@ static void test_port_force(void)
 			CHECK(sw.ab[RT_MA_SPEED] == RT_SPEED_100 && !*sw.log);
 		}
 	}
+}
+
+static int times(const char *what)
+{
+	const char *p = out;
+	int n = 0;
+
+	while ((p = strstr(p, what))) {
+		p += strlen(what);
+		n++;
+	}
+	return n;
+}
+
+/* A force that does not come back: three tries, one line, and the port is on
+ * all the same. */
+static void test_port_tries(void)
+{
+	static const char fixed[] = "[host]\nsds_mode = \"sgmii-force\"\n";
+	/* saved with no link, which holds the port down; and not saved */
+	static const char *const saved[] = { "1 2 1 0 0 0 0 0 0 0 0 0\n", "" };
+	static const char lost[] = "MAC force had lost the link",
+			  end[] = "did not come right in 3 tries";
+	unsigned k;
+
+	for (k = 0; k < 2; k++) {
+		run_save = saved[k];
+		daemon_run(fixed, 7, 0, 1, 30);
+		CHECK(times(lost) == 3 && times(end) == 0);
+		daemon_run(fixed, 7, 0, 1, 40);
+		CHECK(times(lost) == 3 && times(end) == 1 && !port_off());
+		daemon_run(fixed, 7, 1, 0, 99);
+		CHECK(times(lost) == 3 && times(end) == 1 && !port_off());
+		/* the OLT locks once more after that */
+		run_every = 60;
+		daemon_run(fixed, 7, 1, 0, 99);
+		CHECK(times(lost) == 3 && times(end) == 1 && !port_off());
+		run_every = 0;
+	}
+	run_save = NULL;
+
+	/* what comes back each time is not in a row */
+	run_every = 20;
+	daemon_run(fixed, 7, 1, 1, 130);
+	CHECK(times(lost) == 7 && times(end) == 0 && sw.force == 0xfff && !port_off());
+	run_every = 0;
+
+	/* nothing can be read */
+	run_deaf = 1;
+	daemon_run(fixed, 7, 0, 0, 99);
+	CHECK(times("the LAN port's state not checked") == 4 && times(end) == 1);
+	run_deaf = 0;
 }
 
 static void test_learn(void)
@@ -1113,6 +1177,7 @@ int main(void)
 	test_mgmt_check();
 	test_port();
 	test_port_force();
+	test_port_tries();
 	test_learn();
 	test_storm();
 	test_flood();
