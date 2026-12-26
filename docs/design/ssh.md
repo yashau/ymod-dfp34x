@@ -87,12 +87,11 @@ first; with nothing wrong, the logo and the identity are all of it:
 
 ```
                   __  ___          __
-    ----   __  __/  |/  /___  ____/ /    host  ymod
-   -----  / / / / /|_/ / __ \/ __  /     yMod  0.2.0+g411080a1b2c3
-  -----  / /_/ / /  / / /_/ / /_/ /      model DFP-34X-2IY3
- ----    \__, /_/  /_/\____/\__,_/       pon   O5 for 3d 4h
-        /____/                           rx    -21.6 dBm
-                                         vlan  66 (from the OLT)
+    ----   __  __/  |/  /___  ____/ /    yMod  0.2.0+g411080a1b2c3
+   -----  / / / / /|_/ / __ \/ __  /     model DFP-34X-2IY3
+  -----  / /_/ / /  / / /_/ / /_/ /      pon   O5 for 3d 4h
+ ----    \__, /_/  /_/\____/\__,_/       rx/tx -21.6 / 2.6 dBm
+        /____/                           vlan  66 (from the OLT)
 
 REBOOT PENDING  changed settings: vlan.mode, ssh.port; a reboot puts them into
                 use
@@ -107,6 +106,8 @@ REBOOT PENDING  changed settings: vlan.mode, ssh.port; a reboot puts them into
   at each change), so it waits for no hardware and no lock, and is killed
   after 2 s. With no `odi daemon`, or a list older than 60 s, it says that
   instead. If it fails, the shell starts without it.
+- `rx/tx` is the optical power received and sent. Each can be `no light` (the
+  optics read 0) or `not read` on its own, said once when it is so for both.
 - 80 columns at most; a narrower terminal gets it without the logo. Colour
   needs `TERM` (not `dumb`); a `TERM` ending in `256color` gets the faded
   logo.

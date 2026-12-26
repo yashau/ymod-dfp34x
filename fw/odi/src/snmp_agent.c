@@ -792,9 +792,13 @@ static void publish(void)
 		h.first = !s->pon_changed;
 		h.since = s->pon_since;
 	}
-	if (!s->optics_rc && s->t) {
+	if (!s->rx_rc && s->t) {
 		h.rx_ok = s->rx_cdbm <= -4000 ? 2 : 1;
 		h.rx_cdbm = s->rx_cdbm;
+	}
+	if (!s->tx_rc && s->t) {
+		h.tx_ok = s->tx_cdbm <= -4000 ? 2 : 1;
+		h.tx_cdbm = s->tx_cdbm;
 	}
 	if (strcmp(cfg_str(&ca, K("vlan.mode")), "pvid") || s->safe_mode)
 		snprintf(h.vlan, sizeof(h.vlan), s->vlan_pon ? "%s, %d from the OLT" : "%s",
