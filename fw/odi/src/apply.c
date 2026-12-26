@@ -45,7 +45,6 @@ static const struct {
 	{ RT_STORM_MC, "switch.storm_control.multicast" },
 	{ RT_STORM_BC, "switch.storm_control.broadcast" },
 };
-#define NSTORM 4
 
 static int rtfail(FILE *out, const char *what, int rc)
 {
@@ -75,15 +74,7 @@ static const struct {
 };
 #define NSTORMPORT 2
 
-/* The storm plan: per type its rate (0 = off) and meter index, and the
- * distinct rates, one shared meter each, from METER_STORM_TOP down (the
- * meter map, apply.h). -1 if the switch has fewer meters than the map. */
-struct storm_plan {
-	uint32_t rate[NSTORM], mrate[NSTORM], nmeter;
-	int midx[NSTORM], mode;
-};
-
-static int storm_plan(const struct cfg *c, uint32_t meters, struct storm_plan *s)
+int storm_plan(const struct cfg *c, uint32_t meters, struct storm_plan *s)
 {
 	int t, m;
 

@@ -41,6 +41,15 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 #define METER_ACL 14
 #define METER_STORM_TOP 13
 
+/* The storm plan: per type its rate (0 = off) and meter index, and the
+ * distinct rates, one shared meter each, from METER_STORM_TOP down. mode: 1
+ * packets, 0 bits. -1 if the switch has fewer meters than the map. */
+#define NSTORM 4
+struct storm_plan {
+	uint32_t rate[NSTORM], mrate[NSTORM], nmeter;
+	int midx[NSTORM], mode;
+};
+int storm_plan(const struct cfg *c, uint32_t meters, struct storm_plan *s);
 int apply_storm(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
 int apply_maxframe(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
 /* host.speed/duplex/flow_control. All auto means the host MAC as odi

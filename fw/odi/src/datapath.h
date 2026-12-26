@@ -57,5 +57,20 @@ int dp_learn_apply(const struct cfg *from, const struct cfg *to, const struct rt
  * can change it), else 0; -1 if it can't be read.
  * dp_learn_apply(cfg_defaults(), c, ...) sets it again. */
 int dp_learn_drift(const struct cfg *c, const struct rtio *ro);
+/* odi's storm meters where the engine itself clears them, whatever
+ * switch.enforce_storm_control says: 0 as c has them, 1 written again, -1
+ * not read or not written. ODI_DP_STORM_CHECK (the Makefile): an engine
+ * that does. */
+#ifdef ODI_DP_STORM_CHECK
+int dp_storm_check(const struct hw *h, const struct cfg *c, FILE *o);
+#else
+static inline int dp_storm_check(const struct hw *h, const struct cfg *c, FILE *o)
+{
+	(void)h;
+	(void)c;
+	(void)o;
+	return 0;
+}
+#endif
 
 #endif

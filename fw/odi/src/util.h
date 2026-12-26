@@ -37,7 +37,7 @@ enum {
 	P_RECOVERY,    /* odi daemon's PON stall recovery state, for odi show pon */
 	P_BOOTS,       /* config dir: boots in a row that were not healthy (safe.h) */
 	P_SAFE,        /* run dir: this boot is in safe mode; holds the reason */
-	P_RGLAN,       /* run dir: the RG LAN interface indices odi added */
+	P_RGLAN,       /* run dir: what odi added to the engine for management (dp_*.c) */
 	P_BRREADD,     /* run dir: eth0.2 added back to br0 since boot (pin.h) */
 	P_L2RULES,     /* run dir: the OLT's upstream rules for the LAN port (l2hint.h) */
 	P_L2BASE,      /* run dir: the rules the OLT was last seen to settle on (l2hint.h) */
