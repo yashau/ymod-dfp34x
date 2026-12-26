@@ -41,7 +41,8 @@ odi config apply                  # used from the next boot
 ```
 
 `odi show status`'s `vlan` line shows both VIDs of the OLT's rule. Keys:
-[odi-toml.md](../odi-toml.md#vlan); design: [vlan.md](../design/vlan.md), and the two patches pvid mode needs:
+[odi-toml.md](../odi-toml.md#vlan); design: [vlan.md](../design/vlan.md),
+and the two patches pvid mode needs:
 [patches.md](../models/dfp-34x-2iy3/patches.md#the-vlan-patches).
 
 What the OLT sends:

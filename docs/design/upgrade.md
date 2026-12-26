@@ -34,8 +34,9 @@ the manifest itself, in a canonical listing
 sidecar: an image without one, or for another device, is refused, so
 `odi` installs only images built here.
 
-1. The sidecar must parse, carry every key with a well-formed value, name this device (the model's directory in `fw/models/`) and the partition size it was built for;
-   otherwise nothing is written. Keys a newer build adds are ignored.
+1. The sidecar must parse, carry every key with a well-formed value, name this
+   device (the model's directory in `fw/models/`) and the partition size it was
+   built for; otherwise nothing is written. Keys a newer build adds are ignored.
 2. The banks come from `/proc/mtd` (`k0`, `r0`, `k1`, `r1`) and the running
    one from `root=31:<N>` on the kernel command line.
 3. If `sw_tryactive` is already 0 or 1 (a trial armed by `odi`, or by an

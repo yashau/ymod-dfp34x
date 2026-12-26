@@ -294,7 +294,7 @@ the learning limit needs `--confirm`.
 | `storm_control.ports` | ingress ports: `lan`, `pon` |
 | `enforce_storm_control` | `odi daemon` re-asserts storm control every 10 s when OMCI changes it. The Calix 0-kbps meter no longer needs it: the patched rate limiter uses the OLT's PIR ([calix-axos.md](olts/calix-axos.md#storm-control)) |
 | `max_frame` | max frame length (1518..16383). The chip has two lengths: the PON port's, and one every other port shares, so this also sets port 1's and the CPU port's |
-| `learning_limit` | MACs RG learns on the LAN port (0 = no limit); frames from new MACs beyond it are dropped. Setting it clears the MACs learnt on the port |
+| `learning_limit` | MACs learnt on the LAN port (0 = no limit); frames from new MACs beyond it are dropped. Setting it clears the MACs learnt on the port |
 | `enforce_mac_table` | `odi daemon` re-asserts `learning_limit` every 10 s when the OLT's MAC learning depth changes it |
 
 Storm control uses one shared meter per distinct rate (at most four), from

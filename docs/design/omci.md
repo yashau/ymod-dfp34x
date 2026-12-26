@@ -52,7 +52,7 @@ ZTE OLT, Customized). This is all the mode changes, in stock and in `odi`
 
 | Mode | `OMCI_SW_VER1`, `OMCI_SW_VER2` | `OMCC_VER` |
 |---|---|---|
-| `generic` (0) | U-Boot `sw_version0`, `sw_version1`; a `0` or unset one is the model's stock version (2IY3: `V1.1.4-250620`) (what `chk_swver.sh` fills in), never `0` and never odi's version ([decision 30](decisions.md)) | 0x80 |
+| `generic` (0) | U-Boot `sw_version0`, `sw_version1`; a `0` or unset one is the model's stock version (2IY3: `V1.1.4-250620`, what `chk_swver.sh` fills in), never `0` and never odi's version ([decision 30](decisions.md)) | 0x80 |
 | `huawei` (1) | `V1R007C00S001` both | 0x86 |
 | `zte` (2) | `V1.7.1` both | 0xa0 |
 | `custom` (3) | `V1.7.1` both (stock's web UI edits them, but every boot rewrites them) | 0x80 |
@@ -106,9 +106,9 @@ as loaded at 0, `boa`'s at its link address, `omci_app`'s and `bin/mib`'s
 as file offsets.
 
 - **Nothing in the OMCI stack reads it** (verified). `runomci.sh` gives
-  `omci_app` no mode argument (its command line is
-  [in stock-boot.md](../models/dfp-34x-2iy3/stock-boot.md#how-the-stock-firmware-boots)). No file of `omci_app`,
-  `libomci_{gos,fal,mib,api}.so`, `libpr.so`, `lib/omci/`, `lib/features/`
+  `omci_app` no mode argument (its command line is [in
+  stock-boot.md](../models/dfp-34x-2iy3/stock-boot.md#how-the-stock-firmware-boots)).
+  No file of `omci_app`, `libomci_{gos,fal,mib,api}.so`, `libpr.so`, `lib/omci/`, `lib/features/`
   or `lib/modules/` holds the string `OMCI_OLT_MODE` (none links
   `libmib`). A scan of every stock ELF for its MIB id as `mib_get`'s or
   `mib_set`'s first argument (`li a0, 286`; id 286 from the key table in

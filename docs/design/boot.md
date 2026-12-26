@@ -100,24 +100,24 @@ In order:
    set, and each of `management.extra_addresses` on the untagged alias
    `br0:<n>`; `0` into `/proc/power_flag`.
 10. **Switch.** The frame size, the learning limit on the LAN port, RG's on the
-   2IY3 (`switch.learning_limit`). The host MAC's force state and ability as
-   the stock bring-up left them go to `/var/run/odi/host-force`, for `host.*`
-   `auto`; then the forced speed, duplex and pause only when a `host.*` key
-   forces them.
+    2IY3 (`switch.learning_limit`). The host MAC's force state and ability as
+    the stock bring-up left them go to `/var/run/odi/host-force`, for `host.*`
+    `auto`; then the forced speed, duplex and pause only when a `host.*` key
+    forces them.
 11. **OMCI.** Write `/var/config/omci_custom_opt.conf` from
-   `omci.feature_options` and `/var/config/omci_mib.cfg` as the image's file
-   plus the `omci.mib_cfg` lines, only if they differ (the stock copy rewrites
-   JFFS2 on every boot), and keep a copy whose `DEBUG_MODE` is non-zero, as
-   `runomci.sh` does (`config apply` of an omci key rewrites them the same way,
-   for the next boot); bind-mount the model's patched OMCI files (2IY3:
-   `mib_ExtVlanTagOperCfgData.so` in pvid mode only, `mib_Dot1RateLimiter.so`,
-   `libomci_mib.so` and `omci_app` always); then start `omci_app` with
-   arguments rendered from the config (`-t bridge` and `-m disable` always).
-   Safe mode skips the mounts and `omci_app`. Then stock `startup`'s fixed
-   writes, in its order: the PON LED spec ([decision 29](decisions.md)), the
-   two laser pins ([decision 17](decisions.md)), and unknown IPv4 multicast
-   flooding on ports 2 and 0 ([decision 28](decisions.md)). Unknown IPv6
-   multicast stays dropped, as RG's init sets it and stock leaves it.
+    `omci.feature_options` and `/var/config/omci_mib.cfg` as the image's file
+    plus the `omci.mib_cfg` lines, only if they differ (the stock copy rewrites
+    JFFS2 on every boot), and keep a copy whose `DEBUG_MODE` is non-zero, as
+    `runomci.sh` does (`config apply` of an omci key rewrites them the same way,
+    for the next boot); bind-mount the model's patched OMCI files (2IY3:
+    `mib_ExtVlanTagOperCfgData.so` in pvid mode only, `mib_Dot1RateLimiter.so`,
+    `libomci_mib.so` and `omci_app` always); then start `omci_app` with
+    arguments rendered from the config (`-t bridge` and `-m disable` always).
+    Safe mode skips the mounts and `omci_app`. Then stock `startup`'s fixed
+    writes, in its order: the PON LED spec ([decision 29](decisions.md)), the
+    two laser pins ([decision 17](decisions.md)), and unknown IPv4 multicast
+    flooding on ports 2 and 0 ([decision 28](decisions.md)). Unknown IPv6
+    multicast stays dropped, as RG's init sets it and stock leaves it.
 12. **SSH.** The keys baked into the image (`/etc/odi/authorized_keys`)
     followed by `ssh.authorized_keys` go to `/var/run/odi/authorized_keys`,
     which the image links as root's `authorized_keys`. The ed25519 host key

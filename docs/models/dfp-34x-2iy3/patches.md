@@ -56,9 +56,8 @@ then builds the rules from ME 171's table. Only when that table is empty does
 it fall back to the no-VLAN-filter rule, which calls
 `omci_UpdateTrafficRuleByManual`; with the OLT's table attached, `omci_app`'s
 manual PVID (`-iot_vt 1 -iot_vm 1 -iot_vid`) has no effect. The 2C3's
-function is a stub that returns 0. `ext-vlan-off.patch`
-([Patched stock binaries]()) makes a copy of the 2IY3's do the
-same (`jr ra; move v0,zero` at 0x2bb0).
+function is a stub that returns 0. `ext-vlan-off.patch` makes a copy of the
+2IY3's do the same (`jr ra; move v0,zero` at 0x2bb0).
 The stub detaches ME 171 from every connection it is checked for, not only
 the LAN port's: the ANI side, a VEIP and the IP host too, for every VLAN, so
 pvid mode suits a single-VLAN service only. In pvid mode `odi init` bind-mounts
@@ -93,9 +92,10 @@ port whatever the OLT's rules say. RG refuses its reserved VIDs (4001, 4005,
 4012..4017): eight `create ani vlan for mbcast fail` lines in each run,
 harmless.
 
-In pvid mode's learning cycle ([The VID from the OLT](../../design/vlan.md#the-vid-from-the-olt)) the service VID's bit is cleared while
-the OLT's own rule stands in for the manual one, when an untagged router has
-no service anyway, and set again with the manual rule.
+In pvid mode's learning cycle ([The VID from the
+OLT](../../design/vlan.md#the-vid-from-the-olt)) the service VID's bit is
+cleared while the OLT's own rule stands in for the manual one, when an untagged
+router has no service anyway, and set again with the manual rule.
 
 `odi init` mounts the module over `/lib/modules/pf_rg.ko` before the `insmod`,
 in every mode; in safe mode the stock module loads. `odi show status`:
