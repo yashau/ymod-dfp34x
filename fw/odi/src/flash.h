@@ -35,6 +35,12 @@ int flash_get(const char *key, const struct cfg *c, const struct omci_vers *v,
 
 int flash_main(int argc, char **argv);
 
+/* /bin/mib: stock's rtkbosa.sh runs `mib get PON_MODE`. As stock's, it
+ * prints the value alone ("1", GPON), so the script's `grep PON_MODE`
+ * finds nothing and the general rtkbosa_k.bin is used, never
+ * rtkbosa_gpon_k.bin. Anything else is refused: there is no MIB here. */
+int mib_main(int argc, char **argv);
+
 /* The software version the OLT is told for bank (0 or 1): what `flash get
  * OMCI_SW_VER1` or `OMCI_SW_VER2` answers. */
 void flash_sw_version(const struct hw_ro *h, int bank, char *out, size_t cap);

@@ -96,13 +96,16 @@ int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap
 }
 
 /* stock runlansds.sh's line after the mode's (the 2C3 has no such entry).
- * 1 starts the kernel's SFP emulation thread, 0 stops it (8018d68c):
- * the host's EEPROM and DDM. sfpapp, which stock
- * starts next, only handles the host's in-band LOID set, factory
+ * 1 copies the laser chip's EEPROM pages for the host once and starts the
+ * kernel's SFP emulation thread, which goes on reading the chip and may
+ * write to the page rtkbosa has selected; 0 stops it (8018cda0, 8018d68c).
+ * So it comes after the laser driver, as on stock, whose runlansds.sh runs
+ * after rtkbosa.sh and insdrv.sh. sfpapp, which stock starts next, only handles the host's in-band LOID set, factory
  * reset and LOID auth status query, and stays out; odi daemon takes
  * its user app 5 (pass_sfp_app). */
 int board_sfp_start(const struct hw *h, FILE *o)
 {
+	init_step_start(o, "host EEPROM");
 	return init_wproc(h, o, "/proc/lan_sds/sfp_app", "1");
 }
 
@@ -1158,32 +1161,26 @@ int mgmt_trap_check(const struct hw *h, FILE *o)
 	return acl_add(h, o, "management trap", &a) ? -1 : 1;
 }
 
-/* RG and the OMCI driver, in stock's order: rc3's initRGapi
- * (Init_rg_api: 371fc flood2CPU, 37358 initParam_set, 373c4
- * port_range, 37428 proc_to_pipe, 37448 storm control, 37474..
- * 37494 the control-packet ACLs), then
- * insdrv.sh (omcidrv.ko, pf_rg.ko). */
-int board_drivers(const struct hw *h, const struct cfg *c, int safe, const unsigned char *macp,
-		  FILE *o)
+/* RG, in stock's order: rc3's initRGapi (Init_rg_api: 371fc flood2CPU,
+ * 37358 initParam_set, 373c4 port_range, 37428 proc_to_pipe, 37448 storm
+ * control, 37474..37494 the control-packet ACLs). */
+int board_rg(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o)
 {
-	int r, fails = 0;
+	int fails = 0;
 
-	init_step_start(o, "RG and OMCI driver");
+	init_step_start(o, "RG");
 #ifdef ODI_DEBUG
 	/* Debug build: odi-debug/skip-rg boots without RG, to test it: no
 	 * /proc/rg writes, no RG calls (initParam_set, the control-packet
 	 * ACLs and their share meter here; the LAN interface, the gateway
 	 * service ports and the management trap in board_mgmt; the learning
-	 * limit; the daemon's trap check), no pf_rg.ko. Storm control is the
-	 * switch's. */
+	 * limit; the daemon's trap check), no pf_rg.ko (board_drivers). Storm
+	 * control is the switch's. */
 	if (dbg_skip_rg()) {
 		fprintf(
 		    o,
 		    "odi init:   debug: skip-rg: no /proc/rg writes, no RG calls, no pf_rg.ko\n");
-		fails += apply_storm(c, &h->rt, o) != 0;
-		if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
-			fails += init_bad(o, "insmod omcidrv.ko", r);
-		return fails;
+		return apply_storm(c, &h->rt, o) != 0;
 	}
 #endif
 	fails += init_wproc(h, o, "/proc/rg/layer2LookupMissFlood2CPU", "1");
@@ -1192,8 +1189,50 @@ int board_drivers(const struct hw *h, const struct cfg *c, int safe, const unsig
 	fails += init_wproc(h, o, "/proc/rg/proc_to_pipe", "1");
 	fails += apply_storm(c, &h->rt, o) != 0;
 	fails += step_rg_acls(h, o, macp);
+	return fails;
+}
+
+/* rc3's next line, between initRGapi and insdrv.sh: rtkbosa finds the
+ * laser chip on I2C port 1 and sets it up, from the stick's own files in
+ * the config partition if it has them; for an RTL8290B it runs
+ * insert_europa.sh, which makes europa.data and rtl8290b.data there if
+ * they are missing and loads europa_drv.ko. Stock waits for it without a
+ * limit. A chip without settings gets a whole table of them, written a
+ * byte at a time: up to 23 s, by rtkbosa's own waits (UX3361). And it has
+ * one wait without an end, for a GN28L96 or GN28L97 whose DDMI_READY bit
+ * never comes (402e78..402e98). The limit is well past the first and ends
+ * the second. */
+#define LASER_SH "/etc/scripts/rtkbosa.sh"
+#define LASER_LIMIT_MS 60000
+
+void board_laser_driver(const struct hw *h, FILE *o)
+{
+	char *argv[] = { exec_arg("/bin/sh"), exec_arg(LASER_SH), NULL };
+	int rc;
+
+	init_step_start(o, "laser driver");
+	rc = h->run_tool(h->ctx, argv, LASER_LIMIT_MS, o);
+	if (rc == -ETIMEDOUT)
+		fprintf(o, "odi init:   " LASER_SH " failed: no end after %d s, killed\n",
+			LASER_LIMIT_MS / 1000);
+	else if (rc < 0)
+		fprintf(o, "odi init:   " LASER_SH " failed: %s\n", strerror(-rc));
+	else if (rc)
+		fprintf(o, "odi init:   " LASER_SH " failed: exit status %d\n", rc);
+}
+
+/* rc3's insdrv.sh: omcidrv.ko, pf_rg.ko. */
+int board_drivers(const struct hw *h, int safe, FILE *o)
+{
+	int r, fails = 0;
+
+	init_step_start(o, "OMCI driver");
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/omcidrv.ko")))
 		fails += init_bad(o, "insmod omcidrv.ko", r);
+#ifdef ODI_DEBUG
+	if (dbg_skip_rg())
+		return fails;
+#endif
 	/* the patched copy, but the stock module in safe mode */
 	if (!safe)
 		fails += rg_sync(h, "odi init:   ", o) != 0;

@@ -26,7 +26,8 @@ int sds_forced(int mode);
  * is made even when one fails. Returns the number that failed and says
  * which into err (empty if none). */
 int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap);
-/* odi init, after the first mode: the EEPROM and DDM the host reads. */
+/* odi init, a step of its own once the laser driver and the kernel
+ * modules are up: the EEPROM and DDM the host reads. */
 int board_sfp_start(const struct hw *h, FILE *o);
 /* odi show optics: the vendor and part lines, as the host reads them,
  * labels w wide. */
@@ -34,12 +35,15 @@ void board_host_eeprom_lines(const struct hw_ro *h, int w, FILE *out);
 
 /* ---- odi init's steps, in the order it runs them ---- */
 
-/* A step of its own: the forwarding engine's init, storm control
- * (apply_storm) at the point stock sets it, and the kernel modules. safe:
- * safe mode, with the stock modules only. macp: br0's MAC as it will be;
- * NULL: the kernel's. */
-int board_drivers(const struct hw *h, const struct cfg *c, int safe, const unsigned char *macp,
-		  FILE *o);
+/* Three steps of their own. The forwarding engine's init, with storm
+ * control (apply_storm) at the point stock sets it. macp: br0's MAC as it
+ * will be; NULL: the kernel's. */
+int board_rg(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o);
+/* The laser chip's setup, as the stock firmware does it. Not in safe
+ * mode. What goes wrong is logged, not counted: stock goes on too. */
+void board_laser_driver(const struct hw *h, FILE *o);
+/* The kernel modules. safe: safe mode, with the stock ones only. */
+int board_drivers(const struct hw *h, int safe, FILE *o);
 /* br0 is up, without an address: what lets c's management addresses
  * reach the CPU (vlan: management.vlan), and the management trap. */
 int board_mgmt(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp, FILE *o);

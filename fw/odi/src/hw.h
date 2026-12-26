@@ -3,6 +3,8 @@
 #ifndef ODI_HW_H
 #define ODI_HW_H
 
+#include <stdio.h>
+
 #include "rtdrv.h"
 
 struct omci_msg;
@@ -48,6 +50,9 @@ struct hw {
 	int (*umount)(void *ctx, const char *dir);
 	/* Run a program and wait for it: its exit status, or -errno. */
 	int (*run)(void *ctx, char *const argv[]);
+	/* The same for a program of the stock firmware: at most limit_ms,
+	 * its output on o (tool_run in tool.h). */
+	int (*run_tool)(void *ctx, char *const argv[], int limit_ms, FILE *o);
 	/* Create bridge br (if missing), add port, set the MAC (NULL: keep
 	 * the kernel's), bring both up. */
 	int (*bridge)(void *ctx, const char *br, const char *port, const unsigned char *mac,

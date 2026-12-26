@@ -111,6 +111,12 @@ boot
 run 0 init
 lacks 'trial' "$T/out"
 absent "$T/run/trial-guard"
+# U-Boot arms the watchdog for a trial only: here it is left alone up to
+# the last step (a debug build sets it first thing, on every boot)
+wd=$(grep '^write /proc/watchdog/\|^run_tool ' "$T/log" | cut -c1-9 | tr '\n' ,)
+want="run_tool ,write /pr,"
+[ "${ODI_DEBUG_BUILD:-}" = 1 ] && want="write /pr,$want"
+if [ "$wd" = "$want" ]; then ok; else bad "watchdog on the committed bank: $wd"; fi
 run 0 system firmware status
 has '^trial       no (bank 0 is committed)$' "$T/out"
 
@@ -130,6 +136,10 @@ has '^0$' "$T/run/init-done"
 wait_state healthy
 has '^unicast=1$' "$T/run/trial-guard"
 lacks '^reboot' "$T/log"
+# the laser tools may outlast the watchdog U-Boot armed: fed from just
+# before them on, with the guard up
+wd=$(grep '^write /proc/watchdog/\|^run_tool ' "$T/log" | grep -B 1 '^run_tool ' | head -n 1)
+if [ "$wd" = "write /proc/watchdog/watchdog_flag 1" ]; then ok; else bad "watchdog not fed before the laser tools: $wd"; fi
 run 0 system firmware status
 has '^trial       yes: bank 1 runs once; a reboot returns to bank 0$' "$T/out"
 has '^guard       stood down: the boot was healthy$' "$T/out"
