@@ -150,6 +150,7 @@ directory's name is its device id:
 | --- | --- |
 | `model.conf` | device id, display name, stock version, rootfs partition size, stock kernel build, odi's board. `KEY=value`, read by sh and make |
 | `keep` | the files taken from the stock rootfs dump |
+| `stock.sha256` | sha256 of each kept file of the model's stock dump; the build fails unless the dump matches it and the stock version ([The dump is verified](../docs/design/image.md#the-dump-is-verified)) |
 | `patches/` | byte patches for kept files, each with its `.proof` ([how they are applied and checked](../docs/design/image.md#patched-stock-binaries)) |
 
 `MODEL=<model>` selects it for `fw/build.sh`, `fw/build-image.sh`,
@@ -158,9 +159,10 @@ model. An unknown name fails with the list of known ones.
 
 A new model needs:
 
-- the three above, read from that stick's own dump: sticks sold under similar
+- the files above, read from that stick's own dump: sticks sold under similar
   names differ in hardware, kernel modules and libraries
-  ([What differs between models](../docs/design/models.md));
+  ([What differs between models](../docs/design/models.md)); record `stock.sha256`
+  by the recipe in [The dump is verified](../docs/design/image.md#the-dump-is-verified);
 - a functional test in `fw/scripts/patch-emu.py` for each patch;
 - its board: `fw/odi/src/board_<MODEL_BOARD>.c`, everything `board.h` declares.
   The rest of `fw/odi/src` is shared and calls no other hardware code of a
@@ -264,6 +266,10 @@ patched bytes are not the ones a patch is for), bakes `<authorized_keys>` in
 as `/etc/odi/authorized_keys` (ssh-ed25519 only: `fw/scripts/check-keys.sh`
 refuses the file otherwise), and packs it as squashfs (LZMA, 128 KiB
 blocks).
+Before it places any of our files it verifies the dump is the model's recorded
+stock firmware — the stock `/etc/version` and the sha256 of every kept file
+against `stock.sha256` — and fails on a wrong or altered dump
+([The dump is verified](../docs/design/image.md#the-dump-is-verified)).
 It fails if the image doesn't fit the model's rootfs partition with 64 KiB
 to spare (`MIN_FREE`), and prints a size breakdown and the padded MD5 for
 `tools/flash-inactive-bank.sh`.
