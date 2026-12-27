@@ -531,6 +531,7 @@ underscores (`old_vlan`).
 | `rulesUnread` (25) | | 3 reads in a row of the OLT's VLAN rules were not whole |
 | `snmpPort` (26), `metricsPort` (27) | | the port could not be opened |
 | `noIdentity` (35) | | `identity.gpon_sn` was not set at boot: `omci_app` was not started |
+| `mgmtRule` (36) | | 2C3 only: the switch refuses a [rule for management](models/dfp-34x-2c3/management.md#rules-to-the-cpu); odi tries again every 10 s, and until it is in the OLT's MAC filters can cut the stick's address off |
 
 `ymod_problem`, `ymodProblems`, `show status` and the login message also have
 the states with an event of their own: `trapReceiver`, `gponDown`, `alarm`,

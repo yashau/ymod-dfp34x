@@ -65,8 +65,9 @@ export MODEL_DEVICE MODEL_NAME MODEL_STOCK_VERSION MODEL_BOARD MODEL_DATAPATH MO
 BOARD_SRC = src/board_$(MODEL_BOARD).c
 DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
 # pf_rtk lets the OLT clear odi's storm meters (dp_storm_check) and turn the
-# host port off (dp_port_check)
-DP_CHECKS = -DODI_DP_STORM_CHECK -DODI_DP_PORT_CHECK
+# host port off (dp_port_check); its switch may refuse a rule to the CPU
+# (DP_MGMT_REFUSED)
+DP_CHECKS = -DODI_DP_STORM_CHECK -DODI_DP_PORT_CHECK -DODI_DP_MGMT_REFUSED
 DP_DEF = $(if $(filter rtk,$(MODEL_DATAPATH)),$(DP_CHECKS))
 # boot.c maps the LAN port to its device; eth0 has it from the kernel's start
 LAN_MAP = $(if $(filter-out eth0,$(MODEL_LAN_DEV)),-DODI_LAN_MAP)

@@ -714,9 +714,11 @@ static void test_mgmt_reads(void)
 	set(&c, "management.address", "10.0.2.1/24");
 	memcpy(rtk_sw.tmpl[0], none, sizeof(none));
 	rtk_sw.tmpl[0][5] = 2;
-	CHECK(start(0) == 1);
+	CHECK(start(0) == 0);
 	CHECK(strstr(out,
 		     "02:00:00:00:00:01 to the CPU: switch ACL template 0 has no DMAC1; failed"));
+	CHECK(strstr(out, "NOT in the switch: 1 of 2 rules"));
+	CHECK(check() == DP_MGMT_REFUSED);
 	CHECK(rtk_sw.tmpl[0][5] == 2 && rtk_sw.tmpl[0][0] == 0);
 	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 1)) == 9 && acls() == 1);
 	rtk_sw.tmpl[0][0] = 3;
@@ -753,24 +755,49 @@ static void test_mgmt_check(void)
 	CHECK(check() == 1 && trapped(0, mac, 100, 0) == 10);
 	CHECK(check() == 0);
 
-	/* what fails says so; an add that failed at boot is made up for. No
-	 * failed field leaves an entry with fewer of them */
+	/* a refused rule says so and is no failure of odi init's (the trial
+	 * guard goes back for one); the daemon makes up for it. No refused
+	 * field leaves an entry with fewer of them */
 	for (k = 1; k <= 14; k++) {
 		reset();
 		set(&c, "management.address", "10.0.2.1/24");
 		sw.refuse = (int)k;
-		CHECK(start(100) == 1);
+		CHECK(start(100) == 0);
+		CHECK(strstr(out, "odi init:   NOT in the switch: 1 of 2 rules"));
 		CHECK(trapped(0, other, 100, IP(10, 0, 2, 2)) == -1);
 		CHECK(trapped(0, other, 0, 0) == -1);
 		CHECK(check() == 1);
 		CHECK(trapped(0, mac, 100, 0) == 2 && trapped(0, bcast, 100, IP(10, 0, 2, 1)) == 9);
 	}
-	rtk_sw.aclon[0] = 0;
+	/* as long as it is refused, and only that */
+	reset();
+	set(&c, "management.address", "10.0.2.1/24");
 	sw.refuse = -1;
+	CHECK(start(100) == 0 && acls() == 0);
+	CHECK(strstr(out, "NOT in the switch: 2 of 2 rules"));
+	CHECK(check() == DP_MGMT_REFUSED && check() == DP_MGMT_REFUSED);
+	CHECK(change(100) == 2); /* config apply fails, and rolls back */
+	rtk_sw.aclon[0] = 0;
 	CHECK(check() == -1);
+	CHECK(start(100) == 1 && strstr(out, "switch ACL not checked"));
 	sw.refuse = 0;
 	sw.deaf = 1;
 	CHECK(check() == -1);
+
+	/* the first ARP rule's entry is another's, and it is refused in the
+	 * next: that goes to the rule after it, which is not taken for the
+	 * missing one */
+	for (k = 1; k <= 24; k++) {
+		reset();
+		set(&c, "management.address", "10.0.2.1/24");
+		set(&c, "management.extra_addresses", "[\"192.0.2.1/24\"]");
+		rt_put32(rtk_sw.acl[9].e + 0xfc, 1);
+		sw.refuse = (int)k;
+		CHECK(start(0) == 0);
+		CHECK(check() >= 0 && trapped(0, mac, 0, 0) == 2);
+		CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 1)) > 9);
+		CHECK(trapped(0, bcast, 0, IP(192, 0, 2, 1)) > 9);
+	}
 }
 
 static void test_port(void)

@@ -734,7 +734,21 @@ static void pass_trap(const struct hw *h, FILE *o)
 	if (dp_dbg_off())
 		return;
 #endif
+#ifdef ODI_DP_MGMT_REFUSED
+	/* what is refused is so at every try: the log has the first. Another
+	 * failure (-1) leaves that open, until AT_MGMTTRAP takes over below */
+	r = dp_mgmt_check(h, at_on(AT_MGMTRULE) == 1 ? quiet(o) : o);
+	at_set(AT_MGMTRULE, r == -1 && readds + 1 < TRAP_READDS ? -1 : r == DP_MGMT_REFUSED,
+	       "the switch refuses a rule that takes frames for the stick's address to the CPU "
+	       "(odi probe names it): the OLT's MAC filters can cut that address off; odi tries "
+	       "again every 10 s");
+	if (r == DP_MGMT_REFUSED) {
+		DNOTE(DN_TRAP, DN_QUIET, "check: the switch refuses a management rule");
+		return;
+	}
+#else
 	r = dp_mgmt_check(h, o);
+#endif
 	if (r == 0) {
 		readds = 0;
 		at_set(AT_MGMTTRAP, 0, "-");

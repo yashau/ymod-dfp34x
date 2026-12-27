@@ -175,6 +175,27 @@ has '^reboot' "$T/log"
 run 0 system firmware status
 has '^guard       rebooting: odi init finished with 1 failure: config partition$' "$T/out"
 
+# -- a management rule that pf_rtk's switch refuses is no failure of odi
+# init's: the host's traffic decides
+if [ "$MODEL_DATAPATH" = rtk ]; then
+	boot
+	daemon_up
+	FAKE_OMCI=1 FAKE_SET_FAIL=10223 run 0 init
+	has 'NOT in the switch: 2 of 2 rules' "$T/out"
+	wait_state healthy
+	lacks '^reboot' "$T/log"
+	boot
+	daemon_up
+	frames "other ff:ff:ff:ff:ff:ff"
+	FAKE_OMCI=1 FAKE_SET_FAIL=10223 run 0 init
+	checks
+	has '^state=armed$' "$T/run/trial-guard"
+	gedit 's/^armed=.*/armed=-1000/'
+	wait_state rebooting
+	has '^why=not healthy after 180 s: no unicast to br0 (link up, 1 other frame)$' "$T/run/trial-guard"
+	frames "host $BR0"
+fi
+
 # -- odi init dies half-way (it never writes its status)
 boot
 daemon_up

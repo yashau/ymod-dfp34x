@@ -50,6 +50,7 @@ static const struct {
 	[AT_SNMPPORT] = { "snmpPort", "snmp_port", 26, L_FAULT, 0, LS_ERR, 0, 0, 0 },
 	[AT_METRICSPORT] = { "metricsPort", "metrics_port", 27, L_FAULT, 0, LS_ERR, 0, 0, 0 },
 	[AT_NOID] = { "noIdentity", "no_identity", 35, L_FAULT, 0, LS_ERR, 0, 0, 0 },
+	[AT_MGMTRULE] = { "mgmtRule", "mgmt_rule", 36, L_FAULT, 0, LS_ERR, 0, 0, 0 },
 	[AT_RECEIVER] = { "trapReceiver", "trap_receiver", 28, L_FAULT, 0, LS_WARNING, 0, 0, 1 },
 	[AT_PON] = { "gponDown", "gpon_down", 29, L_FAULT, 0, LS_CRIT, 0, 0, 1 },
 	[AT_ALARM] = { "alarm", "alarm", 30, L_FAULT, 0, LS_ERR, 0, 0, 1 },

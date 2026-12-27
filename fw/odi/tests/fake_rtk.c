@@ -113,16 +113,19 @@ int fake_dp_get(int k, uint8_t *b, int *rc)
 	return 1;
 }
 
-/* $FAKE_ACL_ADD_FAILS=<n>: the first n entry adds fail. */
+/* $FAKE_ACL_ADD_FAILS=<n>: the first n entry adds fail; $FAKE_ACL_ADD_LOST=<n>:
+ * they succeed, and the entries are not there. */
 int fake_dp_set(int k, const uint8_t *b)
 {
-	const char *fails = getenv("FAKE_ACL_ADD_FAILS");
+	const char *fails = getenv("FAKE_ACL_ADD_FAILS"), *lost = getenv("FAKE_ACL_ADD_LOST");
 	static int adds;
 	int rc;
 
 	sw_load();
 	if (k == RT_ACL_ENTRY_ADD && fails && ++adds <= str_num(fails, 0, 1000))
 		return 0x1003;
+	if (k == RT_ACL_ENTRY_ADD && lost && ++adds <= str_num(lost, 0, 1000))
+		return 0;
 	if (!rtk_sw_set(fake_call(k)->opt, b, &rc))
 		return 0;
 	switch (k) {

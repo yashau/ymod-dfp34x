@@ -76,7 +76,7 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
  * MAC's rule and ARP for management.address and 4 extra addresses, and as
  * many old ones that could not be deleted. */
 struct slot {
-	uint32_t index;
+	uint32_t index; /* ACL_ENTRIES: refused, in none */
 	struct rtk_rule rule;
 };
 #define NSLOT 12
@@ -128,6 +128,9 @@ static int slot_look(const struct rtio *io, const struct slot *s, int *valid)
 	uint8_t buf[RT_BUF_MAX];
 	struct rt_acl_entry a;
 
+	*valid = 0;
+	if (s->index >= ACL_ENTRIES)
+		return 0;
 	rt_enc_acl_get(buf, s->index);
 	if (rt_do_get(io, RT_ACL_ENTRY_GET, buf))
 		return -1;
@@ -137,33 +140,33 @@ static int slot_look(const struct rtio *io, const struct slot *s, int *valid)
 }
 
 /* The rule into the switch: at its slot, or if another rule is there in the
- * next free one from SLOT_ARP up. 0, or 1 when it failed. */
+ * next free one from SLOT_ARP up. 0, or 1 when it was refused. */
 static int slot_put(const struct hw *h, struct slot *s, const char *pfx, FILE *o)
 {
 	char what[64], why[128], e[48];
-	uint32_t want = s->index;
 	int valid = 0, rc;
 
+	if (s->index >= ACL_ENTRIES)
+		s->index = s->rule.kind == RTK_RULE_MAC ? SLOT_MAC : SLOT_ARP;
 	while (slot_look(&h->rt.ro, s, &valid) < 0 || valid)
 		if ((s->index = s->index < SLOT_ARP ? SLOT_ARP : s->index + 1) >= ACL_ENTRIES)
 			break;
 	rule_str(&s->rule, what, sizeof(what));
 	if (s->index >= ACL_ENTRIES) {
-		s->index = want;
 		fprintf(o, "%s%s to the CPU: no free switch ACL entry; failed\n", pfx, what);
-		return 1;
-	}
-	if (rtk_rule_ready(&h->rt, s->rule.kind, why, sizeof(why)) < 0) {
+	} else if (rtk_rule_ready(&h->rt, s->rule.kind, why, sizeof(why)) < 0) {
 		fprintf(o, "%s%s to the CPU: %s; failed\n", pfx, what, why);
-		return 1;
-	}
-	if ((rc = rtk_rule_add(&h->rt, s->index, &s->rule))) {
+	} else if ((rc = rtk_rule_add(&h->rt, s->index, &s->rule))) {
 		fprintf(o, "%srtk_acl_igrRuleEntry_add %u (%s) failed: %s\n", pfx, s->index, what,
 			rt_strerr(rc, e, sizeof(e)));
-		return 1;
+	} else {
+		fprintf(o, "%sswitch ACL %u: LAN port, %s, to the CPU\n", pfx, s->index, what);
+		return 0;
 	}
-	fprintf(o, "%sswitch ACL %u: LAN port, %s, to the CPU\n", pfx, s->index, what);
-	return 0;
+	/* not the entry it was to have: the next rule may get that, and only
+	 * the kind of a rule can be read back (slot_look) */
+	s->index = ACL_ENTRIES;
+	return 1;
 }
 
 /* The LAN port's frames go through the ACL: the kernel turns it on for every
@@ -253,10 +256,10 @@ static int want_arp(struct slots *s, uint32_t index, const char *cidr, int vlan,
 	return 0;
 }
 
-/* c's rules in place of those odi added before. One whose add failed is
- * recorded too: dp_mgmt_check adds it. */
+/* c's rules in place of those odi added before. One that is refused is
+ * recorded too: dp_mgmt_check adds it. Returns what else failed. */
 static int rules_set(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp,
-		     const char *pfx, FILE *o)
+		     const char *pfx, FILE *o, unsigned *refused)
 {
 	struct slots old, now;
 	unsigned char mac[6];
@@ -293,31 +296,47 @@ static int rules_set(const struct hw *h, const struct cfg *c, int vlan, const un
 	fails += want_arp(&now, SLOT_ARP, cfg_str(c, K("management.address")), vlan, pfx, o);
 	for (x = 0; x < cfg_list_n(c, k); x++)
 		fails += want_arp(&now, SLOT_ARP + 1 + x, cfg_list_item(c, k, x), 0, pfx, o);
+	*refused = 0;
 	for (x = kept; x < now.n; x++)
-		fails += slot_put(h, &now.s[x], pfx, o);
+		*refused += (unsigned)slot_put(h, &now.s[x], pfx, o);
+	if (*refused)
+		fprintf(o,
+			"%sNOT in the switch: %u of %u rules that take management frames to the "
+			"CPU: without them the OLT's MAC filters can cut the stick's address off; "
+			"odi daemon tries again every 10 s\n",
+			pfx, *refused, now.n - kept);
 	fails += slots_save(&now, pfx, o);
 	fails += lan_acl_on(h, pfx, o) < 0;
 	return fails;
 }
 
+/* A refused rule is no failure: the kernel's own rules, br0's L2 entry or the
+ * flood may do for management, and whether they do is the trial guard's to see.
+ * A failure would make it go back at once. */
 int dp_mgmt_start(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp,
 		  FILE *o)
 {
+	unsigned refused;
+
 #ifdef ODI_DEBUG
 	rtk_dbg_switch(h, "before odi's rules", o);
 #endif
-	return rules_set(h, c, vlan, macp, "odi init:   ", o);
+	return rules_set(h, c, vlan, macp, "odi init:   ", o, &refused);
 }
 
 int dp_mgmt_change(const struct hw *h, const struct cfg *c, int vlan, const char *pfx, FILE *o)
 {
-	return rules_set(h, c, vlan, NULL, pfx, o);
+	unsigned refused;
+	int fails = rules_set(h, c, vlan, NULL, pfx, o, &refused);
+
+	return fails + (int)refused;
 }
 
 int dp_mgmt_check(const struct hw *h, FILE *o)
 {
 	static const char pfx[] = "odi daemon: ";
-	int r = lan_acl_on(h, pfx, o), saved = 0, bad = r < 0, valid;
+	int r = lan_acl_on(h, pfx, o), added = 0, bad = r < 0, refused = 0, valid;
+	int moved = 0;
 	struct slots s;
 	char what[64], why[128];
 	unsigned x;
@@ -325,6 +344,7 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 	slots_load(&s);
 	for (x = 0; x < s.n; x++) {
 		int there = slot_look(&h->rt.ro, &s.s[x], &valid);
+		uint32_t was = s.s[x].index;
 
 		if (there > 0) {
 			int k = rtk_rule_ready(&h->rt, s.s[x].rule.kind, why, sizeof(why));
@@ -341,19 +361,20 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 			continue;
 		}
 		if (!there)
-			fprintf(
-			    o,
-			    "%sthe management trap is gone from the switch's ACL (%s); adding it "
-			    "again\n",
-			    pfx, rule_str(&s.s[x].rule, what, sizeof(what)));
-		if (there < 0 || slot_put(h, &s.s[x], pfx, o))
+			fprintf(o, "%sthe management trap is %s the switch's ACL (%s); adding it again\n",
+				pfx, was < ACL_ENTRIES ? "gone from" : "not in",
+				rule_str(&s.s[x].rule, what, sizeof(what)));
+		if (there < 0)
 			bad = 1;
+		else if (slot_put(h, &s.s[x], pfx, o))
+			refused = 1;
 		else
-			saved = 1;
+			added = 1;
+		moved |= s.s[x].index != was;
 	}
-	if (saved)
+	if (moved)
 		bad |= slots_save(&s, pfx, o);
-	return bad ? -1 : r > 0 || saved;
+	return bad ? -1 : refused ? DP_MGMT_REFUSED : r > 0 || added;
 }
 
 void rtk_traps(const struct hw_ro *h, FILE *out)
@@ -368,8 +389,12 @@ void rtk_traps(const struct hw_ro *h, FILE *out)
 		int there = slot_look(&h->rt, &s.s[x], &valid);
 		int blind = there > 0 && rtk_rule_reads(&h->rt, s.s[x].rule.kind, why, sizeof(why));
 
-		fprintf(out, "trap acl %u %s: %s%s%s\n", s.s[x].index,
-			rule_str(&s.s[x].rule, what, sizeof(what)),
+		rule_str(&s.s[x].rule, what, sizeof(what));
+		if (s.s[x].index >= ACL_ENTRIES) {
+			fprintf(out, "trap acl - %s: refused\n", what);
+			continue;
+		}
+		fprintf(out, "trap acl %u %s: %s%s%s\n", s.s[x].index, what,
 			there > 0   ? "there"
 			: there < 0 ? "?"
 			: valid     ? "another rule"
