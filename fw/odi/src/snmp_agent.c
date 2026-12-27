@@ -881,9 +881,9 @@ void agent_start(const struct hw *h, FILE *o)
 	}
 }
 
-void agent_pass(const struct hw *h, int pass, const struct cstate *s, int reloaded, FILE *o)
+void agent_pass(const struct hw *h, int pass, long long now, const struct cstate *s, int reloaded,
+		FILE *o)
 {
-	long long now = mono_now();
 	unsigned grace = (unsigned)cfg_int(&ca, k_grace);
 	struct hw_ro ro = hw_readonly(h);
 	int act;

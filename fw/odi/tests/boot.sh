@@ -1722,15 +1722,16 @@ if [ "$(grep -c 'link up in sgmii-force (7)' "$T/out")" = 2 ]; then ok; else bad
 rm -f "$T/auto/odi.sds"
 # a fixed mode has no search to write it again: the port turned on gets
 # the MAC force odi init found, or the host.* key's, without the mode's write;
-# the daemon that stops before the link has settled turns it on once more
+# the PON stays away, so the port goes on when the daemon stops, whatever the
+# passes take (the rest of the drop, second by second: test_link_drop_pass)
 port_on() { # <config lines> <force state> <what>
 	printf '[identity]\ngpon_sn = "WXYZ00000001"\n[pon.link_drop]\nenable = true\ngrace = 1\nhold_down = 0\n[host]\n%b' "$1" >"$T/auto/odi.toml"
 	rm -rf "${T:?}/auto/run"
 	run 0 init
 	: >"$T/log"
-	FAKE_PON_OUT='10 20' ODI_DAEMON_TICK_MS=100 run 0 daemon --passes 60
+	FAKE_PON_OUT='10 100000' ODI_DAEMON_TICK_MS=100 run 0 daemon --passes 60
 	order=$(grep -o 'set 11439\|lan_sds_cfg [0-9]\|force state [01]' "$T/log" | tr '\n' ,)
-	if [ "$order" = "set 11439,set 11439,force state $2,set 11439,force state $2," ]; then ok; else bad "$3: $order"; cat "$T/out" >&2; fi
+	if [ "$order" = "set 11439,set 11439,force state $2," ]; then ok; else bad "$3: $order"; cat "$T/out" >&2; fi
 }
 port_on 'sds_mode = "2500base-x"\n' 1 "a fixed 2.5G mode after the link drop"
 port_on 'sds_mode = "sgmii-force"\n' 1 "a fixed sgmii-force after the link drop"

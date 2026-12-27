@@ -1183,7 +1183,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 #endif
 	pass_sfp_app(h, n);
 	attnd_pass(h, n, locked ? &s : NULL, &logs, &ntp);
-	agent_pass(h, n, locked ? &s : NULL, reloaded, o);
+	agent_pass(h, n, mono_now(), locked ? &s : NULL, reloaded, o);
 	if (n % 5 == 0)
 		pass_health(h, now, n);
 	dns_tick(&dns, now);
