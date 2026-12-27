@@ -191,7 +191,7 @@ fi
 [ "$(readlink "$X/bin/scp" 2>/dev/null)" = dropbearmulti ] || problem "/bin/scp: not a link to dropbearmulti"
 qemu-mips -0 scp "$X/bin/dropbearmulti" 2>&1 | head -n 1 | grep -q '^usage: scp ' ||
 	problem "dropbearmulti: no scp in it"
-[ ! -e "$X/bin/rtkbosa" ] || [ "$(readlink "$X/bin/mib" 2>/dev/null)" = odi ] ||
+[ ! -e "$X/etc/scripts/rtkbosa.sh" ] || [ "$(readlink "$X/bin/mib" 2>/dev/null)" = odi ] ||
 	problem "/bin/mib: not a link to odi (rtkbosa.sh asks it)"
 rm -rf "$X"
 
