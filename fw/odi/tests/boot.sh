@@ -151,12 +151,14 @@ cat >"$T/cfg/lastgood.xml" <<'EOF'
 	<Value Name="VLAN_CFG_TYPE" Value="1"/>
 	<Value Name="VLAN_MANU_MODE" Value="1"/>
 	<Value Name="VLAN_MANU_TAG_VID" Value="100"/>
-	<Value Name="VLAN_MANU_TAG_PRI" Value="0"/>
+	<Value Name="VLAN_MANU_TAG_PRI" Value="255"/>
 </Dir>
 </Config_Information_File_8671>
 EOF
 run 0 init
-has 'imported 10 stock settings' "$T/out"
+has 'imported 9 stock settings' "$T/out"
+# 255 is stock's own "none", as runomci.sh passes it
+has 'import: vlan.priority not imported (stock VLAN_MANU_TAG_PRI=255 is none)$' "$T/out"
 has 'gpon_sn = "WXYZ00000001"' "$T/cfg/odi.toml"
 has 'mac = "02:aa:bb:cc:dd:01"' "$T/cfg/odi.toml"
 # stock omci_app reads GPON_PLOAM_PASSWD as hex: odi's 20 digits
@@ -608,7 +610,9 @@ has '^2$' "$T/rc"
 run 0 set identity.gpon_sn ABCD12345678
 run 0 config apply
 # (an omci key: written to odi.toml, the startup config, from here on)
+sed -i '/VLAN_MANU_TAG_PRI/s/255/5/' "$T/cfg/lastgood.xml"
 run 0 import
+has 'priority = 5' "$T/run/pending.toml"
 laser_kept 'odi import'
 has 'imported into the pending config' "$T/out"
 run 0 config diff

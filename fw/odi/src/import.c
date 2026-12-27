@@ -405,7 +405,12 @@ int import_map(const struct xmlvals *x, struct cfg *c, FILE *warnf)
 		if (m == 1 && num(x, X_VLAN_VID) >= 0 && num(x, X_VLAN_PRI) >= 0) {
 			set_s(&ix, "vlan.mode", "pvid", X_VLAN_MODE);
 			set_i(&ix, "vlan.vid", num(x, X_VLAN_VID), X_VLAN_VID);
-			set_i(&ix, "vlan.priority", num(x, X_VLAN_PRI), X_VLAN_PRI);
+			/* runomci.sh's -iot_pri 255 when no tag is set by hand */
+			if (num(x, X_VLAN_PRI) == 255)
+				warn(&ix, "vlan.priority not imported (stock %s=255 is none)",
+				     xml_names[X_VLAN_PRI]);
+			else
+				set_i(&ix, "vlan.priority", num(x, X_VLAN_PRI), X_VLAN_PRI);
 		} else {
 			warn(&ix, "%s: VLAN_MANU_MODE %lld has no odi equivalent; kept auto",
 			     "vlan.mode", m);
