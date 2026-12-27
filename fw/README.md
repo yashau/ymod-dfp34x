@@ -155,9 +155,9 @@ directory's name is its device id:
 
 `MODEL=<model>` selects it for `fw/build.sh`, `fw/build-image.sh`,
 `fw/lint.sh` and `make -C fw/odi`; without it `fw/models/default` names the
-model. An unknown name fails with the list of known ones. A directory without
-`model.conf` is not a model: it holds parts of one that can't be built yet,
-as `dfp-34x-2c3/` does, its [patches](../docs/models/dfp-34x-2c3/patches.md).
+model. An unknown name fails with the list of known ones.
+
+`dfp-34x-2c3` builds, but is not supported: its image is untested on hardware.
 
 A new model needs:
 
@@ -176,8 +176,9 @@ A new model needs:
 - its docs, `docs/models/<model>/`, with a `README.md`: status, stock base, how to
   tell the stick, what is its own; and its line in the index
   ([docs/README.md](../docs/README.md)) and in the top README's hardware table;
-- tests for it: `tests/fake_hw.c`, `tests/unit.c` and the boot suites expect the
-  2IY3's. `tests/unit_rtk.c` tests `dp_rtk.c` in every model's `make test`.
+- tests for it: the suites in `fw/odi/tests` run for every model. A new datapath needs
+  its fake (`fake_rg.c`, `fake_rtk.c`: `fake_dp.h`), its unit tests and its
+  `boot_mgmt_<MODEL_DATAPATH>.sh`; a new board, its part of `boot.sh`.
 
 `tools/flash-inactive-bank.sh` runs alone on the stick, so the build makes a
 copy of it for each image (`fw/scripts/flash-script.sh`) with the kernel build

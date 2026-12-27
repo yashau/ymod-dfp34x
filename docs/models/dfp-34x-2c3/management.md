@@ -1,8 +1,8 @@
 # DFP-34X-2C3: management through the switch
 
 The forwarding engine is `pf_rtk.ko`: OMCI programs the bare switch, and every
-`rtk_rg_*` call answers EPERM. `fw/odi/src/dp_rtk.c` is its datapath, and no
-image has it yet. All of this is read from the stock kernel (Linux 2.6.30.9 #141)
+`rtk_rg_*` call answers EPERM. `fw/odi/src/dp_rtk.c` is its datapath, not yet
+tested on a stick. All of this is read from the stock kernel (Linux 2.6.30.9 #141)
 and `pf_rtk.ko`; what only a stick can show is [at the end](#not-proven).
 
 ## Rules to the CPU
