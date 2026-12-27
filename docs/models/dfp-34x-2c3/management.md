@@ -2,29 +2,57 @@
 
 The forwarding engine is `pf_rtk.ko`: OMCI programs the bare switch, and every
 `rtk_rg_*` call answers EPERM. `fw/odi/src/dp_rtk.c` is its datapath, not yet
-tested on a stick. All of this is read from the stock kernel (Linux 2.6.30.9 #141)
+proven on a stick. All of this is read from the stock kernel (Linux 2.6.30.9 #141)
 and `pf_rtk.ko`; what only a stick can show is [at the end](#not-proven).
+
+## What the kernel leaves
+
+`rtk_switch_system_init` (`8010bfd4`), which `pf_rtk` calls while it loads, is what
+prepares the switch for `br0`. It ends at the first call that fails, and one of its
+first turns on port 1's ACL. A chip without a port 1 (types 1, 3, 6 and 7 of the
+chip's fuses) refuses that; only 1 and 3 are spared the call. `pf_rtk` ignores the
+answer. So one stock image leaves one of two switches:
+
+| | It ran whole | It ended there |
+|---|---|---|
+| CPU port | in no flood mask | in all five: unknown unicast, broadcast and multicast reach the CPU |
+| ACL templates 2, 3 | the DMAC and others; selectors 11..15 and the SMAC | the defaults, selectors 0..15 |
+| ACL selectors 11..14 | an ARP frame's target address | the default, which is not |
+| Rule 3, ARP for `br0`'s address | works | is accepted and compares the wrong bytes |
+| Rule 4, `br0`'s MAC | there | refused: template 2 holds no DMAC |
+
+A stick has shown the templates and selectors of the second. There, stock's management comes by the
+flood and by `br0`'s static L2 entry on the CPU port (`omci_device_event`), both of
+which the OLT's MAC filters can cut. odi counts on neither set: it reads what its
+rules need, sets what is its own, and `odi probe` prints the templates, selectors and
+flood ports. The debug image logs them, the rules, the L2 entry and the ports at each
+boot, before odi's rules and after its last write.
 
 ## Rules to the CPU
 
-The CPU port is in no flood mask. Ingress ACL entries, of 96:
+Ingress ACL entries, of 96:
 
 | Entry | Whose | Matches | Does |
 |---|---|---|---|
-| 1, 5..8 | the kernel | | |
+| 1 | the kernel | | |
 | 2 | odi | LAN, `br0`'s MAC, tagged or not | trap, priority 2 |
-| 3 | the kernel | LAN and port 1, untagged ARP for the address `br0` was given last | trap, priority 0 |
-| 4 | the kernel | LAN and port 1, `br0`'s MAC | priority 2 only |
+| 3, 4 | the kernel | LAN and port 1, as above | 3 trap, priority 0; 4 priority 2 only |
 | 9 and up | odi | LAN, ARP for each management address, on `management.vlan` for the first | trap, priority 0 |
 | 95 down | `pf_rtk` | the OLT's filters | |
 
-With entry 4 alone `br0`'s frames reach the CPU by a static L2 entry, after the
-OLT's MAC filters have had them. The ARP rule for a VLAN needs a template
-the kernel has not: odi sets template 6. Like the kernel's rule for tagged ARP
-(entry 6), it wants a C-tag and no S-tag.
+A rule can only match fields its template holds, and is refused with EPERM
+otherwise:
 
-`odi probe` shows odi's rules by name (`trap acl 2 <br0's MAC>: there`, or `gone`,
-`another rule`), and every entry in use as the switch has it (`acl 2 ...`).
+- `br0`'s MAC uses template 0, which has the DMAC on every chip. `pf_rtk`'s rules use
+  it too, so odi reads it and never writes it.
+- ARP uses template 6 and selectors 0..5, which nothing else in the kernel, `pf_rtk` or
+  `omci_app` uses. odi sets them to the ethertype and the target address of an
+  untagged frame (offsets 12, 40, 38) and of a tagged one (16, 44, 42), and reads
+  them back. The rule for a VLAN wants a C-tag and no S-tag.
+
+`odi probe` shows odi's rules by name (`trap acl 2 <br0's MAC>: there`, `there, but`
+what keeps it from matching, `gone`, `another rule`), and every entry in use as the
+switch has it (`acl 2 ...`).
 
 Three writers reach odi's entries only in cases that do not come up: the kernel
 writes 2 under a flag `pf_rtk` never passes, `switch_trap2cpu` in `/proc` writes
@@ -67,6 +95,7 @@ that is down and so passes nothing.
 |---|---|---|
 | UNI locked (Administrative State) | the LAN port's link is forced down | the port on again, unless `pon.link_drop` has it down |
 | UNI unlocked | the link leaves the MAC's force, which `hisgmii-phy`, `hisgmii-mac`, `2500base-x`, `sgmii-force` and the `host.*` force keys set | the force as it was, with three tries in a row at most; the SerDes is not reset |
+| nothing known | a rule, template 6 or a selector of odi's changed | set again |
 | a MAC filter taken back | the port's ACL is off, all entries with it | the ACL on again |
 | MIB reset, at each registration | share meters 0..14 at rate 0: a storm meter then drops all it meters | the storm meters again, also with `enforce_storm_control` off |
 
@@ -79,12 +108,22 @@ The switch learns 1088 MACs and refuses a higher limit; a larger
 PON floods, IGMP and MLD included, as stock does with snooping off; odi sets it for
 IPv6 too, a type of its own that stock's startup leaves alone.
 
+## What odi takes as it finds it
+
+Not set by odi, and shown by `odi probe` or `odi show`:
+
+- the VLAN function off, PVID 0 and every frame type accepted on the ports: with the
+  function on, a tagged frame would need its VLAN to have the CPU port;
+- `br0`'s static L2 entry: without it rule 2 still brings its frames;
+- the learning limit, 1088 and then forward, with `switch.learning_limit` 0;
+- the direction of the laser's pins 0 and 13, of which odi writes the level, as stock.
+
 ## Not proven
 
 - which entry wins when two match: odi counts on the lowest index. If the
   actions of all that match are merged, a drop of the OLT's MAC filter still
   takes management frames;
-- the tagged ARP rule on a real frame, and that a trapped frame keeps its tag
+- that odi's ARP rules match a real frame, and that a trapped frame keeps its tag
   up to `br0.<vlan>`;
 - that the CPU's tagged replies leave the LAN port, tagged;
 - that the classifier drops the CPU's frames for the PON port as its setting says.
