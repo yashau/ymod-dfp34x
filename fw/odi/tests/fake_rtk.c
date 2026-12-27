@@ -15,7 +15,10 @@
 #define SLOT_LADDER 0
 #define SLOT_MAC 2
 
-const int fake_dp_ncalls = RT_NCALLS + RTK_NCALLS;
+/* pf_rtk's own calls after the shared ones (fake_dp.h) */
+#define ENG(k) ((int)RT_NCALLS + (int)(k))
+
+const int fake_dp_ncalls = ENG(RTK_NCALLS);
 const uint32_t fake_dp_learn_max = RTK_SW_LEARN_MAX;
 
 static int trap_readded; /* br0's MAC has its rule again, by this process */
@@ -134,13 +137,13 @@ int fake_dp_set(int k, const uint8_t *b)
 		trap_readded |= rt_be32(b + RT_ACL_ENTRY) >> 16 == SLOT_MAC;
 		break;
 	case RT_ACL_ENTRY_DEL: fake_log("acl del %u", rt_be32(b + 0x158)); break;
-	case RT_NCALLS + RTK_L2_LIMIT_SET: fake_log("learn limit %u", rt_be32(b + 0x2c)); break;
-	case RT_NCALLS + RTK_L2_LIMACT_SET: fake_log("learn action %u", rt_be32(b + 0x30)); break;
-	case RT_NCALLS + RTK_ACL_STATE_SET:
+	case ENG(RTK_L2_LIMIT_SET): fake_log("learn limit %u", rt_be32(b + 0x2c)); break;
+	case ENG(RTK_L2_LIMACT_SET): fake_log("learn action %u", rt_be32(b + 0x30)); break;
+	case ENG(RTK_ACL_STATE_SET):
 		fake_log("acl port %u %u", rt_be32(b + 0x15c), rt_be32(b + 0x164));
 		break;
-	case RT_NCALLS + RTK_IGMP_TRAP_SET: fake_log("igmp trap %u", rt_be32(b + 8)); break;
-	case RT_NCALLS + RTK_MLD_TRAP_SET: fake_log("mld trap %u", rt_be32(b + 8)); break;
+	case ENG(RTK_IGMP_TRAP_SET): fake_log("igmp trap %u", rt_be32(b + 8)); break;
+	case ENG(RTK_MLD_TRAP_SET): fake_log("mld trap %u", rt_be32(b + 8)); break;
 	default: break;
 	}
 	sw_save();
@@ -156,7 +159,7 @@ void fake_dp_done(int k, const uint8_t *b)
 int fake_dp_target(int k, const uint8_t *b, char *key, size_t cap)
 {
 	(void)b;
-	if (k != RT_NCALLS + RTK_L2_LIMIT_SET && k != RT_NCALLS + RTK_L2_LIMACT_SET)
+	if (k != ENG(RTK_L2_LIMIT_SET) && k != ENG(RTK_L2_LIMACT_SET))
 		return 0;
 	snprintf(key, cap, "rt%d", k);
 	return 1;
