@@ -345,9 +345,23 @@ static int fk_set_mac(void *ctx, const char *ifname, const unsigned char *m, cha
 /* daemon_run's */
 static int run_every;
 static const char *run_save; /* host-force's text, NULL: as odi init has it, "": none */
-static int run_deaf;            /* no get works for so many passes */
-static int run_refuse;          /* sw.refuse */
 static const char *run_reload;  /* the config committed at pass 65 */
+
+/* No get or no set works in the passes from[k]..to[k]. */
+static struct fault {
+	int from[2], to[2];
+} run_deaf, run_refuse;
+
+static int faulty(const struct fault *f, int pass)
+{
+	return (pass >= f->from[0] && pass <= f->to[0]) || (pass >= f->from[1] && pass <= f->to[1]);
+}
+
+static void faults(int pass)
+{
+	sw.deaf = faulty(&run_deaf, pass);
+	sw.refuse = faulty(&run_refuse, pass) ? -1 : 0;
+}
 
 /* odi daemon calls this once a pass, after its checks. */
 static long fk_sfp_app(void *ctx, unsigned char *buf, unsigned long cap)
@@ -356,8 +370,8 @@ static long fk_sfp_app(void *ctx, unsigned char *buf, unsigned long cap)
 	if (cap)
 		buf[0] = 0;
 	sw.pass++;
-	if (run_deaf && sw.pass == run_deaf)
-		sw.deaf = 0;
+	if (sw.loose)
+		faults(sw.pass + 1);
 	if (run_reload && sw.pass == 65)
 		CHECK(atomic_write(odi_path(P_APPLIED), run_reload, strlen(run_reload)) >= 0);
 	if (sw.pass == 3 || (sw.every && sw.pass % sw.every == 3)) {
@@ -851,8 +865,7 @@ static void daemon_run(const char *text, int mode, int lock, int unlock, int pas
 		CHECK(atomic_write(odi_path(P_HOSTFORCE), run_save, strlen(run_save)) >= 0);
 	sw.loose = 1;
 	sw.every = run_every;
-	sw.deaf = run_deaf > 0;
-	sw.refuse = run_refuse;
+	faults(1);
 	sw.lock = lock;
 	sw.unlock = unlock;
 	CHECK(odi_daemon(&hw, passes, o) == 0 && sw.pass == passes);
@@ -950,20 +963,29 @@ static void test_port_tries(void)
 		run_every = 0;
 	}
 
-	/* nothing can be read: said once, and no try. Once it can, it is put right */
-	run_deaf = 99;
-	daemon_run(fixed, 7, 1, 0, 99);
+	/* nothing can be read: said once, and no try. Once it can, it is put
+	 * right, and the next time is said again */
+	run_deaf = (struct fault){ { 1, 0 }, { 60, -1 } };
+	daemon_run(fixed, 7, 1, 0, 60);
 	CHECK(times(unread) == 1 && times(end) == 0 && port_off());
-	run_deaf = 60;
 	daemon_run(fixed, 7, 1, 0, 70);
 	CHECK(times(unread) == 1 && times(off) == 1 && sw.force == 0xfff && !port_off());
-	run_deaf = 0;
+	run_deaf = (struct fault){ { 1, 75 }, { 60, 95 } };
+	daemon_run(fixed, 7, 1, 0, 99);
+	CHECK(times(unread) == 2 && times(off) == 1 && times(end) == 0);
+	run_deaf = (struct fault){ { 0, 0 }, { 0, 0 } };
 
 	/* no set is taken: three tries */
-	run_refuse = -1;
+	run_refuse = (struct fault){ { 1, 0 }, { 99, -1 } };
 	daemon_run(fixed, 7, 1, 0, 99);
 	CHECK(times(off) == 3 && times(end) == 1 && port_off());
-	run_refuse = 0;
+	/* the third helps, and they are counted anew */
+	run_refuse = (struct fault){ { 1, 45 }, { 25, 55 } };
+	run_every = 40;
+	daemon_run(fixed, 7, 1, 0, 60);
+	CHECK(times(off) == 5 && times(end) == 0 && sw.force == 0xfff && !port_off());
+	run_every = 0;
+	run_refuse = (struct fault){ { 0, 0 }, { 0, 0 } };
 }
 
 static void test_learn(void)
