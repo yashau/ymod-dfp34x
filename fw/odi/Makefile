@@ -60,7 +60,7 @@ $(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
 endif
 include $(MODELS)/$(MODEL)/model.conf
 # the tests' shell suites expect this model's
-export MODEL_DEVICE MODEL_NAME MODEL_STOCK_VERSION MODEL_BOARD MODEL_DATAPATH
+export MODEL_DEVICE MODEL_NAME MODEL_STOCK_VERSION MODEL_BOARD MODEL_DATAPATH MODEL_LAN_DEV
 # src/board.h and src/datapath.h (dp_<name>.c and dp_<name>_*.c) for this model
 BOARD_SRC = src/board_$(MODEL_BOARD).c
 DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
@@ -69,7 +69,7 @@ DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAP
 DP_CHECKS = -DODI_DP_STORM_CHECK -DODI_DP_PORT_CHECK
 DP_DEF = $(if $(filter rtk,$(MODEL_DATAPATH)),$(DP_CHECKS))
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
-	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
+	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"' -DODI_LAN_DEV='"$(MODEL_LAN_DEV)"'
 
 # ---- warnings: every build (host, cross, tests, fuzzers) uses them ----
 #
@@ -106,7 +106,7 @@ warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DB
 DEBUG ?=
 DBG_DEF = $(if $(filter 1,$(DEBUG)),-DODI_DEBUG)
 DBG_SRC = $(if $(filter 1,$(DEBUG)),src/dbg.c src/ladder.c)
-FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD) $(MODEL_DATAPATH)
+FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD) $(MODEL_DATAPATH) $(MODEL_LAN_DEV)
 FLAVOUR_STAMP ?= build/flavour
 ifneq ($(FLAVOUR_STAMP),)
 $(shell mkdir -p $(dir $(FLAVOUR_STAMP)) && { [ "$$(cat $(FLAVOUR_STAMP) 2>/dev/null)" = "$(FLAVOUR)" ] || \

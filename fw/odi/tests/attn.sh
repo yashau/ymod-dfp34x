@@ -8,6 +8,8 @@ set -u
 ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 T=$(mktemp -d "${TMPDIR:-.}/odi-attn.XXXXXX") || exit 1
 R=$T/root
+# br0's port, the LAN port's device
+LAN=${MODEL_LAN_DEV:?run by make}
 dpid=
 trap '[ -z "$dpid" ] || kill "$dpid" 2>/dev/null; rm -rf "$T"' EXIT
 trap "exit 1" HUP INT PIPE TERM # dash runs no EXIT trap for a signal
@@ -353,7 +355,7 @@ run 0 init
 : >"$R/fake/brport-gone"
 FAKE_ADDIF_FAIL=1 up
 says 'problem@1187710599 reason="br0Port"'
-has '^FAULT: eth0.2 is not a port of br0 and cannot be added back: ' "$T/d"
+has '^FAULT: '"$LAN"' is not a port of br0 and cannot be added back: ' "$T/d"
 down
 rm -f "$R/fake/brport-gone"
 

@@ -30,6 +30,8 @@ fails=0 n=0
 # The model odi-host is built for (the Makefile sets them)
 : "${MODEL_DATAPATH:?run by make}"
 rg() { [ "$MODEL_DATAPATH" = rg ]; }
+# br0's port, the LAN port's device
+LAN=${MODEL_LAN_DEV:?run by make}
 if rg; then MODULE=/lib/modules/pf_rg.ko; else MODULE=/lib/modules/pf_rtk.ko; fi
 
 ok() { n=$((n + 1)); }
@@ -328,7 +330,7 @@ if rg; then
 fi
 # the 1 s counters: one line; what is missing is "?"
 run 0 debug-probe counters
-has '^eth0.2 rx=? tx=? br0 rx=? tx=? lan in=6 out=24 drop=26 tpD=11 cpu in=[0-9]* out=[0-9]* icmp ?$' "$T/out"
+has '^'"$LAN"' rx=? tx=? br0 rx=? tx=? lan in=6 out=24 drop=26 tpD=11 cpu in=[0-9]* out=[0-9]* icmp ?$' "$T/out"
 mkdir -p "$R/sys/class/net/br0/statistics"
 echo 12 >"$R/sys/class/net/br0/statistics/rx_packets"
 echo 3 >"$R/sys/class/net/br0/statistics/tx_packets"
@@ -352,7 +354,7 @@ if rg; then
 	lacks '/proc/rg/' "$T/log"
 	lacks '^rg ' "$T/log"
 	lacks '^set 13253 ' "$T/log"
-	has '^bridge br0 eth0.2' "$T/log"
+	has '^bridge br0 '"$LAN" "$T/log"
 	has 'insmod /lib/modules/omcidrv.ko' "$T/log"
 	lacks 'management trap' "$T/out"
 	# nor does the daemon look for the trap
@@ -698,7 +700,7 @@ else
 	has 'ladder: step 6 meters: before storm lan uc=1 umc=1 mc=1 bc=1; .*; after storm lan uc=0 umc=0 mc=0 bc=0; ' "$T/out"
 	has 'ladder: step 6 meters undone: before storm lan uc=0 umc=0 mc=0 bc=0; .*; after storm lan uc=1 umc=1 mc=1 bc=1; ' "$T/out"
 fi
-has 'ladder: step 6 meters: 0 unicast to br0 in 15 s (none); icmp InEchos ?->? OutEchoReps ?->?; eth0.2 rx ?->? tx ?->?$' "$T/out"
+has 'ladder: step 6 meters: 0 unicast to br0 in 15 s (none); icmp InEchos ?->? OutEchoReps ?->?; '"$LAN"' rx ?->? tx ?->?$' "$T/out"
 has 'ladder: no step restored management; each was undone$' "$T/out"
 lacks 'restored management$' "$T/out"
 if rg; then
@@ -722,13 +724,13 @@ else
 	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 ' "$T/out"
 	lacks '^acl 0 ' "$T/out"
 fi
-# with the counters there: 1 s pings answered by the stack, eth0.2 moving
-mkdir -p "$R/proc/net" "$R/sys/class/net/eth0.2/statistics"
+# with the counters there: 1 s pings answered by the stack, br0's port moving
+mkdir -p "$R/proc/net" "$R/sys/class/net/$LAN/statistics"
 printf 'Icmp: InMsgs InEchos OutMsgs OutEchoReps\nIcmp: 5 3 5 3\n' >"$R/proc/net/snmp"
-echo 100 >"$R/sys/class/net/eth0.2/statistics/rx_packets"
-echo 50 >"$R/sys/class/net/eth0.2/statistics/tx_packets"
+echo 100 >"$R/sys/class/net/$LAN/statistics/rx_packets"
+echo 50 >"$R/sys/class/net/$LAN/statistics/tx_packets"
 ladder 40 FAKE_MGMT=none FAKE_PON_AFTER=0
-has 'ladder: step 2 acl-trap: 0 unicast to br0 in 15 s (none); icmp InEchos 3->3 OutEchoReps 3->3; eth0.2 rx 100->100 tx 50->50$' "$T/out"
+has 'ladder: step 2 acl-trap: 0 unicast to br0 in 15 s (none); icmp InEchos 3->3 OutEchoReps 3->3; '"$LAN"' rx 100->100 tx 50->50$' "$T/out"
 rm -rf "${R:?}/proc/net/snmp" "${R:?}/sys"
 # each step that brings management back stays, and ends the ladder
 if rg; then fixes='acl:2 vlan-off:3 vlan-4009:4 pvid-4009:5 meters:6'; else fixes='acl:2 meters:6'; fi

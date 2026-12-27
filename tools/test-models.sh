@@ -27,7 +27,7 @@ export PATH="$T/bin:$PATH"
 # make's view of a model: the -D flags odi is compiled with
 flags() { # <make variable>...
 	make -s -n -B -C "$FW/odi" FLAVOUR_STAMP= "$@" odi | tr ' ' '\n' |
-		grep -E '^-D(ODI_DEVICE|ODI_MODEL_NAME|OMCI_STOCK_SW_VERSION)=' | LC_ALL=C sort | tr '\n' ' '
+		grep -E '^-D(ODI_DEVICE|ODI_MODEL_NAME|OMCI_STOCK_SW_VERSION|ODI_LAN_DEV)=' | LC_ALL=C sort | tr '\n' ' '
 }
 
 known=
@@ -37,15 +37,15 @@ for d in "$FW"/models/*/model.conf; do
 	known="$known $m"
 	# shellcheck disable=SC2016 # expanded by the inner shell
 	vals=$(FW=$FW MODEL=$m sh -euc '. "$FW/models/model.sh"
-		echo "$MODEL_DEVICE|$MODEL_NAME|$MODEL_STOCK_VERSION|$MODEL_BOARD|$MODEL_DATAPATH|$((MODEL_ROOTFS_SIZE))|$MODEL_STOCK_KERNEL"') ||
+		echo "$MODEL_DEVICE|$MODEL_NAME|$MODEL_STOCK_VERSION|$MODEL_BOARD|$MODEL_DATAPATH|$((MODEL_ROOTFS_SIZE))|$MODEL_LAN_DEV|$MODEL_STOCK_KERNEL"') ||
 		{ bad "$m: model.conf does not load"; continue; }
-	IFS='|' read -r dev name ver board dp size kernel <<-END
+	IFS='|' read -r dev name ver board dp size lan kernel <<-END
 		$vals
 	END
 	is "$m: MODEL_DEVICE" "$dev" "$m"
 	if [ "$size" -gt 0 ] && [ -n "$kernel" ]; then ok; else bad "$m: size '$size', kernel '$kernel'"; fi
 	is "$m: make's values" "$(flags MODEL="$m")" \
-		"-DODI_DEVICE='\"$dev\"' -DODI_MODEL_NAME='\"$name\"' -DOMCI_STOCK_SW_VERSION='\"$ver\"' "
+		"-DODI_DEVICE='\"$dev\"' -DODI_LAN_DEV='\"$lan\"' -DODI_MODEL_NAME='\"$name\"' -DOMCI_STOCK_SW_VERSION='\"$ver\"' "
 	is "$m: the board files make compiles" "$(make -s -n -B -C "$FW/odi" FLAVOUR_STAMP= MODEL="$m" odi |
 		grep -o 'src/board_[^ ]*' | sort -u | tr '\n' ' ')" "src/board_$board.c "
 	if [ -n "$board" ] && [ -s "$FW/odi/src/board_$board.c" ]; then ok; else bad "$m: no board '$board'"; fi
@@ -53,6 +53,9 @@ for d in "$FW"/models/*/model.conf; do
 		grep -o 'src/dp_[^ ]*' | LC_ALL=C sort -u | tr '\n' ' ')" \
 		"$(cd "$FW/odi" && find src -name "dp_$dp.c" -o -name "dp_${dp}_*.c" | LC_ALL=C sort | tr '\n' ' ')"
 	if [ -n "$dp" ] && [ -s "$FW/odi/src/dp_$dp.c" ]; then ok; else bad "$m: no datapath '$dp'"; fi
+	# what its stock has in br0 (docs/models/<model>/management.md)
+	case $m in dfp-34x-2iy3) want=eth0.2 ;; dfp-34x-2c3) want=eth0 ;; *) want="(add the model here)" ;; esac
+	is "$m: br0's port" "$lan" "$want"
 	if [ -s "$d/keep" ]; then ok; else bad "$m: no keep list"; fi
 done
 # One odi.toml is valid on every model (docs/design/models.md): what loads,
@@ -63,7 +66,7 @@ for c in toml reg cfg import ctl sds pvid; do
 	is "$c.c: board and datapath headers it includes" \
 		"$(echo "$deps" | grep -oE '(board|datapath|dp_)[^ /]*\.h' | tr '\n' ' ')" ""
 	is "$c.c: model values it uses" \
-		"$(grep -oE 'ODI_DEVICE|ODI_MODEL_NAME|OMCI_STOCK_SW_VERSION' "$FW/odi/src/$c.c" | tr '\n' ' ')" ""
+		"$(grep -oE 'ODI_DEVICE|ODI_MODEL_NAME|OMCI_STOCK_SW_VERSION|ODI_LAN_DEV' "$FW/odi/src/$c.c" | tr '\n' ' ')" ""
 done
 is "the default model" "$(flags)" "$(flags MODEL="$(cat "$FW/models/default")")"
 

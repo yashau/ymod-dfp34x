@@ -15,6 +15,8 @@ fails=0 n=0
 # what its board does alone.
 : "${MODEL_DEVICE:?run by make}"
 rg() { [ "$MODEL_DATAPATH" = rg ]; }
+# br0's port, the LAN port's device
+LAN=${MODEL_LAN_DEV:?run by make}
 is_2iy3() { [ "$MODEL_BOARD" = 2iy3 ]; }
 if rg; then MODULE=/lib/modules/pf_rg.ko; else MODULE=/lib/modules/pf_rtk.ko; fi
 # stock's laser tool; a test's copy of it is a script for sh
@@ -98,7 +100,7 @@ exists "$T/run/config-unmounted"
 exists "$T/run/applied.toml"
 has 'run /bin/dropbearkey -t ed25519 -f ' "$T/log"
 has 'omci_app not started: identity.gpon_sn is not set' "$T/out"
-has 'bridge br0 eth0.2 mac kernel' "$T/log"
+has 'bridge br0 '"$LAN"' mac kernel' "$T/log"
 has 'mgmt 192.168.1.1/24' "$T/log"
 if rg; then
 	has '^rg rtk_rg_lanInterface_add @0=00000002 @4=00e04c86 @8=70010000 @c=c0a80101 ' "$T/log"
@@ -195,12 +197,12 @@ if is_2iy3; then want="RG,laser driver,OMCI driver,host EEPROM,OMCI,PON LED,"; f
 if [ "$order" = "$want" ]; then ok; else bad "the steps around the laser driver: $order"; fi
 has 'insmod /lib/modules/omcidrv.ko' "$T/log"
 has "^insmod $MODULE\$" "$T/log"
-has 'bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01' "$T/log"
-# br0's MAC on eth0.2 before it joins br0 (Linux 2.6.30's bridge receives
+has 'bridge br0 '"$LAN"' mac 02:aa:bb:cc:dd:01' "$T/log"
+# br0's MAC on its port before it joins br0 (Linux 2.6.30's bridge receives
 # unicast only for a port's own MAC)
-has "eth0.2's MAC 02:aa:bb:cc:dd:01 (br0's, so the bridge receives unicast to it)" "$T/out"
+has "$LAN's MAC 02:aa:bb:cc:dd:01 (br0's, so the bridge receives unicast to it)" "$T/out"
 order=$(grep -E '^(setmac|bridge) ' "$T/log" | tr '\n' ,)
-if [ "$order" = "setmac eth0.2 02:aa:bb:cc:dd:01,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01," ]; then ok; else bad "port MAC order: $order"; fi
+if [ "$order" = "setmac $LAN 02:aa:bb:cc:dd:01,bridge br0 $LAN mac 02:aa:bb:cc:dd:01," ]; then ok; else bad "port MAC order: $order"; fi
 if rg; then
 # RG, byte for byte as stock's Init_rg_api, Init_RG_ELan and
 # RTK_RG_gatewayService_add build them (dp_rg.c), for the factory-default
@@ -250,7 +252,7 @@ lacks 'ARP copy\|management pin' "$T/out"
 # service ports, the management trap, the address
 order=$(grep -E '^(write /proc/rg/|rg |set 1272[5-9] |set 12732 |set 13253 |insmod |run_tool |write /proc/lan_sds/sfp_app |bridge |write /proc/rtl8686gmac|mgmt )' "$T/log" |
 	sed 's/^set 127[23][0-9] .*/storm/; s/^mgmt .*/mgmt/' | uniq | tr '\n' ,)
-want="write /proc/rg/layer2LookupMissFlood2CPU 1,$rg_init,write /proc/rg/port_range_used_by_ps 10000 12000,write /proc/rg/proc_to_pipe 1,storm,$acls,run_tool /bin/sh /etc/scripts/rtkbosa.sh limit 60000 ms,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rg.ko,write /proc/lan_sds/sfp_app 1,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 eth0.2,$rg_lan,$rg_dns,$rg_ntp,$rg_trap,mgmt,"
+want="write /proc/rg/layer2LookupMissFlood2CPU 1,$rg_init,write /proc/rg/port_range_used_by_ps 10000 12000,write /proc/rg/proc_to_pipe 1,storm,$acls,run_tool /bin/sh /etc/scripts/rtkbosa.sh limit 60000 ms,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rg.ko,write /proc/lan_sds/sfp_app 1,bridge br0 $LAN mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 $LAN,$rg_lan,$rg_dns,$rg_ntp,$rg_trap,mgmt,"
 if [ "$order" = "$want" ]; then ok; else bad "RG order: $order"; fi
 else
 	# the switch: a rule for br0's MAC (field 1) in template 2, and one for ARP
@@ -262,10 +264,10 @@ else
 	has 'switch ACL 9: LAN port, ARP for 192.168.1.1, to the CPU' "$T/out"
 	# stock's order: storm control, omcidrv, pf_rtk, omci_app, rtkbosa. br0
 	# comes after pf_rtk, which makes its own entries for it from the kernel's
-	# network events
+	# network events, and nothing is mapped: eth0 has the LAN port
 	order=$(grep -E '^(set 1272[5-9] |set 12732 |acl |insmod |run_tool |bridge |omci_restart |write /proc/rtl8686gmac|mgmt )' "$T/log" |
 		sed 's/^set 127[23][0-9] .*/storm/; s/^mgmt .*/mgmt/; s/^omci_restart .*/omci/' | uniq | tr '\n' ,)
-	want="storm,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rtk.ko,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 eth0.2,$acls,mgmt,omci,run_tool $LASERRUN limit 60000 ms,"
+	want="storm,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rtk.ko,bridge br0 $LAN mac 02:aa:bb:cc:dd:01,$acls,mgmt,omci,run_tool $LASERRUN limit 60000 ms,"
 	if [ "$order" = "$want" ]; then ok; else bad "order: $order"; fi
 	# nothing asks for RG, which is not there
 	lacks 'rtk_rg\|^set 13[23][0-9][0-9] ' "$T/log"
@@ -675,7 +677,7 @@ fi
 lacks '^l2 add ' "$T/log"
 has 'done, 0 failures' "$T/out"
 run 0 show status
-has '^br0 port    eth0.2 ok$' "$T/out"
+has '^br0 port    '"$LAN"' ok$' "$T/out"
 lacks '^mgmt pins' "$T/out"
 run 0 probe
 lacks '^pin l2 \|^pin arp' "$T/out"
@@ -695,7 +697,7 @@ mkdir -p "$R/fake" && echo 66 >"$R/fake/lan_pvid"
 : >"$T/log"
 run 0 daemon --passes 10
 lacks '^l2 add\|^acl \|^rg \|^bridge ' "$T/log"
-lacks 'management pin\|ARP copy\|PVID changed\|eth0.2' "$T/out"
+lacks 'management pin\|ARP copy\|PVID changed\|'"$LAN" "$T/out"
 rm -f "$R/fake/lan_pvid"
 reboot
 run 0 init
@@ -1474,10 +1476,10 @@ rm -f "$R/fake/omci-l2" "$T/run/omci-l2-rules"
 reboot
 run 0 init
 run 0 show status
-has '^br0 port    eth0.2 ok$' "$T/out"
+has '^br0 port    '"$LAN"' ok$' "$T/out"
 absent "$T/run/br0-readds"
 run 0 probe
-has '^pin br0 port eth0.2: ok (brport=yes promisc=yes flags=0x1103, re-added 0 times)$' "$T/out"
+has '^pin br0 port '"$LAN"': ok (brport=yes promisc=yes flags=0x1103, re-added 0 times)$' "$T/out"
 if rg; then
 	# what omci_app wrote to RG, when RG has the file: absent here, as on
 	# the 2IY3; another error is unreadable
@@ -1498,47 +1500,47 @@ fi
 # gone before the daemon's first pass: added back at once
 : >"$R/fake/brport-gone"
 run 0 show status
-has '^br0 port    eth0.2 missing$' "$T/out"
+has '^br0 port    '"$LAN"' missing$' "$T/out"
 : >"$T/log"
 run 0 daemon --passes 1
-has '^bridge br0 eth0.2 mac 00:e0:4c:86:70:01$' "$T/log"
+has '^bridge br0 '"$LAN"' mac 00:e0:4c:86:70:01$' "$T/log"
 lacks '^setmac ' "$T/log"
-has '^odi daemon: uptime [0-9]*\.[0-9][0-9] s: eth0.2 had left br0, so the stick.s address did not answer; added it back (time 1 since boot): eth0.2 brport=yes promisc=yes \[reassert@1187710599 what="br0Port" count="1"\]$' "$T/out"
+has '^odi daemon: uptime [0-9]*\.[0-9][0-9] s: '"$LAN"' had left br0, so the stick.s address did not answer; added it back (time 1 since boot): '"$LAN"' brport=yes promisc=yes \[reassert@1187710599 what="br0Port" count="1"\]$' "$T/out"
 absent "$R/fake/brport-gone"
 has '^1$' "$T/run/br0-readds"
 run 0 show status
-has '^br0 port    eth0.2 ok (re-added 1 time)$' "$T/out"
+has '^br0 port    '"$LAN"' ok (re-added 1 time)$' "$T/out"
 # there: nothing done
 : >"$T/log"
 run 0 daemon --passes 5
 lacks '^bridge \|^setmac ' "$T/log"
-lacks 'eth0.2' "$T/out"
-# eth0.2's MAC is no longer br0's: set back before the add, or br0
+lacks "$LAN" "$T/out"
+# The port's MAC is no longer br0's: set back before the add, or br0
 # would stop receiving unicast (dp_rg.c)
-mkdir -p "$R/sys/class/net/eth0.2"
-echo 02:00:00:00:00:99 >"$R/sys/class/net/eth0.2/address"
+mkdir -p "$R/sys/class/net/$LAN"
+echo 02:00:00:00:00:99 >"$R/sys/class/net/$LAN/address"
 : >"$R/fake/brport-gone"
 : >"$T/log"
 run 0 daemon --passes 1
-has "^odi daemon: eth0.2's MAC 02:00:00:00:00:99 is not br0's (00:e0:4c:86:70:01): set to br0's$" "$T/out"
-has '^setmac eth0.2 00:e0:4c:86:70:01$' "$T/log"
-if grep -n '^setmac eth0.2\|^bridge br0 eth0.2' "$T/log" | head -1 | grep -q setmac; then ok; else bad "eth0.2's MAC is set before the add"; cat "$T/log" >&2; fi
-has '(time 2 since boot): eth0.2 brport=yes promisc=yes ' "$T/out"
+has "^odi daemon: $LAN's MAC 02:00:00:00:00:99 is not br0's (00:e0:4c:86:70:01): set to br0's$" "$T/out"
+has '^setmac '"$LAN"' 00:e0:4c:86:70:01$' "$T/log"
+if grep -n '^setmac '"$LAN"'\|^bridge br0 '"$LAN" "$T/log" | head -1 | grep -q setmac; then ok; else bad "$LAN's MAC is set before the add"; cat "$T/log" >&2; fi
+has '(time 2 since boot): '"$LAN"' brport=yes promisc=yes ' "$T/out"
 rm -rf "${R:?}/sys"
 # the add fails: said at the 1st, 2nd and 4th failure, show status says
 # the port is missing
 : >"$R/fake/brport-gone"
 : >"$T/log"
 FAKE_ADDIF_FAIL=1 run 0 daemon --passes 4
-if [ "$(grep -c '^bridge br0 eth0.2 ' "$T/log")" = 4 ]; then ok; else bad "want 4 tries"; cat "$T/log" >&2; fi
-if [ "$(grep -c 'eth0.2 is not a port of br0 and could not be added back: add the port: Invalid argument' "$T/out")" = 3 ]; then ok; else bad "want 3 failure lines"; cat "$T/out" >&2; fi
+if [ "$(grep -c "^bridge br0 $LAN " "$T/log")" = 4 ]; then ok; else bad "want 4 tries"; cat "$T/log" >&2; fi
+if [ "$(grep -c "$LAN is not a port of br0 and could not be added back: add the port: Invalid argument" "$T/out")" = 3 ]; then ok; else bad "want 3 failure lines"; cat "$T/out" >&2; fi
 has '(4 failed tries)$' "$T/out"
 run 0 show status
-has '^br0 port    eth0.2 missing (re-added 2 times)$' "$T/out"
+has '^br0 port    '"$LAN"' missing (re-added 2 times)$' "$T/out"
 # back, but not promiscuous: said
 : >"$T/log"
 FAKE_NOPROMISC=1 run 0 daemon --passes 1
-has '^odi daemon: eth0.2 is back in br0 but not promiscuous (flags 0x1003)$' "$T/out"
+has '^odi daemon: '"$LAN"' is back in br0 but not promiscuous (flags 0x1003)$' "$T/out"
 # omci_app's delif while the daemon runs (its first pass, over once
 # run/attention is there, finds the port): added back within a pass
 : >"$T/log"
@@ -1558,9 +1560,9 @@ done
 sleep 0.3 # passes in which it must not be added again
 kill $dpid
 wait $dpid
-has 'added it back (time 4 since boot): eth0.2 brport=yes promisc=yes ' "$T/out"
+has 'added it back (time 4 since boot): '"$LAN"' brport=yes promisc=yes ' "$T/out"
 absent "$R/fake/brport-gone"
-if [ "$(grep -c '^bridge br0 eth0.2 ' "$T/log")" = 1 ]; then ok; else bad "want 1 re-add"; cat "$T/log" >&2; fi
+if [ "$(grep -c "^bridge br0 $LAN " "$T/log")" = 1 ]; then ok; else bad "want 1 re-add"; cat "$T/log" >&2; fi
 # signal without sync: CDR reset every 2 s, logged once per episode
 FAKE_NOSYNC=1 run 0 daemon --passes 4
 has 'resetting the SerDes CDR' "$T/out"
@@ -2381,26 +2383,26 @@ has 'done, 1 failure$' "$T/out"
 has 'gpio pin 13 databit 0' "$T/log"
 rm -f "$T/cfg/odi.toml"
 
-# -- eth0.2's MAC: identity.mac "auto" takes the stock XML's ELAN_MAC_ADDR
-# for eth0.2 as for br0; none known, neither is set; a refused set is
+# -- br0's port's MAC: identity.mac "auto" takes the stock XML's ELAN_MAC_ADDR
+# for it as for br0; none known, neither is set; a refused set is
 # counted and the bridge still made
 reboot
 printf '[identity]\ngpon_sn = "ABCD12345678"\n' >"$T/cfg/odi.toml"
 printf '<Config_Information_File_8671>\n<Dir Name="HW_MIB_TABLE">\n\t<Value Name="ELAN_MAC_ADDR" Value="02AABBCCDD07"/>\n</Dir>\n</Config_Information_File_8671>\n' >"$T/cfg/lastgood_hs.xml"
 run 0 init
 order=$(grep -E '^(setmac|bridge) ' "$T/log" | tr '\n' ,)
-if [ "$order" = "setmac eth0.2 02:aa:bb:cc:dd:07,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:07," ]; then ok; else bad "port MAC with auto: $order"; fi
+if [ "$order" = "setmac $LAN 02:aa:bb:cc:dd:07,bridge br0 $LAN mac 02:aa:bb:cc:dd:07," ]; then ok; else bad "port MAC with auto: $order"; fi
 reboot
 FAKE_SETMAC_FAIL=1 run 1 init
-has "eth0.2's MAC: set the MAC: Device or resource busy; failed" "$T/out"
-has 'bridge br0 eth0.2 mac 02:aa:bb:cc:dd:07' "$T/log"
+has "$LAN's MAC: set the MAC: Device or resource busy; failed" "$T/out"
+has 'bridge br0 '"$LAN"' mac 02:aa:bb:cc:dd:07' "$T/log"
 has 'mgmt 192.168.1.1/24' "$T/log"
 has 'done, 1 failure$' "$T/out"
 reboot
 rm -f "$T/cfg/lastgood_hs.xml"
 run 0 init
 lacks '^setmac ' "$T/log"
-has 'bridge br0 eth0.2 mac kernel' "$T/log"
+has 'bridge br0 '"$LAN"' mac kernel' "$T/log"
 rm -f "$T/cfg/odi.toml"
 
 echo "boot: $n checks, $fails failed"

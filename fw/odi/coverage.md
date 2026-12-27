@@ -274,7 +274,7 @@ do not edit. Method, SerDes tables, batches and decisions:
 | 2iy3 | proc | SerDes mirror, debug | /proc/lan_sds/mirror |
 | both | proc | kernel default, stock never writes it; a wrong value reboot-loops the stick | /proc/watchdog/kick_wdg_time |
 | both | proc | as kick_wdg_time | /proc/watchdog/wdg_timeout |
-| both | proc | fixed: odi init writes "0 eth0.2" | /proc/rtl8686gmac/dev_port_mapping |
+| both | proc | fixed: odi init writes "0 eth0.2" on the 2IY3, nothing on the 2C3 | /proc/rtl8686gmac/dev_port_mapping |
 | both | proc | fixed: odi init writes 0 as startup does; LEDs only (2IY3 kernel 80007efc: 2 and 3 are the firmware upgrade's) | /proc/power_flag |
 | both | proc | PON_MODE 3 (fibre ethernet) only | /proc/fiber_mode |
 | both | proc | factory reset trigger: gone deliberately | /proc/load_default |

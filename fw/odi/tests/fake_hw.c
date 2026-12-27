@@ -679,9 +679,9 @@ static long root_file(const char *path, char *buf, unsigned long cap)
 	return n;
 }
 
-/* eth0.2 is a port of br0 unless ODI_FAKE_ROOT/fake/brport-gone is
- * there: what omci_app's `brctl delif br0 eth0.2` leaves (a test makes
- * the file, even while odi daemon runs); fk_bridge adding eth0.2 back
+/* The LAN port's device is a port of br0 unless ODI_FAKE_ROOT/fake/brport-gone
+ * is there: what omci_app's `brctl delif br0 eth0.2` leaves on the 2IY3 (a
+ * test makes the file, even while odi daemon runs); fk_bridge adding it back
  * removes it. */
 static int brport_gone(void)
 {
@@ -756,12 +756,12 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 		s = "1\n";
 	else if (!strcmp(path, "/sys/class/net/br0/address") ||
 		 !strcmp(path, "/sys/class/net/eth0/address") ||
-		 !strcmp(path, "/sys/class/net/eth0.2/address")) /* the kernel's MAC */
+		 !strcmp(path, "/sys/class/net/" ODI_LAN_DEV "/address")) /* the kernel's MAC */
 		s = "00:e0:4c:86:70:01\n";
-	else if (!strcmp(path, "/sys/class/net/br0/brif/eth0.2/port_no"))
+	else if (!strcmp(path, "/sys/class/net/br0/brif/" ODI_LAN_DEV "/port_no"))
 		s = brport_gone() ? NULL : "0x1\n";
 	/* a bridge port is promiscuous ($FAKE_NOPROMISC: it is not) */
-	else if (!strcmp(path, "/sys/class/net/eth0.2/flags"))
+	else if (!strcmp(path, "/sys/class/net/" ODI_LAN_DEV "/flags"))
 		s = brport_gone() || getenv("FAKE_NOPROMISC") ? "0x1003\n" : "0x1103\n";
 	else if (!strcmp(path, "/etc/omci_mib.cfg"))
 		s = "# image omci_mib.cfg\n";
@@ -1211,7 +1211,7 @@ static int fk_bridge(void *ctx, const char *br, const char *port, const unsigned
 		snprintf(err, cap, "add the port: %s", strerror(EINVAL));
 		return -1;
 	}
-	if (root && !strcmp(br, "br0") && !strcmp(port, "eth0.2")) {
+	if (root && !strcmp(br, "br0") && !strcmp(port, ODI_LAN_DEV)) {
 		snprintf(p, sizeof(p), "%s/fake/brport-gone", root);
 		(void)unlink(p);
 	}

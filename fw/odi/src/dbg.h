@@ -133,7 +133,7 @@ void dbg_run_end(struct dbg_run *r);
  * (accepted frames, filtering) and ACL state, the whole VLAN table of
  * the switch and of the engine as ranges of equal VLANs, every share
  * meter as each has it, and the switch ACL entries in use.
- * counters: one line, the O5 capture's 1 s counters (eth0.2 and br0
+ * counters: one line, the O5 capture's 1 s counters (br0's port and br0
  * rx/tx, the LAN and CPU ports' in/out/drops, ICMP echoes in and
  * replies out). */
 int cmd_debug_probe(int argc, char **argv);

@@ -157,7 +157,7 @@ static const char *u32s(int rc, uint32_t v, char *b, size_t cap)
 	return num(rc ? -1 : (long long)v, b, cap);
 }
 
-/* ---- counters: /proc/net/snmp's ICMP echoes, eth0.2's packets ---- */
+/* ---- counters: /proc/net/snmp's ICMP echoes, br0's port's packets ---- */
 
 /* A value of the Icmp lines of /proc/net/snmp (a header line, then a
  * value line), -1 when unreadable. */
@@ -216,8 +216,8 @@ static void counters(const struct hw *h, long long *echos, long long *replies, l
 	snmp[n > 0 ? n : 0] = 0;
 	*echos = icmp_field(snmp, "InEchos");
 	*replies = icmp_field(snmp, "OutEchoReps");
-	*rx = file_num(h, "/sys/class/net/eth0.2/statistics/rx_packets");
-	*tx = file_num(h, "/sys/class/net/eth0.2/statistics/tx_packets");
+	*rx = file_num(h, "/sys/class/net/" ODI_LAN_DEV "/statistics/rx_packets");
+	*tx = file_num(h, "/sys/class/net/" ODI_LAN_DEV "/statistics/tx_packets");
 }
 
 /* ---- the steps: apply (1 changed, 0 nothing to change, -1 failed:
@@ -641,7 +641,7 @@ static void judge(const struct ctx *c)
 	ok = l->uni > 0 || (l->echos >= 0 && e > l->echos);
 	say(l, c->o,
 	    "step %d %s: %u unicast to br0 in %d s (%s); icmp InEchos %s->%s OutEchoReps "
-	    "%s->%s; eth0.2 rx %s->%s tx %s->%s",
+	    "%s->%s; " ODI_LAN_DEV " rx %s->%s tx %s->%s",
 	    l->step + 1, step_name[l->step], l->uni, l->now - l->t_step, ok ? "resumed" : "none",
 	    num(l->echos, a[0], 24), num(e, a[1], 24), num(l->replies, a[2], 24), num(r, a[3], 24),
 	    num(l->rx, a[4], 24), num(rx, a[5], 24), num(l->tx, a[6], 24), num(tx, a[7], 24));

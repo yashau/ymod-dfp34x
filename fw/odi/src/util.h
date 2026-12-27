@@ -38,7 +38,7 @@ enum {
 	P_BOOTS,       /* config dir: boots in a row that were not healthy (safe.h) */
 	P_SAFE,        /* run dir: this boot is in safe mode; holds the reason */
 	P_RGLAN,       /* run dir: what odi added to the engine for management (dp_*.c) */
-	P_BRREADD,     /* run dir: eth0.2 added back to br0 since boot (pin.h) */
+	P_BRREADD,     /* run dir: its port added back to br0 since boot (pin.h) */
 	P_L2RULES,     /* run dir: the OLT's upstream rules for the LAN port (l2hint.h) */
 	P_L2BASE,      /* run dir: the rules the OLT was last seen to settle on (l2hint.h) */
 	P_SFPAPP,      /* run dir: odi daemon's count of messages for user app 5 */

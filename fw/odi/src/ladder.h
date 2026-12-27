@@ -4,7 +4,7 @@
  * which one brings it back. Only in a debug build (make DEBUG=1), like
  * dbg.h; the daemon calls it every pass. Off unless <config
  * dir>/odi-debug/ladder exists: the loss it was made for turned out to
- * be stock's mib_EthUni.so taking eth0.2 out of br0, which none of its
+ * be stock's mib_EthUni.so taking the 2IY3's eth0.2 out of br0, which none of its
  * steps touches, so it is kept only for a loss of another kind.
  *
  * Armed once the PON reached O5 and br0 has received unicast to
@@ -14,7 +14,7 @@
  * ICMP echo request in /proc/net/snmp) for LADDER_QUIET s. Then, one
  * step at a time: the change, with the state it touches before and
  * after; LADDER_WAIT s; whether unicast to br0 came back, with the ICMP
- * echo counters and eth0.2's packet counters; a step that did not help
+ * echo counters and br0's port's packet counters; a step that did not help
  * is undone before the next. The first step that helps stays and ends
  * the ladder ("ladder: step N restored management"); so does the last
  * one failing. The steps touch only the LAN port, the CPU port and the

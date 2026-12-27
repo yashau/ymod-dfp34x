@@ -272,7 +272,7 @@ gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no unicast to br0 (link up, 3 other frames)$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
-# unicast, but to another MAC (a bridge port's, as when eth0.2 and br0
+# unicast, but to another MAC (a bridge port's, as when the port and br0
 # differ): it doesn't count either
 boot
 daemon_up

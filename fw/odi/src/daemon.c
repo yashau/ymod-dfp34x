@@ -4,7 +4,7 @@
  *   always      log sources in, lines out to log.targets (logd.h), DNS
  *               and SNTP replies
  *   every 1 s   NTP: a query that is due (sntp.h); DNS timeouts
- *   every 1 s   br0's port (pin.h): eth0.2 added back to br0 when
+ *   every 1 s   br0's port (pin.h): added back to br0 when
  *               omci_app's mib_EthUni took it out (the OLT set the
  *               PPTP UNI to bridged), with br0's MAC; said with the
  *               uptime, counted for show status
@@ -118,7 +118,7 @@ struct dstate {
 	long long sds_step_ms; /* and when the state in it began */
 	int sds_unkept;        /* odi.sds: its last write failed */
 	long long tick_ms; /* 0 under --passes: no real waits */
-	int port_fails;    /* failed adds of eth0.2 to br0 in a row */
+	int port_fails;    /* failed adds of br0's port in a row */
 #ifdef ODI_DP_PORT_CHECK
 	int port_bad;    /* pass_port: tries in a row that did not help */
 	int port_unread; /* its last check could not read */
@@ -1162,7 +1162,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 		if (k > 0)
 			ev_stat.reasserts[RA_BR0PORT]++;
 		at_set(AT_BR0PORT, k < 0,
-		       PIN_PORT
+		       ODI_LAN_DEV
 		       " is not a port of br0 and cannot be added back: the stick's address "
 		       "does not answer; odi tries every second");
 		if (n % 2 == 0) {
