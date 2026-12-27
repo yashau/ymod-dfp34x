@@ -69,7 +69,7 @@ What differs:
 9. Four of the 2IY3's seven byte patches have a 2C3 counterpart. The faults the
    other three fix, and the pvid half of `libomci-mib`, are not in its files
    ([its patches](../models/dfp-34x-2c3/patches.md)).
-10. Stock's `br0` has `eth0`, the 2IY3's `eth0.2`. yMod uses `eth0.2` on both
+10. `br0`'s port is `eth0`, the 2IY3's `eth0.2`, in stock and in yMod
     ([why](../models/dfp-34x-2c3/management.md#br0s-port)).
 
 ### SerDes modes

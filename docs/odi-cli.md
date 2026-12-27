@@ -146,7 +146,7 @@ All `show` commands are read-only, except `counters --clear`.
 | `host port` | whether the host port's MAC is forced, and to what |
 | `management` | `management.address` on `br0` or `br0.<vlan>` |
 | `mac table` | the learning limit on the LAN port (RG's on the 2IY3) |
-| `br0 port` | whether `eth0.2` is in `br0`, and how often `odi daemon` put it back ([br0's port](design/management.md#br0s-port)) |
+| `br0 port` | whether the LAN port (`eth0.2`; the 2C3: `eth0`) is in `br0`, and how often `odi daemon` put it back ([br0's port](design/management.md#br0s-port)) |
 | `vlan` | `vlan.mode`, and the upstream VLAN rule the OLT set for the LAN port |
 | `pvid` | only in `vlan.mode = "pvid"`: the VID in use and where it came from, see below |
 | `ext-vlan` | this and the next three: the model's [patched binaries](models/dfp-34x-2iy3/patches.md) (2IY3). The OLT's ME 171 attach: `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
