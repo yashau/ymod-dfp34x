@@ -29,7 +29,8 @@
  *                pf_rtk.ko way)
  *   4 vlan-4009  port 0 an untagged member of VLAN 4009, the CPU port a
  *                member (diagnostic)
- *   5 pvid-4009  port 0's PVID back to 4009 (diagnostic)
+ *   5 pvid-4009  port 0's PVID back to 4009 (diagnostic); 4 and 5 only with an
+ *                engine that has that VLAN (dp_dbg_lan_vlan)
  *   6 meters     port 0's storm control off, every share meter at
  *                rate 0 at the maximum (diagnostic)
  *

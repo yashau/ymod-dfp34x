@@ -47,7 +47,8 @@ int dp_flood_start(const struct hw *h, FILE *o);
  * returns the number of steps that failed. */
 int dp_mgmt_change(const struct hw *h, const struct cfg *c, int vlan, const char *pfx, FILE *o);
 /* The management trap: frames from the LAN port to br0's MAC go to the
- * CPU, whatever the OLT's rules do. Added again when it is gone: 0 it is
+ * CPU, whatever the OLT's rules do. Added again when it is gone, as is
+ * anything else for management that OMCI undoes in this engine: 0 it is
  * there (or off), 1 added again, -1 br0's MAC unknown or the add
  * failed. dp_mgmt_present() (the debug build's ladder) only looks: 1
  * there, 0 not, -1 off or br0's MAC unknown. */
@@ -63,6 +64,23 @@ int dp_learn_apply(const struct cfg *from, const struct cfg *to, const struct rt
  * can change it), else 0; -1 if it can't be read.
  * dp_learn_apply(cfg_defaults(), c, ...) sets it again. */
 int dp_learn_drift(const struct cfg *c, const struct rtio *ro);
+/* ODI_DP_STORM_CHECK (the Makefile): an engine that clears odi's storm
+ * meters itself. They are written again, whatever
+ * switch.enforce_storm_control says: 0 they are as c has them, 1 written
+ * again, -1 not read or not written. */
+#ifdef ODI_DP_STORM_CHECK
+int dp_storm_check(const struct hw *h, const struct cfg *c, FILE *o);
+#endif
+/* ODI_DP_PORT_CHECK (the Makefile): an engine that lets the OLT turn the
+ * host port off. Reads alone: 0 in order, or pon.link_drop has it off; what
+ * is wrong with it, for port_on() (apply.h) to put right; -1 not read. */
+#ifdef ODI_DP_PORT_CHECK
+enum {
+	DP_PORT_NOLINK = 1, /* on, but its MAC is forced without a link */
+	DP_PORT_OFF = 2
+};
+int dp_port_check(const struct hw *h, FILE *o);
+#endif
 
 /* ---- output (show.h has the helpers the shared part uses too) ---- */
 
@@ -87,6 +105,9 @@ void dp_state(const struct hw_ro *h, FILE *out);
 /* 1: odi-debug/ holds the file that keeps the engine off, so odi init
  * did not set it up and nothing may be asked of it. */
 int dp_dbg_off(void);
+/* 1 if the engine keeps its LAN interface in a VLAN of its own, which the
+ * ladder's steps 4 and 5 put back; 0: it has none, and they do nothing. */
+int dp_dbg_lan_vlan(void);
 /* The ladder's rule: frames from the LAN port to mac go to the CPU, ahead
  * of every other rule. add: 0 and its id, or -1 and why in err. present: 1
  * if the rule at id is it. del: 0, or -1 and why. */

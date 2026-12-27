@@ -29,6 +29,12 @@ int dp_dbg_off(void)
 	snprintf(p, sizeof(p), "%s/" DBG_DIR "/skip-rg", odi_path(P_CFGDIR));
 	return stat(p, &st) == 0;
 }
+
+/* 4009, rg_lan_set's. */
+int dp_dbg_lan_vlan(void)
+{
+	return 1;
+}
 #endif
 
 /* RG (the Realtek "Rome Gateway" engine in this kernel) decides what
