@@ -164,7 +164,8 @@ if [ -f "$T/delif-at" ] && [ "\$now" -ge "\$(cat "$T/delif-at")" ]; then
 fi
 EOF
 # dmesg: a line that looks like trouble, the bridge's line among OMCI's
-# floods, a long line, RG's failed share meter reads, then the ring: one more line
+# floods, a long line, RG's failed share meter reads (3: not the boot's
+# number, 2, which the files' names and notes have), then the ring: one more line
 # per call, after what was written to the kernel log (DEBUG_KMSG is the
 # ring) and what the fake omcidrv printk()ed; with dmesg.full, a full
 # kernel ring: only the last 6 lines, the count never moving
@@ -184,7 +185,7 @@ echo "[0.7] wanif[0]: vid=66, pri=0, type=1, service=1, isBinding=0, netIfIdx=0,
 echo "[0.8] UNI ports: 0 3"
 echo "[0.8]          TagVID: 0x42"
 echo "[0.9] $long that is $(head -c 200 /dev/zero | tr '\0' 'x')"
-$(! rg || for t in 0.95 0.96; do echo "echo '[$t] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED'"; done)
+$(! rg || for t in 0.95 0.96 0.97; do echo "echo '[$t] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED'"; done)
 sed 's/^<[0-9]>//' "$T/ring"
 EOF
 # head: omcidrv's /proc/omci/l2 answers its reader with nothing and
@@ -447,7 +448,7 @@ if [ "$c" = 2 ]; then ok; else bad "eth0.2's change in $c dumps, want 2 (+10 and
 lacks '^[-+] vlan ' "$O2"
 # the kernel log at +0 and +10 s: the bridge's lines, not OMCI's floods,
 # each cut at 120 bytes
-c=$(grep -c '^-- kmsg (bridge, eth0, ports, rg; last 12):$' "$O2")
+c=$(grep -c '^-- kmsg (bridge, eth0, ports, the switch driver; last 12):$' "$O2")
 if [ "$c" = 2 ]; then ok; else bad "kernel log in $c dumps, want 2"; fi
 has '^kmsg \[0.6\] br0: port 1(eth0.2) entering disabled state$' "$O2"
 has '^kmsg \[0.5\] eth0: link up 1000$' "$O2"
@@ -457,7 +458,7 @@ lacks 'UNI ports' "$O2"
 lacks 'TagVID' "$O2"
 lacks 'kernel line' "$O2"
 # RG's failed share meter reads: only counted, here or anywhere
-c=$(grep -c '^kmsg: 2 RT_ERR_RG_SHAREMETER_GET_FAILED lines in the ring, left out$' "$O2")
+c=$(grep -c '^kmsg: 3 RT_ERR_RG_SHAREMETER_GET_FAILED lines in the ring, left out$' "$O2")
 if rg; then want=2; else want=0; fi
 if [ "$c" = $want ]; then ok; else bad "share meter count line in $c dumps, want $want"; fi
 lacks '^kmsg .*SHAREMETER' "$O2"
@@ -520,10 +521,7 @@ if [ "$size" -le 20480 ]; then ok; else bad "pon-2.log is $size bytes, cap 20480
 absent "$D/pon-1.log"
 # the host link up at 330 s: noted, a snapshot at once and the regular
 # ones after it into link-2.log, with the network path; none before it
-# (without RG its kmsg_o5 has overwritten the boot number in that line: the
-# name in it is wrong, the file is not)
-if rg; then n2=2; else n2='[0-9]*'; fi
-has "\] debug.sh: host up (port up, SerDes status 0x00000111): snapshots into link-$n2.log from now\$" "$D/boot-2.log"
+has '\] debug.sh: host up (port up, SerDes status 0x00000111): snapshots into link-2.log from now$' "$D/boot-2.log"
 c=$(grep -c 'debug.sh: host up' "$D/boot-2.log")
 if [ "$c" = 1 ]; then ok; else bad "host link noted $c times, want 1"; fi
 has '^== \[330.00\] snapshot$' "$L2"
@@ -648,15 +646,12 @@ lacks 'cap reached' "$O5"
 size=$(wc -c < "$O5")
 if [ "$size" -le 20480 ]; then ok; else bad "pon-$n5.log is $size bytes, cap 20480"; fi
 
-# -- without RG nothing of it is in any file, but debug.sh's own two lines: that
-# there is no /proc/rg, and the name of its kernel log filter
+# -- without RG nothing of it is in any file
 if ! rg; then
 	for f in "$D"/*; do
 		case $f in *.gz) gzip -dc "$f" ;; *) cat "$f" ;; esac
 	done > "$T/all"
-	has "^rg: no $P/rg\$" "$T/all"
-	grep -v -e "^rg: no $P/rg\$" -e '^-- kmsg (bridge, eth0, ports, rg; last 12):$' "$T/all" > "$T/all.rg"
-	lacks '[Rr][Gg][- _:]\|[^a-z]rg[^a-z]\|RT_ERR_RG\|4009' "$T/all.rg"
+	lacks '[Rr][Gg][- _:]\|[^a-z]rg[^a-z]\|RT_ERR_RG\|4009' "$T/all"
 fi
 
 # -- bad usage

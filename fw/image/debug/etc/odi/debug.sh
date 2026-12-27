@@ -201,8 +201,6 @@ state() {
 		for k in layer2LookupMissFlood2CPU proc_to_pipe port_range_used_by_ps; do
 			echo "rg $k=$(head -c 64 "$P/rg/$k" 2>/dev/null | tr '\n' ' ')"
 		done
-	else
-		echo "rg: no $P/rg"
 	fi
 }
 
@@ -265,16 +263,17 @@ kmsg_new() { # <first: 1 or 0>
 # floods push it out of the kernel's ring): without the floods (wanif[]
 # lines and pf_rg's rule dumps) and RG's failed share meter reads (only
 # counted), only the lines about the bridge, eth0, ports and RG; the last
-# KMSG_LINES, each cut at KMSG_COLS.
+# KMSG_LINES, each cut at KMSG_COLS. (shm_n: the caller's n is the boot
+# number.)
 kmsg_o5() {
-	echo "-- kmsg (bridge, eth0, ports, rg; last $KMSG_LINES):"
+	echo "-- kmsg (bridge, eth0, ports, the switch driver; last $KMSG_LINES):"
 	dmesg > "$TMPF.k5" 2>/dev/null
 	grep -v "$SHM" "$TMPF.k5" |
 		grep -vE 'wanif\[|UNI (ports|action)|(TagVID|TagPri|IntrPri|S Bit|C Bit|TOS/TC/GEMIDX|EtherType): |stream action|====|####|Application ID|usCf\[|cfArrIdx|gem flow|odi-debug: omci' |
 		grep -E 'br0:|eth0|port|entering|[Rr][Gg]' | tail -n "$KMSG_LINES" |
 		cut -c 1-"$KMSG_COLS" | sed 's/^/kmsg /'
-	n=$(grep -c "$SHM" "$TMPF.k5")
-	[ "$n" = 0 ] || echo "kmsg: $n $SHM lines in the ring, left out"
+	shm_n=$(grep -c "$SHM" "$TMPF.k5")
+	[ "$shm_n" = 0 ] || echo "kmsg: $shm_n $SHM lines in the ring, left out"
 	rm -f "$TMPF.k5"
 }
 
