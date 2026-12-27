@@ -17,3 +17,10 @@ if [ -z "$MODEL_DIR" ]; then
 fi
 # shellcheck source=/dev/null # the model picked at run time
 . "$MODEL_DIR/model.conf"
+
+# The debug image's /etc/odi/debug.sh: fw/image/debug's, which names the
+# 2IY3's port of br0, with this model's.
+model_debug_sh() {
+	sed -e "s,/class/net/eth0\.2/,/class/net/$MODEL_LAN_DEV/," -e "s/ eth0\.2 brport=/ $MODEL_LAN_DEV brport=/" \
+		"$FW/image/debug/etc/odi/debug.sh"
+}

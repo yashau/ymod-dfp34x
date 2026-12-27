@@ -17,9 +17,10 @@ FW=$(cd "$(dirname "$0")/.." && pwd)
 rg() { [ "$MODEL_DATAPATH" = rg ]; }
 [ $# -eq 1 ] || { echo "usage: $0 <debug odi-host>" >&2; exit 2; }
 ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
-DBG=$FW/image/debug/etc/odi/debug.sh
+# br0's port, the LAN port's device
+LAN=$MODEL_LAN_DEV
 T=$(mktemp -d "${TMPDIR:-/var/tmp}/test-debug.XXXXXX") || exit 1
-P=$T/proc R=$T/root D=$T/cfg/odi-debug
+P=$T/proc R=$T/root D=$T/cfg/odi-debug DBG=$T/debug.sh
 fails=0 n=0
 # edit the guard state as its writers do: under its lock (src/guard.c)
 gedit() { flock "$T/run/trial-guard.lock" sed -i "$1" "$T/run/trial-guard"; }
@@ -52,6 +53,15 @@ fi
 for f in etc/init.d/rcS etc/inittab; do
 	if grep -q /etc/odi/debug.sh "$FW/image/debug/$f"; then ok; else bad "debug $f never calls debug.sh"; fi
 done
+
+# -- the image's debug.sh: the shared one, with the model's port of br0
+model_debug_sh > "$DBG"
+has "^	echo \"br0 ports=\$bs_n $LAN brport=" "$DBG"
+if [ "$LAN" = eth0.2 ]; then
+	if cmp -s "$DBG" "$FW/image/debug/etc/odi/debug.sh"; then ok; else bad "debug.sh is not the shared one"; fi
+else
+	lacks 'class/net/eth0\.2/\|eth0\.2 brport' "$DBG"
+fi
 
 # -- a fake stick: odi-host's fake root, a /proc for debug.sh, and stubs for
 # the programs it runs. The stub sleep moves the fake uptime on instead of
@@ -119,11 +129,11 @@ for d in eth0 eth0.2 br0; do
 		echo 5 > "$T/sys/class/net/$d/statistics/$k"
 	done
 done
-echo 00:00:00:01:00:02 > "$T/sys/class/net/eth0.2/address"
-echo 70 > "$T/sys/class/net/eth0.2/statistics/rx_packets"
-# eth0.2 br0's port (PROMISC, 0x100) until it leaves at 255 s (the sleep stub)
-mkdir -p "$T/sys/class/net/br0/brif/eth0.2" "$T/sys/class/net/eth0.2/brport"
-echo 0x1103 > "$T/sys/class/net/eth0.2/flags"
+echo 00:00:00:01:00:02 > "$T/sys/class/net/$LAN/address"
+echo 70 > "$T/sys/class/net/$LAN/statistics/rx_packets"
+# br0's port (PROMISC, 0x100) until it leaves at 255 s (the sleep stub)
+mkdir -p "$T/sys/class/net/br0/brif/$LAN" "$T/sys/class/net/$LAN/brport"
+echo 0x1103 > "$T/sys/class/net/$LAN/flags"
 echo 255 > "$T/delif-at"
 cat > "$P/net/snmp" <<'EOF'
 Ip: Forwarding DefaultTTL InReceives InHdrErrors InAddrErrors ForwDatagrams InUnknownProtos InDiscards InDelivers OutRequests
@@ -157,10 +167,10 @@ if [ -f "$T/pon-seq" ]; then
 elif [ "\$now" -ge 250 ]; then
 	echo 5 > "$R/fake/pon_state"
 fi
-# with delif-at: eth0.2 leaves br0 then (stock's mib_EthUni.so at O5)
+# with delif-at: the port leaves br0 then (stock's mib_EthUni.so at O5)
 if [ -f "$T/delif-at" ] && [ "\$now" -ge "\$(cat "$T/delif-at")" ]; then
-	rm -rf "$T/sys/class/net/br0/brif/eth0.2" "$T/sys/class/net/eth0.2/brport"
-	echo 0x1003 > "$T/sys/class/net/eth0.2/flags"
+	rm -rf "$T/sys/class/net/br0/brif/$LAN" "$T/sys/class/net/$LAN/brport"
+	echo 0x1003 > "$T/sys/class/net/$LAN/flags"
 fi
 EOF
 # dmesg: a line that looks like trouble, the bridge's line among OMCI's
@@ -180,7 +190,7 @@ if [ -f "$T/dmesg.full" ]; then
 	exit 0
 fi
 echo "[0.5] eth0: link up 1000"
-echo "[0.6] br0: port 1(eth0.2) entering disabled state"
+echo "[0.6] br0: port 1($LAN) entering disabled state"
 echo "[0.7] wanif[0]: vid=66, pri=0, type=1, service=1, isBinding=0, netIfIdx=0, isRuleCfg=1"
 echo "[0.8] UNI ports: 0 3"
 echo "[0.8]          TagVID: 0x42"
@@ -435,22 +445,22 @@ has '^== \[260.00\] pon dump +10 s$' "$O2"
 has '^== \[280.00\] pon dump +30 s$' "$O2"
 c=$(grep -c '^== \[' "$O2")
 if [ "$c" = 3 ]; then ok; else bad "$c pon dumps, want 3"; fi
-# the later two as what changed: eth0.2 out of br0 at 255 s
+# the later two as what changed: the port out of br0 at 255 s
 c=$(grep -c '^-- changed since the first dump:$' "$O2")
 if [ "$c" = 2 ]; then ok; else bad "$c pon dumps as changes, want 2"; fi
 if rg; then vlans='vlan 2-4095: member=0x9 untag=0x0 fid=1'; else vlans='vlan 0-4095: member=0x0 untag=0x0 fid=0'; fi
 c=$(grep -c "^$vlans\$" "$O2")
 if [ "$c" = 1 ]; then ok; else bad "the VLAN table in $c dumps, want the first only"; fi
-has '^- path eth0.2 mac=00:00:00:01:00:02 flags=0x1103 ' "$O2"
-has '^+ path eth0.2 mac=00:00:00:01:00:02 flags=0x1003 ' "$O2"
-c=$(grep -c '^+ path eth0.2 ' "$O2")
-if [ "$c" = 2 ]; then ok; else bad "eth0.2's change in $c dumps, want 2 (+10 and +30 s)"; fi
+has '^- path '"$LAN"' mac=00:00:00:01:00:02 flags=0x1103 ' "$O2"
+has '^+ path '"$LAN"' mac=00:00:00:01:00:02 flags=0x1003 ' "$O2"
+c=$(grep -c '^+ path '"$LAN"' ' "$O2")
+if [ "$c" = 2 ]; then ok; else bad "$LAN's change in $c dumps, want 2 (+10 and +30 s)"; fi
 lacks '^[-+] vlan ' "$O2"
 # the kernel log at +0 and +10 s: the bridge's lines, not OMCI's floods,
 # each cut at 120 bytes
 c=$(grep -c '^-- kmsg (bridge, eth0, ports, the switch driver; last 12):$' "$O2")
 if [ "$c" = 2 ]; then ok; else bad "kernel log in $c dumps, want 2"; fi
-has '^kmsg \[0.6\] br0: port 1(eth0.2) entering disabled state$' "$O2"
+has '^kmsg \[0.6\] br0: port 1('"$LAN"') entering disabled state$' "$O2"
 has '^kmsg \[0.5\] eth0: link up 1000$' "$O2"
 has "^kmsg \[0.9\] $long that is x*\$" "$O2"
 lacks 'wanif\[' "$O2"
@@ -509,10 +519,10 @@ has '^mib cpu inU=' "$O2"
 has '^-- brctl showmacs br0:$' "$O2"
 has '^path br0 mac=02:aa:bb:cc:dd:01 flags=0x1003 ' "$O2"
 has '^arp 192.168.1.2 ' "$O2"
-has '^\[250.00\] +0 eth0.2 rx=70 tx=5 br0 rx=5 tx=5 lan in=6 out=24 drop=26 tpD=11 cpu in=[0-9]* out=[0-9]* icmp echo=0 reply=0 br0 ports=1 eth0.2 brport=yes promisc=yes$' "$O2"
-has '^\[270.00\] +20 eth0.2 .* br0 ports=0 eth0.2 brport=no promisc=no$' "$O2"
+has '^\[250.00\] +0 '"$LAN"' rx=70 tx=5 br0 rx=5 tx=5 lan in=6 out=24 drop=26 tpD=11 cpu in=[0-9]* out=[0-9]* icmp echo=0 reply=0 br0 ports=1 '"$LAN"' brport=yes promisc=yes$' "$O2"
+has '^\[270.00\] +20 '"$LAN"' .* br0 ports=0 '"$LAN"' brport=no promisc=no$' "$O2"
 lacks '^\[271.00\] +21 ' "$O2"
-c=$(grep -c '^\[[0-9.]*\] +[0-9]* eth0.2 ' "$O2")
+c=$(grep -c '^\[[0-9.]*\] +[0-9]* '"$LAN"' ' "$O2")
 if [ "$c" = 21 ]; then ok; else bad "$c counter lines, want 21"; fi
 lacks 'cap reached' "$O2"
 size=$(wc -c < "$O2")
@@ -529,7 +539,7 @@ has '^== \[390.00\] snapshot$' "$L2"
 lacks '^== \[300.00\] snapshot$' "$L2"
 lacks '^== \[330.00\] snapshot$' "$S2"
 lacks '^path ' "$S2"
-has '^path eth0.2 mac=00:00:00:01:00:02 flags=0x1003 rx=70 rxdrop=5 tx=5 txdrop=5 txerr=5$' "$L2"
+has '^path '"$LAN"' mac=00:00:00:01:00:02 flags=0x1003 rx=70 rxdrop=5 tx=5 txdrop=5 txerr=5$' "$L2"
 has '^path br0 mac=02:aa:bb:cc:dd:01 ' "$L2"
 c=$(grep -c '^path eth0 ' "$L2")
 if [ "$c" = 2 ]; then ok; else bad "path lines in $c link snapshots, want 2"; fi

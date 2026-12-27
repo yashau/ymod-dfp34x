@@ -158,6 +158,7 @@ cp -R "$FW/image/root/." "$R/"
 chmod 755 "$R/etc/init.d/rcS" "$R/etc/scripts/fwu_starter.sh"
 if [ "${ODI_DEBUG:-}" = 1 ]; then
 	cp -R "$FW/image/debug/." "$R/"
+	model_debug_sh > "$R/etc/odi/debug.sh"
 	(cd "$FW/image/debug" && find . -type f) | while read -r f; do chmod 644 "$R/$f"; done
 	chmod 755 "$R/etc/init.d/rcS" "$R/etc/odi/debug.sh"
 fi
