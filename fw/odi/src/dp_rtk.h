@@ -7,8 +7,13 @@
 #include "hw.h"
 
 /* odi's rules to the CPU, a line each: "trap acl <entry> <br0's MAC, or ARP
- * for an address>: there", "gone", "another rule" (its entry has one), "?"
- * (not read). */
+ * for an address>: there" (", but" what keeps it from matching), "gone",
+ * "another rule" (its entry has one), "?" (not read). */
 void rtk_traps(const struct hw_ro *h, FILE *out);
+
+#ifdef ODI_DEBUG
+/* What brings a frame to the CPU, as the switch has it, into odi init's log. */
+void rtk_dbg_switch(const struct hw *h, const char *when, FILE *o);
+#endif
 
 #endif

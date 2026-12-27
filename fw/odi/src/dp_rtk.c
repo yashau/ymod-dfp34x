@@ -44,10 +44,14 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
 
 /* ---- management ----
  *
- * The CPU port is in no flood mask, so a frame for the stick needs a rule.
- * pf_rtk makes them for br0: a static L2 entry for its MAC (omci_device_event)
- * and, at each address br0 is given, ingress ACL 3, ARP for that address, and
- * 4, br0's MAC with priority 2 (omci_ipv4_event). odi adds its own, for:
+ * pf_rtk makes br0 a static L2 entry for its MAC (omci_device_event) and, at
+ * each address br0 is given, ingress ACL 3, ARP for that address, and 4, br0's
+ * MAC with priority 2 (omci_ipv4_event), through rtk_switch_system_init. How
+ * much of that there is differs by chip (dp_rtk_calls.c): on one without a
+ * port 1 there is no 4, 3 compares the wrong bytes, and ARP reaches the CPU
+ * because the CPU port is left in the flood masks; on the others it is taken
+ * out of them and only ACL 3 brings ARP. So odi adds its own rules, which need
+ * none of it, for:
  * - ACL 3 holds only the address br0 was given last, also after that one is
  *   removed;
  * - ACL 4 traps nothing, so br0's frames reach the CPU by the L2 table: the
@@ -136,10 +140,9 @@ static int slot_look(const struct rtio *io, const struct slot *s, int *valid)
  * next free one from SLOT_ARP up. 0, or 1 when it failed. */
 static int slot_put(const struct hw *h, struct slot *s, const char *pfx, FILE *o)
 {
-	uint8_t buf[RT_BUF_MAX];
-	char what[64], e[48];
+	char what[64], why[128], e[48];
 	uint32_t want = s->index;
-	int valid = 0, rc = 0;
+	int valid = 0, rc;
 
 	while (slot_look(&h->rt.ro, s, &valid) < 0 || valid)
 		if ((s->index = s->index < SLOT_ARP ? SLOT_ARP : s->index + 1) >= ACL_ENTRIES)
@@ -150,17 +153,15 @@ static int slot_put(const struct hw *h, struct slot *s, const char *pfx, FILE *o
 		fprintf(o, "%s%s to the CPU: no free switch ACL entry; failed\n", pfx, what);
 		return 1;
 	}
-	if (s->rule.kind == RTK_RULE_VLAN) {
-		rtk_enc_acl_tmpl_set(buf);
-		if ((rc = rtk_do_set(&h->rt, RTK_ACL_TMPL_SET, buf)))
-			fprintf(o, "%srtk_acl_template_set failed: %s\n", pfx,
-				rt_strerr(rc, e, sizeof(e)));
+	if (rtk_rule_ready(&h->rt, s->rule.kind, why, sizeof(why)) < 0) {
+		fprintf(o, "%s%s to the CPU: %s; failed\n", pfx, what, why);
+		return 1;
 	}
-	if (!rc && (rc = rtk_rule_add(&h->rt, s->index, &s->rule)))
+	if ((rc = rtk_rule_add(&h->rt, s->index, &s->rule))) {
 		fprintf(o, "%srtk_acl_igrRuleEntry_add %u (%s) failed: %s\n", pfx, s->index, what,
 			rt_strerr(rc, e, sizeof(e)));
-	if (rc)
 		return 1;
+	}
 	fprintf(o, "%sswitch ACL %u: LAN port, %s, to the CPU\n", pfx, s->index, what);
 	return 0;
 }
@@ -302,6 +303,9 @@ static int rules_set(const struct hw *h, const struct cfg *c, int vlan, const un
 int dp_mgmt_start(const struct hw *h, const struct cfg *c, int vlan, const unsigned char *macp,
 		  FILE *o)
 {
+#ifdef ODI_DEBUG
+	rtk_dbg_switch(h, "before odi's rules", o);
+#endif
 	return rules_set(h, c, vlan, macp, "odi init:   ", o);
 }
 
@@ -315,15 +319,27 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 	static const char pfx[] = "odi daemon: ";
 	int r = lan_acl_on(h, pfx, o), saved = 0, bad = r < 0, valid;
 	struct slots s;
-	char what[64];
+	char what[64], why[128];
 	unsigned x;
 
 	slots_load(&s);
 	for (x = 0; x < s.n; x++) {
 		int there = slot_look(&h->rt.ro, &s.s[x], &valid);
 
-		if (there > 0)
+		if (there > 0) {
+			int k = rtk_rule_ready(&h->rt, s.s[x].rule.kind, why, sizeof(why));
+
+			rule_str(&s.s[x].rule, what, sizeof(what));
+			if (k < 0)
+				fprintf(o, "%sthe management trap may match nothing (%s): %s; failed\n",
+					pfx, what, why);
+			else if (k)
+				fprintf(o, "%sthe management trap matched nothing (%s): %s; set again\n",
+					pfx, what, why);
+			bad |= k < 0;
+			r |= k > 0;
 			continue;
+		}
 		if (!there)
 			fprintf(
 			    o,
@@ -343,20 +359,22 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 void rtk_traps(const struct hw_ro *h, FILE *out)
 {
 	struct slots s;
-	char what[64];
+	char what[64], why[128];
 	unsigned x;
 	int valid;
 
 	slots_load(&s);
 	for (x = 0; x < s.n; x++) {
 		int there = slot_look(&h->rt, &s.s[x], &valid);
+		int blind = there > 0 && rtk_rule_reads(&h->rt, s.s[x].rule.kind, why, sizeof(why));
 
-		fprintf(out, "trap acl %u %s: %s\n", s.s[x].index,
+		fprintf(out, "trap acl %u %s: %s%s%s\n", s.s[x].index,
 			rule_str(&s.s[x].rule, what, sizeof(what)),
 			there > 0   ? "there"
 			: there < 0 ? "?"
 			: valid     ? "another rule"
-				    : "gone");
+				    : "gone",
+			blind ? ", but " : "", blind ? why : "");
 	}
 }
 
@@ -364,12 +382,14 @@ void rtk_traps(const struct hw_ro *h, FILE *out)
 int dp_mgmt_present(const struct hw *h)
 {
 	struct slots s;
+	char why[128];
 	unsigned x;
 	int valid;
 
 	slots_load(&s);
 	for (x = 0; x < s.n; x++)
-		if (slot_look(&h->rt.ro, &s.s[x], &valid) != 1)
+		if (slot_look(&h->rt.ro, &s.s[x], &valid) != 1 ||
+		    rtk_rule_reads(&h->rt.ro, s.s[x].rule.kind, why, sizeof(why)))
 			return 0;
 	return s.n ? 1 : -1;
 }
@@ -413,6 +433,9 @@ int dp_flood_start(const struct hw *h, FILE *o)
 			fails++;
 		}
 	}
+#ifdef ODI_DEBUG
+	rtk_dbg_switch(h, "after odi's writes", o);
+#endif
 	return fails != 0;
 }
 
@@ -529,6 +552,8 @@ int dp_dbg_rule_add(const struct hw *h, const unsigned char mac[6], int32_t *id,
 		snprintf(err, cap, "switch ACL %d %s", SLOT_DBG, valid ? "in use" : "not read");
 		return -1;
 	}
+	if (rtk_rule_ready(&h->rt, s.rule.kind, err, cap) < 0)
+		return -1;
 	memcpy(s.rule.mac, mac, 6);
 	if ((rc = rtk_rule_add(&h->rt, s.index, &s.rule))) {
 		snprintf(err, cap, "rtk_acl_igrRuleEntry_add: %s", rt_strerr(rc, e, sizeof(e)));

@@ -7,28 +7,52 @@
 
 struct rtk_switch rtk_sw;
 
-void rtk_sw_init(void)
+void rtk_sw_init(enum rtk_sw_chip chip)
 {
-	static const uint32_t t2[8] = { 2, 3, 4, 0x12, 0x13, 9, 0xa, 0x4d };
-	static const uint32_t t3[8] = { 6, 7, 8, 0x49, 0x4a, 0x4b, 0x4c, 0x4d };
-	int i;
+	/* rtk_acl_init's, and 1 by pf_rtk's init */
+	static const uint8_t boot[8][8] = {
+		{ 0x02, 0x03, 0x04, 0x0b, 0x06, 0x07, 0x08, 0x09 },
+		{ 0x02, 0x03, 0x04, 0x06, 0x07, 0x08, 0x0a, 0x0c },
+		{ 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45 },
+		{ 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d },
+		{ 0x0f, 0x10, 0x12, 0x13, 0x14, 0x2f, 0x37, 0x4d },
+		{ 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25 },
+		{ 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e },
+		{ 0x3a, 0x3b, 0x38, 0x39, 0x02, 0x03, 0x04, 0x2f },
+	};
+	/* rtk_switch_system_init's 2 and 3, and selectors 11..14 */
+	static const uint8_t sys[2][8] = { { 2, 3, 4, 0x12, 0x13, 9, 0xa, 0x4d },
+					   { 6, 7, 8, 0x49, 0x4a, 0x4b, 0x4c, 0x4d } };
+	static const uint8_t at[4] = { 44, 42, 40, 38 };
+	const uint32_t whole = chip == RTK_SW_PORT1;
+	int i, k;
 
 	memset(&rtk_sw, 0, sizeof(rtk_sw));
-	memcpy(rtk_sw.tmpl[2], t2, sizeof(t2));
-	memcpy(rtk_sw.tmpl[3], t3, sizeof(t3));
-	for (i = 0; i < 4; i++)
-		rtk_sw.aclon[i] = 1;
+	for (i = 0; i < 8; i++)
+		for (k = 0; k < 8; k++)
+			rtk_sw.tmpl[i][k] = whole && (i == 2 || i == 3) ? sys[i - 2][k] : boot[i][k];
+	for (i = 0; i < 4 && whole; i++) {
+		rtk_sw.sel[11 + i][0] = 1;
+		rtk_sw.sel[11 + i][1] = at[i];
+	}
+	/* the CPU port's (3) is one of the calls that chip never gets to */
+	rtk_sw.flood = whole ? 0x7 : 0xd;
+	rtk_sw.aclon[0] = rtk_sw.aclon[2] = 1;
+	rtk_sw.aclon[1] = rtk_sw.aclon[3] = whole;
 	rtk_sw.limit = RTK_SW_LEARN_MAX;
 }
 
-static int tmpl_has(uint32_t t, uint32_t type)
+int rtk_sw_tmpl_has(uint32_t t, uint32_t type)
 {
-	int i;
+	uint32_t i, k, n = type == 1 ? 3 : 1; /* the DMAC is fields 2..4 */
 
-	for (i = 0; i < 8; i++)
-		if (rtk_sw.tmpl[t][i] == type)
-			return 1;
-	return 0;
+	for (k = 0; k < n; k++) {
+		for (i = 0; i < 8 && rtk_sw.tmpl[t][i] != (type == 1 ? 2 + k : type); i++)
+			;
+		if (i == 8)
+			return 0;
+	}
+	return 1;
 }
 
 static int acl_add(const uint8_t *e)
@@ -43,13 +67,9 @@ static int acl_add(const uint8_t *e)
 	rtk_sw.list = 0;
 	if (idx >= RTK_SW_ACLS || t > 6)
 		return 12;
-	for (i = 0; i < a->nf; i++) {
-		uint32_t type = rt_be32(a->f[i]);
-
-		if (type == 1 ? !tmpl_has(t, 2) || !tmpl_has(t, 3) || !tmpl_has(t, 4)
-			      : !tmpl_has(t, type))
+	for (i = 0; i < a->nf; i++)
+		if (!rtk_sw_tmpl_has(t, rt_be32(a->f[i])))
 			return -1;
-	}
 	if (rt_be32(e + 0x98) && (act < 1 || act > 5))
 		return 13;
 	memcpy(a->e, e, 256);
@@ -87,6 +107,15 @@ int rtk_sw_set(int opt, const uint8_t *b, int *rc)
 			for (i = 0; i < 8; i++)
 				rtk_sw.tmpl[rt_be32(b)][i] = rt_be32(b + 4 + 4 * (size_t)i);
 		break;
+	case 10221:
+		i = rt_be32(b + 0x24);
+		if (i >= 16 || rt_be32(b + 0x28) > 1) {
+			*rc = 12;
+		} else {
+			rtk_sw.sel[i][0] = rt_be32(b + 0x28);
+			rtk_sw.sel[i][1] = rt_be32(b + 0x2c);
+		}
+		break;
 	case 10222: *rc = field_add(b); break;
 	case 10223: *rc = acl_add(b + 0x30); break;
 	case 10224:
@@ -122,6 +151,16 @@ int rtk_sw_get(int opt, uint8_t *b, int *rc)
 
 	*rc = 0;
 	switch (opt) {
+	case 10219:
+		for (i = 0; i < 8 && rt_be32(b) < 8; i++)
+			rt_put32(b + 4 + 4 * (size_t)i, rtk_sw.tmpl[rt_be32(b)][i]);
+		break;
+	case 10220:
+		i = rt_be32(b + 0x24);
+		rt_put32(b + 0x28, i < 16 ? rtk_sw.sel[i][0] : 0);
+		rt_put32(b + 0x2c, i < 16 ? rtk_sw.sel[i][1] : 0);
+		break;
+	case 10834: rt_put32(b + 0x44, rtk_sw.flood); break;
 	case 10221:
 		i = rt_be32(b + 0x30) >> 16;
 		if (i >= RTK_SW_ACLS) {
