@@ -566,7 +566,7 @@ size_t cfg_write(const struct cfg *c, char *buf, size_t cap)
 }
 
 /* The 2IY3's: the VLANs odi init gives its engine, and the untagged LAN
- * interface's (rtdrv.h, RT_RG_VLAN_*). */
+ * interface's (dp_rg_calls.h). */
 const char *mgmt_vlan_reserved(long long vid)
 {
 	switch (vid) {

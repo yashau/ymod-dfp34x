@@ -19,9 +19,15 @@
 #include "../src/guard.h"
 #include "../src/omci.h"
 #include "../src/ubootenv.h"
+#include "../src/tool.h"
 #include "../src/util.h"
 
 struct fake fake;
+
+const struct rtcall *fake_call(int k)
+{
+	return k < RT_NCALLS ? &rt_calls[k] : rt_rg_call((enum rg_call)k);
+}
 
 static void logf_(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
@@ -52,10 +58,10 @@ static long root_file(const char *path, char *buf, unsigned long cap);
 static int rg_fail(int k)
 {
 	const char *f = getenv("FAKE_RG_FAIL");
-	size_t len = strlen(rt_calls[k].name);
+	size_t len = strlen(fake_call(k)->name);
 	unsigned nth = ++fake.rg_calls[k];
 
-	if (!f || strncmp(f, rt_calls[k].name, len))
+	if (!f || strncmp(f, fake_call(k)->name, len))
 		return 0;
 	if (!f[len])
 		return 1;
@@ -244,15 +250,15 @@ static int fk_rg(int k, uint8_t *b)
 
 	if (rec) {
 		fake.sets[fake.nsets].call = k;
-		memcpy(fake.sets[fake.nsets].buf, b, rt_calls[k].len);
+		memcpy(fake.sets[fake.nsets].buf, b, fake_call(k)->len);
 		fake.nsets++;
 	}
 	line[0] = 0;
-	for (o = 0; o + 4 <= rt_calls[k].len; o += 4)
+	for (o = 0; o + 4 <= fake_call(k)->len; o += 4)
 		if (rt_be32(b + o) && n < (int)sizeof(line) - 20)
 			n += snprintf(line + n, sizeof(line) - (size_t)n, " @%x=%08x", o,
 				      rt_be32(b + o));
-	logf_("rg %s%s", rt_calls[k].name, line);
+	logf_("rg %s%s", fake_call(k)->name, line);
 	/* $FAKE_ACL_ADD_FAILS=<n>: the first n ACL adds fail too. A failed
 	 * ACL add is not in the table (fk_acl_find). */
 	if (k == RT_RG_ACL_ADD &&
@@ -520,7 +526,7 @@ static int fk_gpon(int call, uint8_t *b)
 	uint32_t a = rt_be32(b), t = 0;
 	unsigned i, cls;
 
-	if (fail && str_num(fail, 0, 65535) == rt_calls[call].opt)
+	if (fail && str_num(fail, 0, 65535) == fake_call(call)->opt)
 		return 0x1003;
 	switch (call) {
 	case RT_GPON_CTR_GET:
@@ -529,7 +535,7 @@ static int fk_gpon(int call, uint8_t *b)
 		cls = call == RT_GPON_CTR_GET ? 0 : call == RT_GPON_FLOW_CTR_GET ? 1 : 2;
 		if (cls)
 			t = rt_be32(b + 4);
-		logf_("get opt %d %u/%u", rt_calls[call].opt, a, t);
+		logf_("get opt %d %u/%u", fake_call(call)->opt, a, t);
 		if (a >= RT_GPON_FLOWS || t >= 16)
 			return 12;
 		if (seen[cls][a][t]++)
@@ -595,12 +601,12 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 
 	(void)ctx;
 	fake.ngets++;
-	for (k = 0; k < RT_NCALLS; k++)
-		if ((rt_calls[k].dir == 'g' || rt_calls[k].dir == 'r') && rt_calls[k].opt == opt)
+	for (k = 0; k < RT_RG_END; k++)
+		if ((fake_call(k)->dir == 'g' || fake_call(k)->dir == 'r') && fake_call(k)->opt == opt)
 			break;
-	if (k == RT_NCALLS || rt_calls[k].len != len)
+	if (k == RT_RG_END || fake_call(k)->len != len)
 		return -EINVAL;
-	if (rt_calls[k].dir == 'r')
+	if (fake_call(k)->dir == 'r')
 		return fk_rg(k, b);
 	if (k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET)
 		return fk_gpon(k, b);
@@ -639,7 +645,17 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 0x44, 1);
 		rt_put32(b + 0x48, getenv("FAKE_NOSYNC") || fake.nosync ? 0 : 1);
 		break;
-	case RT_TRCV:
+	case RT_TRCV: {
+		/* $FAKE_TX and $FAKE_RX: "off" reads 0, "fail" fails */
+		unsigned ty = rt_be32(b + 0x24);
+		const char *e = ty == RT_TRCV_TXPWR   ? getenv("FAKE_TX")
+				: ty == RT_TRCV_RXPWR ? getenv("FAKE_RX")
+						      : NULL;
+
+		if (e && !strcmp(e, "fail"))
+			return -EIO;
+		if (e)
+			break;
 		switch (rt_be32(b + 0x24)) {
 		/* FAKE_TRCV_BAD: a control byte in the vendor name */
 		case RT_TRCV_VENDOR:
@@ -673,6 +689,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		default: break;
 		}
 		break;
+	}
 	case RT_STAT_GET: {
 		/* the counters stock librtk's dal_rtl9602c_stat_port_get
 		 * answers RT_ERR_INPUT (1) for: the chip has none */
@@ -773,12 +790,12 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 	case RT_MACFORCE_ST_GET:
 		rt_put32(b + 0x18, getenv("FAKE_FORCED") || sds_force ? 1 : 0);
 		break;
-	/* the host port link: up, down with $FAKE_HOST_DOWN, or read by
-	 * read from $FAKE_PORT_SEQ ('u' up, 'd' down, the last one repeats);
+	/* the host port link: up, down with $FAKE_HOST_DOWN or while the
+	 * file fake/port-down is there;
 	 * with $FAKE_PORT_NEEDS_FIBER_REG down until boa's 0x021808 write;
 	 * $FAKE_LINK_FAIL fails it */
 	case RT_PORT_LINK_GET: {
-		static unsigned reads;
+		char down[1];
 
 		if (getenv("FAKE_LINK_FAIL"))
 			return -EIO;
@@ -787,9 +804,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 			break;
 		}
 		rt_put32(b + 4, getenv("FAKE_HOST_DOWN") ||
+					root_file("/fake/port-down", down, sizeof(down)) >= 0 ||
 					(getenv("FAKE_PORT_NEEDS_FIBER_REG") && !fiber_reg)
 				    ? 0
-				    : (uint32_t)seq_up("FAKE_PORT_SEQ", reads++));
+				    : 1);
 		break;
 	}
 	/* the host SerDes status register: 0x111 (linked), or read by read
@@ -880,7 +898,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		rt_put32(b + 0xe0, 1);
 		rt_put32(b + 0xe4, 1);
 		break;
-	case RT_RG_INIT_GET: /* what stock's Init_rg_api sets (board_2iy3.c) */
+	case RT_RG_INIT_GET: /* what stock's Init_rg_api sets (dp_rg.c) */
 		rt_put32(b, 0x70000000);
 		rt_put32(b + 0x04, 4001);
 		rt_put32(b + 0x08, 4002);
@@ -1052,10 +1070,10 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 	int k;
 
 	(void)ctx;
-	for (k = 0; k < RT_NCALLS; k++)
-		if (rt_calls[k].dir == 's' && rt_calls[k].opt == opt)
+	for (k = 0; k < RT_RG_END; k++)
+		if (fake_call(k)->dir == 's' && fake_call(k)->opt == opt)
 			break;
-	if (k == RT_NCALLS || rt_calls[k].len != len)
+	if (k == RT_RG_END || fake_call(k)->len != len)
 		return -EINVAL;
 	if (fake.nsets < FAKE_MAXSETS) {
 		fake.sets[fake.nsets].call = k;
@@ -1446,6 +1464,69 @@ static int fk_omci_send(void *ctx, const struct omci_msg *m)
 	return 0;
 }
 
+/* $FAKE_GUARD_LATE: odi init ends in the middle of one of the trial guard's
+ * checks, after it read that init is not done. init waits at its first
+ * insmod for a check (guard_late_init), which goes on once init has ended
+ * (guard_late_check). 20 s at most, each. */
+static int guard_late(char *p, size_t cap)
+{
+	const char *root = getenv("ODI_FAKE_ROOT");
+
+	if (!root || !getenv("FAKE_GUARD_LATE"))
+		return 0;
+	snprintf(p, cap, "%s/fake/guard-late", root);
+	return 1;
+}
+
+static void guard_late_init(void)
+{
+	const struct timespec ms = { 0, 1000000 };
+	static int done;
+	char p[512];
+	int fd, i;
+
+	if (done || !guard_late(p, sizeof(p)))
+		return;
+	done = 1;
+	if ((fd = open(p, O_WRONLY | O_CREAT, 0600)) < 0)
+		abort();
+	close(fd);
+	for (i = 0; i < 20000 && access(p, F_OK) == 0; i++)
+		nanosleep(&ms, NULL);
+}
+
+static void guard_late_check(void)
+{
+	const struct timespec ms = { 0, 1000000 };
+	pid_t init = getppid();
+	char p[512];
+	int i;
+
+	if (!guard_late(p, sizeof(p)) || unlink(p))
+		return;
+	for (i = 0; i < 20000 && getppid() == init; i++)
+		nanosleep(&ms, NULL);
+}
+
+/* A line for each look at omci_app in the file fake/omci-looks, when a test
+ * made one: the trial guard looks once a check, so the test can wait for its
+ * checks. */
+static void note_look(void)
+{
+	const char *root = getenv("ODI_FAKE_ROOT");
+	char p[512];
+	int fd;
+
+	if (!root)
+		return;
+	snprintf(p, sizeof(p), "%s/fake/omci-looks", root);
+	if ((fd = open(p, O_WRONLY | O_APPEND)) < 0)
+		return;
+	if (write(fd, "look\n", 5) != 5)
+		abort();
+	close(fd);
+}
+
 static int fk_find_pid(void *ctx, const char *comm)
 {
 	const char *e = getenv("FAKE_OMCI");
@@ -1453,6 +1534,8 @@ static int fk_find_pid(void *ctx, const char *comm)
 	(void)ctx;
 	if (strcmp(comm, "omci_app"))
 		return 0;
+	note_look();
+	guard_late_check();
 	if (e)
 		return strcmp(e, "0") ? 1234 : 0;
 	return fake.omci_down ? 0 : 1234;
@@ -1544,6 +1627,7 @@ static int fk_insmod(void *ctx, const char *path)
 {
 	(void)ctx;
 	logf_("insmod %s", path);
+	guard_late_init();
 	if (strstr(path, "pf_rg.ko")) {
 		const char *d = getenv("ODI_RUN_DIR");
 		char p[512];
@@ -1573,6 +1657,25 @@ static int guard_gone(void)
 		nanosleep(&ms, NULL);
 	}
 	return 1;
+}
+
+/* $ODI_FAKE_ROOT's own copy of the program (its last argument, a script
+ * for /bin/sh) really runs, if a test put one there; $FAKE_TOOL_MS is a
+ * shorter time limit. */
+static int fk_run_tool(void *ctx, char *const argv[], int limit_ms, FILE *o)
+{
+	const char *root = getenv("ODI_FAKE_ROOT"), *ms = getenv("FAKE_TOOL_MS");
+	char p[512], *av[3];
+
+	(void)ctx;
+	logf_("run_tool %s %s limit %d ms", argv[0], argv[1], limit_ms);
+	snprintf(p, sizeof(p), "%s%s", root ? root : "", argv[1]);
+	if (!root || access(p, R_OK))
+		return 0;
+	av[0] = argv[0];
+	av[1] = p;
+	av[2] = NULL;
+	return tool_run(av, ms ? (int)str_num(ms, 0, INT_MAX) : limit_ms, o);
 }
 
 static int fk_run(void *ctx, char *const argv[])
@@ -1987,6 +2090,7 @@ struct hw *fake_hw(void)
 	h.umount = fk_umount;
 	h.insmod = fk_insmod;
 	h.run = fk_run;
+	h.run_tool = fk_run_tool;
 	h.bridge = fk_bridge;
 	h.set_mac = fk_set_mac;
 	h.mtd_open = fk_mtd_open;

@@ -8,7 +8,7 @@
 # Checks (all in the lint image: fw/lint.sh <target>; see fw/README.md):
 #
 #   make check           everything CI runs: lint, sanitize, fuzz-ci, cov
-#   make lint            GCC -fanalyzer, clang-tidy, scan-build, cppcheck
+#   make lint            boundary (engine names), GCC -fanalyzer, clang-tidy, scan-build, cppcheck
 #   make sanitize        the host tests under: ASan+UBSan with GCC and clang,
 #                        MSan (clang), Valgrind memcheck
 #   make fuzz-ci         every fuzzer for FUZZ_TIME (60) seconds, ASan+UBSan;
@@ -59,8 +59,9 @@ ifeq ($(filter $(MODEL),$(KNOWN_MODELS)),)
 $(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
 endif
 include $(MODELS)/$(MODEL)/model.conf
-# The board: src/board.h for this model
+# src/board.h and src/datapath.h (dp_<name>.c and dp_<name>_*.c) for this model
 BOARD_SRC = src/board_$(MODEL_BOARD).c
+DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
 	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
 
@@ -99,7 +100,7 @@ warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DB
 DEBUG ?=
 DBG_DEF = $(if $(filter 1,$(DEBUG)),-DODI_DEBUG)
 DBG_SRC = $(if $(filter 1,$(DEBUG)),src/dbg.c src/ladder.c)
-FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD)
+FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD) $(MODEL_DATAPATH)
 FLAVOUR_STAMP ?= build/flavour
 ifneq ($(FLAVOUR_STAMP),)
 $(shell mkdir -p $(dir $(FLAVOUR_STAMP)) && { [ "$$(cat $(FLAVOUR_STAMP) 2>/dev/null)" = "$(FLAVOUR)" ] || \
@@ -128,7 +129,7 @@ LIB = src/toml.c src/reg.c src/cfg.c src/rtdrv.c src/omci.c src/ubootenv.c src/c
       src/md5.c src/fw.c src/image.c src/boot.c src/daemon.c src/guard.c src/clock.c src/log.c \
       src/logd.c src/dns.c src/sntp.c src/safe.c src/backup.c src/snmp_ber.c src/snmp_mib.c \
       src/snmp_agent.c src/events.c src/metrics.c src/reference.c src/pin.c \
-      src/attn.c src/attnd.c src/l2hint.c src/pvid.c src/sds.c src/cli.c src/res.c $(BOARD_SRC) $(DBG_SRC)
+      src/attn.c src/attnd.c src/l2hint.c src/pvid.c src/sds.c src/cli.c src/res.c src/tool.c $(BOARD_SRC) $(DATAPATH_SRC) $(DBG_SRC)
 HDR = $(wildcard src/*.h)
 ODI_SRC = $(LIB) src/main.c src/hw_linux.c
 HOST_SRC = $(ODI_SRC) tests/fake_hw.c
@@ -329,7 +330,16 @@ format:
 format-check:
 	$(CLANG_FORMAT) --dry-run --Werror $(FORMAT_FILES)
 
-lint: analyze tidy scan cppcheck $(if $(filter 1,$(DEBUG)),,lint-debug)
+# Only src/dp_* and src/board_* may name a forwarding engine's calls, files or
+# modules (datapath.h); the code, not its comments, which GCC strips.
+boundary:
+	@bad=; for f in $(filter-out src/dp_% src/board_%,$(wildcard src/*.c src/*.h)); do \
+		if $(HOSTCC) -fpreprocessed -dD -E -P $$f | \
+			grep -E 'rtk_rg|/proc/rg|RT_RG_|pf_rg|pf_rtk|dp_rg|dp_rtk'; then \
+			echo "$$f: names a forwarding engine (above); that is for src/dp_* and src/board_*" >&2; \
+			bad=1; fi; done; [ -z "$$bad" ]
+
+lint: boundary analyze tidy scan cppcheck $(if $(filter 1,$(DEBUG)),,lint-debug)
 # The same analysers over the debug build (its own build directory).
 lint-debug:
 	$(MAKE) --no-print-directory DEBUG=1 B=$(B)/debug FLAVOUR_STAMP= analyze tidy scan cppcheck
@@ -387,5 +397,5 @@ check: lint sanitize fuzz-ci cov
 clean:
 	rm -rf odi odi-host unit $(B)
 
-.PHONY: all test test-debug test-tmpdir lint-debug test-clang test-msan test-valgrind sanitize cov analyze tidy scan scan-objs cppcheck \
+.PHONY: all test test-debug test-tmpdir lint-debug test-clang test-msan test-valgrind sanitize cov boundary analyze tidy scan scan-objs cppcheck \
 	format format-check lint fuzz-build fuzz-ci fuzz fuzz-replay fuzz-run afl check clean

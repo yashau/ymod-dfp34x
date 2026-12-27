@@ -1,4 +1,5 @@
-/* odi: the stick's management CLI. Also /bin/nv when called as nv. */
+/* odi: the stick's management CLI. Also /bin/nv when called as nv,
+ * and /bin/flash and /bin/mib as those. */
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -572,7 +573,7 @@ static int show_system(const struct hw_ro *ro)
 	vf[r > 0 ? r : 0] = 0;
 	stock_base(vf, base, sizeof(base));
 	/* odi is the firmware; the stock release is only what it is built on */
-	printf("odi         %s\nstock base  %s\n", ODI_VERSION, base);
+	printf("odi         %s\nmodel       %s\nstock base  %s\n", ODI_VERSION, ODI_MODEL_NAME, base);
 	if (safe_active(why, sizeof(why)))
 		printf(
 		    "mode        SAFE MODE: %s\n"
@@ -1232,6 +1233,8 @@ int main(int argc, char **argv)
 		return nv_main(argc, argv);
 	if (!strcmp(base, "flash"))
 		return flash_main(argc, argv);
+	if (!strcmp(base, "mib"))
+		return mib_main(argc, argv);
 	/* Tab completion (cli.h): it reads nothing but the tables */
 	if (argc >= 2 && !strcmp(argv[1], "__complete")) {
 		cli_complete(argc - 2, argv + 2, stdout);

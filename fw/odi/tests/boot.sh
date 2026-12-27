@@ -37,6 +37,21 @@ reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 
 # The 2IY3 flash layout (sizes scaled down: 16 KiB kernels, 64 KiB rootfs).
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$T/cfg"
+# What stock's laser tools keep in the config partition: the calibration
+# of this very stick, which nobody can make again. odi never writes or
+# deletes any of it, whatever else it does there.
+LASER_FILES="europa.data rtl8290b.data rtl-3320-backup.bin rtkbosa_k.bin rtkbosa_k_checksum rtkbosa_gpon_k.bin rtkbosa_epon_k.bin"
+for f in $LASER_FILES; do
+	head -c 600 /dev/urandom >"$T/cfg/$f"
+	chmod 600 "$T/cfg/$f"
+	touch -d '2025-06-20 12:00:00' "$T/cfg/$f"
+done
+# shellcheck disable=SC2086 # a list of names
+laser_sum() { (cd "$T/cfg" && ls -li --time-style=full-iso $LASER_FILES && md5sum $LASER_FILES) 2>&1; }
+laser_was=$(laser_sum)
+laser_kept() { # <after what>
+	if [ "$(laser_sum)" = "$laser_was" ]; then ok; else bad "the laser files changed: $1"; laser_sum >&2; fi
+}
 # the image's patched ME 171, rate-limiter and libomci_mib libraries,
 # pf_rg, omci_app and the OLT-shell-hardening plugins (board_2iy3.c)
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_ExtVlanTagOperCfgData.so" &&
@@ -75,6 +90,7 @@ has 'bridge br0 eth0.2 mac kernel' "$T/log"
 has 'mgmt 192.168.1.1/24' "$T/log"
 has '^rg rtk_rg_lanInterface_add @0=00000002 @4=00e04c86 @8=70010000 @c=c0a80101 ' "$T/log"
 lacks 'flash_eraseall\|mkfs\|erase' "$T/log"
+laser_kept 'a boot whose config partition does not mount'
 run 0 set identity.gpon_sn ABCD12345678
 run 1 config apply
 has 'config partition is not mounted: reboot keys' "$T/out"
@@ -145,10 +161,17 @@ order=$(grep -n '^write /proc/sys/kernel/hostname \|^write /proc/lan_sds/lan_sds
 if [ "$order" = "/proc/sys/kernel/hostname,/proc/lan_sds/lan_sds_cfg," ]; then ok; else bad "host name not before the SerDes: $order"; fi
 # boa writes 0x021808 only with 1 (fiber mode)
 lacks 'reg set 0xbb021808' "$T/log"
-# stock runlansds.sh: sfp_app 1 right after the SerDes mode
+# sfp_app 1 after the SerDes mode, and as stock's runlansds.sh after the
+# laser tools and the kernel modules: the kernel's thread it starts is on
+# the laser chip's bus too (the whole order is below)
 order=$(grep 'write /proc/lan_sds/' "$T/log" | tr '\n' ,)
 if [ "$order" = "write /proc/lan_sds/lan_sds_cfg 6,write /proc/lan_sds/sfp_app 1," ]; then ok; else bad "lan_sds writes: $order"; fi
 has 'write /proc/rg/proc_to_pipe 1' "$T/log"
+# the laser tools once, at this model's one point (the order is below)
+if [ "$(grep -c '^run_tool ' "$T/log")" = 1 ] && [ "$(grep -c '^odi init: laser driver$' "$T/out")" = 1 ]; then ok; else bad "laser step not run once"; fi
+# each a step of its own, so what hangs is logged under its own name
+order=$(sed -n 's/^odi init: \(RG.*\|laser driver\|OMCI driver\|host EEPROM\)$/\1/p' "$T/out" | tr '\n' ,)
+if [ "$order" = "RG,laser driver,OMCI driver,host EEPROM," ]; then ok; else bad "the steps around the laser driver: $order"; fi
 has 'insmod /lib/modules/omcidrv.ko' "$T/log"
 has 'insmod /lib/modules/pf_rg.ko' "$T/log"
 has 'bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01' "$T/log"
@@ -158,7 +181,7 @@ has "eth0.2's MAC 02:aa:bb:cc:dd:01 (br0's, so the bridge receives unicast to it
 order=$(grep -E '^(setmac|bridge) ' "$T/log" | tr '\n' ,)
 if [ "$order" = "setmac eth0.2 02:aa:bb:cc:dd:01,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01," ]; then ok; else bad "port MAC order: $order"; fi
 # RG, byte for byte as stock's Init_rg_api, Init_RG_ELan and
-# RTK_RG_gatewayService_add build them (board_2iy3.c), for the factory-default
+# RTK_RG_gatewayService_add build them (dp_rg.c), for the factory-default
 # management address: word 0 0x70000000, VLANs 4001 4002 4000 4005 4012;
 # a v4+v6 interface with br0's MAC, 192.168.1.1/24, ports 0x19 (port 0
 # and the CPU port 3 untagged), VLAN 4009, priority -1, MTU 1500, index -1 in; DNS and NTP
@@ -166,7 +189,7 @@ rg_init='rg rtk_rg_initParam_set @0=70000000 @4=00000fa1 @8=00000fa2 @c=00000fa0
 rg_lan='rg rtk_rg_lanInterface_add @0=00000002 @4=02aabbcc @8=dd010000 @c=c0a80101 @10=ffffff00 @28=00000019 @2c=00000009 @30=00000fa9 @38=ffffffff @3c=000005dc @48=ffffffff'
 rg_dns='rg rtk_rg_gatewayServicePortRegister_add @0=00000001 @4=00350000 @8=00000001'
 rg_ntp='rg rtk_rg_gatewayServicePortRegister_add @0=00000001 @4=007b0000 @8=00000001'
-# Init_rg_api's control-packet ACLs that odi adds (board_2iy3.c), each
+# Init_rg_api's control-packet ACLs that odi adds (dp_rg.c), each
 # action QoS (3), weight 400: priority 7 (qos 0x80) or share meter 14
 # (qos 0x20); ports 0x1 LAN, 0x4 PON, 0x8 CPU
 a='rg rtk_rg_aclFilterAndQos_add'
@@ -200,12 +223,12 @@ lacks '@10=00000001 @34=00000806 .*@154=0000000[24]$' "$T/log"
 lacks '^l2 add ' "$T/log"
 lacks 'ARP copy\|management pin' "$T/out"
 # stock's order: flood2CPU, initParam_set, port range, proc_to_pipe,
-# storm control, the ACLs (the meter before the DHCPv6 ones), omcidrv,
-# pf_rg; then br0, dev_port_mapping, the LAN interface, the gateway
+# storm control, the ACLs (the meter before the DHCPv6 ones), rtkbosa.sh,
+# omcidrv, pf_rg, sfp_app; then br0, dev_port_mapping, the LAN interface, the gateway
 # service ports, the management trap, the address
-order=$(grep -E '^(write /proc/rg/|rg |set 1272[5-9] |set 12732 |set 13253 |insmod |bridge |write /proc/rtl8686gmac|mgmt )' "$T/log" |
+order=$(grep -E '^(write /proc/rg/|rg |set 1272[5-9] |set 12732 |set 13253 |insmod |run_tool |write /proc/lan_sds/sfp_app |bridge |write /proc/rtl8686gmac|mgmt )' "$T/log" |
 	sed 's/^set 127[23][0-9] .*/storm/; s/^mgmt .*/mgmt/' | uniq | tr '\n' ,)
-want="write /proc/rg/layer2LookupMissFlood2CPU 1,$rg_init,write /proc/rg/port_range_used_by_ps 10000 12000,write /proc/rg/proc_to_pipe 1,storm,$acls,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rg.ko,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 eth0.2,$rg_lan,$rg_dns,$rg_ntp,$rg_trap,mgmt,"
+want="write /proc/rg/layer2LookupMissFlood2CPU 1,$rg_init,write /proc/rg/port_range_used_by_ps 10000 12000,write /proc/rg/proc_to_pipe 1,storm,$acls,run_tool /bin/sh /etc/scripts/rtkbosa.sh limit 60000 ms,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rg.ko,write /proc/lan_sds/sfp_app 1,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 eth0.2,$rg_lan,$rg_dns,$rg_ntp,$rg_trap,mgmt,"
 if [ "$order" = "$want" ]; then ok; else bad "RG order: $order"; fi
 has 'omci_restart /bin/omci_app -s WXYZ00000001 .* -p 0a1b2c00000000000000 -l us&r1 .*-iot_vid 100 ' "$T/log"
 has 'omci_app started' "$T/out"
@@ -229,6 +252,7 @@ has 'write /proc/watchdog/watchdog_flag 1' "$T/log"
 # MAC table: RG owns the switch's learning, ageing and flush; with no
 # learning limit odi makes no MAC table call
 lacks 'set 13239 len 12\|set 1082[0-9] len 516' "$T/log"
+laser_kept 'the first boot after stock, with its import'
 # the next boot does not import again, and the host key is kept
 cp "$T/cfg/odi.toml" "$T/before"
 : >"$T/cfg/dropbear_ed25519_host_key"
@@ -255,6 +279,52 @@ if [ "$wd" = "$want" ]; then ok; else bad "system.watchdog off: $wd"; fi
 if [ "$(grep '^write ' "$T/log" | tail -n 1)" = "write /proc/watchdog/watchdog_flag 0" ]; then ok; else
 	bad "the watchdog goes off before the last step: $(grep '^write ' "$T/log" | tail -n 1)"
 fi
+
+laser_kept 'config apply, confirm and save'
+
+# -- the laser driver's output is in the boot log and the kernel's, line by
+# line, without colours; a line of it is no error, whatever words it has
+mkdir -p "$R/etc/scripts"
+cat >"$R/etc/scripts/rtkbosa.sh" <<'EOF'
+printf '\033[1;33;46mrtkbosa: Version 2.12\033[m\n'
+echo 'rtkbosa: write failed, do NOT set it' >&2
+printf 'stdin: %s\n' "$(cat | wc -c)"
+printf 'no newline'
+EOF
+reboot
+run 0 init
+has '^odi init: laser driver$' "$T/out"
+has '^odi init:   | rtkbosa: Version 2.12$' "$T/out"
+has '^odi init:   | rtkbosa: write failed, do NOT set it$' "$T/out"
+has '^odi init:   | stdin: 0$' "$T/out"
+has '^odi init:   | no newline$' "$T/out"
+has '^<6>odi init:   | rtkbosa: write failed, do NOT set it$' "$T/run/dev-kmsg"
+lacks 'rtkbosa.sh failed' "$T/out"
+# a failure is logged and the boot goes on, as on stock: not counted
+echo 'exit 3' >"$R/etc/scripts/rtkbosa.sh"
+reboot
+run 0 init
+has '^odi init:   /etc/scripts/rtkbosa.sh failed: exit status 3$' "$T/out"
+has '^<3>odi init:   /etc/scripts/rtkbosa.sh failed: exit status 3$' "$T/run/dev-kmsg"
+has 'done, 0 failures' "$T/out"
+has 'omci_app started' "$T/out"
+# a hang: stopped at the limit with all it started, and the boot goes on
+cat >"$R/etc/scripts/rtkbosa.sh" <<EOF
+echo waiting
+sleep 300 &
+echo \$! >"$T/laser-pid"
+wait
+EOF
+reboot
+FAKE_TOOL_MS=700 run 0 init
+has '^odi init:   | waiting$' "$T/out"
+has '^odi init:   /etc/scripts/rtkbosa.sh failed: no end after 60 s, killed$' "$T/out"
+has 'done, 0 failures' "$T/out"
+has 'insmod /lib/modules/pf_rg.ko' "$T/log"
+n_=0
+while kill -0 "$(cat "$T/laser-pid")" 2>/dev/null && [ $n_ -lt 50 ]; do sleep 0.1; n_=$((n_ + 1)); done
+if [ $n_ -lt 50 ]; then ok; else bad "the hung tool's own child still runs"; fi
+rm "$R/etc/scripts/rtkbosa.sh"
 
 # -- omci files: a DEBUG_MODE copy is kept, others follow the image
 printf 'mib v2\n' >"$R/etc/omci_mib.cfg"
@@ -349,6 +419,7 @@ same "$T/saved" "$T/cfg/odi.toml.rst2dfl"
 absent "$T/cfg/odi.toml"
 lacks 'imported' "$T/out"
 has 'no odi.toml: built-in defaults' "$T/out"
+laser_kept 'rst2dfl'
 echo "console=ttyS0,57600 root=31:5" >"$R/proc/cmdline"
 mv "$T/cfg/odi.toml.rst2dfl" "$T/cfg/odi.toml"
 
@@ -417,8 +488,11 @@ has '^OMCI_FAKE_OK=1$' "$T/out"
 fl default cs
 has '^1$' "$T/rc"
 has 'refused' "$T/out"
+# insert_europa.sh reads it for europa_drv.ko: GPON
+fl get PON_MODE
+has '^PON_MODE=1$' "$T/out"
 fl all
-if [ "$(wc -l <"$T/out")" = 16 ]; then ok; else bad "flash all: $(wc -l <"$T/out") lines"; fi
+if [ "$(wc -l <"$T/out")" = 17 ]; then ok; else bad "flash all: $(wc -l <"$T/out") lines"; fi
 has '^PORT_REMAPPING=00,01,00,00$' "$T/out"
 run 0 flash get HW_HWVER
 has '^HW_HWVER=RTL960x$' "$T/out"
@@ -435,6 +509,20 @@ fl get OMCI_SW_VER1
 has '^OMCI_SW_VER1=V1$' "$T/out"
 fl get OMCI_SW_VER2
 has '^OMCI_SW_VER2=V1.1.4-250620$' "$T/out"
+# the mib shim: rtkbosa.sh's one question, answered as stock's mib does,
+# the value alone; there is no other MIB here
+ln -s "$ODI" "$T/mib"
+mib() { "$T/mib" "$@" >"$T/out" 2>"$T/err" 9>&-; echo $? >"$T/rc"; }
+mib get PON_MODE
+has '^0$' "$T/rc"
+if [ "$(cat "$T/out")" = 1 ]; then ok; else bad "mib get PON_MODE: $(cat "$T/out")"; fi
+for q in "" "get" "get GPON_SN" "set PON_MODE" "set PON_MODE 2" "get PON_MODE x" "commit"; do
+	# shellcheck disable=SC2086 # split into words
+	mib $q
+	has '^2$' "$T/rc"
+	if [ -s "$T/out" ]; then bad "mib $q printed: $(cat "$T/out")"; else ok; fi
+	has '^usage: mib get PON_MODE ' "$T/err"
+done
 # bad usage is exit 2, as for odi
 fl
 has '^2$' "$T/rc"
@@ -449,6 +537,7 @@ run 0 set identity.gpon_sn ABCD12345678
 run 0 config apply
 # (an omci key: written to odi.toml, the startup config, from here on)
 run 0 import
+laser_kept 'odi import'
 has 'imported into the pending config' "$T/out"
 run 0 config diff
 has 'identity.gpon_sn *"ABCD12345678" -> "WXYZ00000001"' "$T/out"
@@ -1313,7 +1402,7 @@ run 0 daemon --passes 5
 lacks '^bridge \|^setmac ' "$T/log"
 lacks 'eth0.2' "$T/out"
 # eth0.2's MAC is no longer br0's: set back before the add, or br0
-# would stop receiving unicast (board_2iy3.c)
+# would stop receiving unicast (dp_rg.c)
 mkdir -p "$R/sys/class/net/eth0.2"
 echo 02:00:00:00:00:99 >"$R/sys/class/net/eth0.2/address"
 : >"$R/fake/brport-gone"
@@ -1338,17 +1427,24 @@ has '^br0 port    eth0.2 missing (re-added 2 times)$' "$T/out"
 : >"$T/log"
 FAKE_NOPROMISC=1 run 0 daemon --passes 1
 has '^odi daemon: eth0.2 is back in br0 but not promiscuous (flags 0x1003)$' "$T/out"
-# omci_app's delif while the daemon runs: added back within a pass
+# omci_app's delif while the daemon runs (its first pass, over once
+# run/attention is there, finds the port): added back within a pass
 : >"$T/log"
-ODI_DAEMON_TICK_MS=20 "$ODI" daemon --passes 100 >"$T/out" 2>&1 </dev/null 9>&- &
+rm -f "$T/run/attention"
+ODI_DAEMON_TICK_MS=20 "$ODI" daemon --passes 2000 >"$T/out" 2>&1 </dev/null 9>&- &
 dpid=$!
 i=0
-while ! grep -q 'odi daemon: started' "$T/out" 2>/dev/null && [ $i -lt 100 ]; do
-	sleep 0.05
+while [ ! -e "$T/run/attention" ] && [ $i -lt 200 ]; do
+	sleep 0.1
 	i=$((i + 1))
 done
-sleep 0.3
 : >"$R/fake/brport-gone"
+while ! grep -q 'added it back' "$T/out" && [ $i -lt 400 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+sleep 0.3 # passes in which it must not be added again
+kill $dpid
 wait $dpid
 has 'added it back (time 4 since boot): eth0.2 brport=yes promisc=yes ' "$T/out"
 absent "$R/fake/brport-gone"
@@ -1789,6 +1885,7 @@ has 'writing bank 1 (mtd6 kernel, mtd7 rootfs)' "$T/out"
 has "md5 $md5 (want $md5)" "$T/out"
 has 'armed: the next boot tries bank 1' "$T/out"
 has '^run /bin/nv.real setenv sw_tryactive 1$' "$T/log"
+laser_kept 'a firmware install'
 same "$R/dev/mtd4" "$R/dev/mtd6"
 if head -c 40000 "$R/dev/mtd7" | cmp -s - "$T/img"; then ok; else bad "rootfs not written"; fi
 if [ "$(tail -c 25536 "$R/dev/mtd7" | tr -d '\377' | wc -c)" = 0 ]; then ok; else bad "tail not erased"; fi
@@ -1890,6 +1987,12 @@ lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so \|^
 has '^insmod /lib/modules/pf_rg.ko$' "$T/log"
 has 'taken from odi.toml' "$T/out"
 lacks 'omci_restart' "$T/log"
+# nor stock's laser tools, which a boot that keeps failing may hang on;
+# the host's EEPROM is still served
+lacks '^run_tool ' "$T/log"
+has "SAFE MODE: the laser driver's setup is left out" "$T/out"
+has '^write /proc/lan_sds/sfp_app 1$' "$T/log"
+laser_kept 'safe mode'
 has '^4$' "$T/cfg/odi.boots"
 has '3 boots in a row' "$T/run/safe-mode"
 has '<2>odi init:   SAFE MODE: 3 boots' "$T/run/dev-kmsg"
@@ -1901,6 +2004,7 @@ lacks 'ABCD12345678' "$T/run/applied.toml"
 has '10.9.9.9' "$T/cfg/odi.toml"
 run 0 show system
 has '^mode        SAFE MODE: 3 boots' "$T/out"
+has '^model       DFP-34X-2IY3$' "$T/out"
 has '^stock base  V2.0.0-odi$' "$T/out"
 lacks '^firmware ' "$T/out"
 run 0 show status

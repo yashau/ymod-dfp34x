@@ -1,15 +1,10 @@
-/* What the tests and fuzzers of the 2IY3 reach in board_2iy3.c besides
+/* What the tests and the fuzzers reach in board_2iy3.c besides
  * board.h. */
 #ifndef ODI_BOARD_2IY3_H
 #define ODI_BOARD_2IY3_H
 
 #include <stddef.h>
 #include <stdint.h>
-
-/* The management trap's action: RT_ACL_TRAP for a file at path holding
- * "2", -1 for "off", otherwise (no path, no file, anything else)
- * RT_ACL_TRAP_TO_PS; only the debug build passes a path. */
-int mgmt_trap_action(const char *path);
 
 /* The SFF-8472 pages the stick shows the host, as the 2IY3's built-in
  * lan_sds driver prints them on a read of /proc/lan_sds/dump_eeprom (to

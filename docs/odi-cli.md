@@ -205,18 +205,24 @@ In `pvid` mode the `pvid` line follows `vlan.vid`
 
 ### odi show system
 
-yMod version, the stock base it is built on, normal or safe mode, the count of
-boots in a row that were not healthy, then the same lines as
+yMod version, the stick model, the stock base it is built on, normal or safe
+mode, the count of boots in a row that were not healthy, then the same lines as
 [`odi system firmware status`](#system-firmware).
 
 ```
 odi         0.1.0+g411080a1b2c3
+model       DFP-34X-2IY3
 stock base  V1.1.4-250620
 mode        normal
 boots       0 in a row not healthy yet (safe mode after 3)
 running     bank 0 (mtd4 kernel, mtd5 rootfs)
 ...
 ```
+
+`model` is the model the image was built for, set at build time (`MODEL_NAME`
+in `fw/models/<model>/model.conf`); odi does not detect the stick. The
+[login message](design/ssh.md#login-message), SNMP's `sysDescr` and the
+`model` label of `ymod_info` give the same name.
 
 ### odi show identity
 
@@ -266,6 +272,9 @@ temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
 bytes in brackets). The temperature is the module's reading; stock `diag`
 prints a made-up one below 20 °C and from 50 °C up
 ([rtdrv.md](design/rtdrv.md)).
+
+`optics-part` is not the stick's model: on a 2IY3 it reads `DFP-34X-2C2`. The
+model is in [`odi show system`](#odi-show-system).
 
 ### odi show omci
 
@@ -752,7 +761,8 @@ not need the serial console to undo.
   `192.168.1.1/24` untagged with only the SSH keys baked into the image,
   and **`omci_app` is not started** (the identity is in `odi.toml`, and
   `omci_app` with a wrong serial is no use; started on defaults it would
-  also be one more thing that can crash). Only `[log]` and `[snmp]` are
+  also be one more thing that can crash). Nor is the laser chip's setup run.
+  Only `[log]` and `[snmp]` are
   taken from `odi.toml`, when they are valid, so the alarm reaches the
   syslog server and the trap receivers.
 - Loud: `odi init` prints `SAFE MODE: 3 boots in a row were not healthy
@@ -855,7 +865,7 @@ Run by the image's `rcS` and `inittab`, not by hand.
 
 | Command | Does |
 |---|---|
-| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host name, host SerDes, RG and OMCI driver, management, switch, OMCI (files, `omci_app`), PON LED, laser pins, SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
+| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host name, host SerDes, RG, laser driver, OMCI driver, host EEPROM, management, switch, OMCI (files, `omci_app`), PON LED, laser pins, SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
 | `odi daemon [--foreground] [--passes <n>]` | the resident daemon: log ring and remote syslog, NTP, DNS, SNMP, `/metrics`, `br0`'s port, the PON CDR reset, the host SerDes search, `omci_app` supervision (a restart runs it with this boot's reboot keys), PON stall recovery, host link drop, confirm deadlines, re-asserting the management trap and enforced switch settings. Refuses to start while another runs. `--foreground` also prints its lines on stderr; `--passes <n>` runs n passes and exits (tests) |
 | `odi sshd` | execs dropbear: key-only, port `ssh.port`, the host key in `/var/config` |
 | `odi clock save` | saves the time to `/var/config/odi.clock` (the stick has no RTC); `inittab`'s shutdown action |

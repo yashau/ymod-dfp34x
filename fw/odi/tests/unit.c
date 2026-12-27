@@ -16,6 +16,9 @@
 #include "../src/cfg.h"
 #include "../src/confirm.h"
 #include "../src/ctl.h"
+#include "../src/datapath.h"
+#include "../src/dp_rg.h"
+#include "../src/dp_rg_calls.h"
 #include "../src/flash.h"
 #include "../src/fw.h"
 #include "../src/guard.h"
@@ -27,6 +30,7 @@
 #include "../src/sds.h"
 #include "../src/show.h"
 #include "../src/toml.h"
+#include "../src/tool.h"
 #include "../src/ubootenv.h"
 #include "../src/util.h"
 #include "check.h"
@@ -755,10 +759,10 @@ static int buf_is(const uint8_t *buf, unsigned len, const struct word *w, int n)
 	return 1;
 }
 
-#define BUF_IS(buf, call, ...)                                                                 \
-	do {                                                                                   \
-		static const struct word w_[] = { __VA_ARGS__ };                               \
-		CHECK(buf_is(buf, rt_calls[call].len, w_, (int)(sizeof(w_) / sizeof(w_[0])))); \
+#define BUF_IS(buf, call, ...)                                                                   \
+	do {                                                                                     \
+		static const struct word w_[] = { __VA_ARGS__ };                                 \
+		CHECK(buf_is(buf, fake_call(call)->len, w_, (int)(sizeof(w_) / sizeof(w_[0])))); \
 	} while (0)
 
 /* A transport that records the last call and answers the RG index. */
@@ -803,7 +807,7 @@ static int rg_lan_eq(const struct rt_rg_lan *a, const struct rt_rg_lan *b)
 
 /* The RG calls odi init makes, against libmib's Init_rg_api,
  * Init_RG_ELan and RTK_RG_gatewayService_add and the librtk wrappers
- * (2IY3): rtdrv.c and board_2iy3.c give the addresses. */
+ * (2IY3): rtdrv.c and dp_rg.c give the addresses. */
 static void test_rtdrv_rg(void)
 {
 	static const struct rt_rg_init stock = { 1, 1, 1, 0, 4001, 4002, 4000, 4005, 4012 };
@@ -814,12 +818,12 @@ static void test_rtdrv_rg(void)
 	struct rt_rg_lan l, l2;
 
 	/* every rtk_rg_* call is a getsockopt in and out ('r') */
-	CHECK(rt_calls[RT_RG_INIT_SET].opt == 13219 && rt_calls[RT_RG_INIT_SET].len == 156 &&
-	      rt_calls[RT_RG_INIT_SET].dir == 'r');
-	CHECK(rt_calls[RT_RG_LAN_ADD].opt == 13220 && rt_calls[RT_RG_LAN_ADD].len == 76 &&
-	      rt_calls[RT_RG_LAN_ADD].dir == 'r');
-	CHECK(rt_calls[RT_RG_GWSVC_ADD].opt == 13308 && rt_calls[RT_RG_GWSVC_ADD].len == 16 &&
-	      rt_calls[RT_RG_GWSVC_ADD].dir == 'r');
+	CHECK(rt_rg_call(RT_RG_INIT_SET)->opt == 13219 && rt_rg_call(RT_RG_INIT_SET)->len == 156 &&
+	      rt_rg_call(RT_RG_INIT_SET)->dir == 'r');
+	CHECK(rt_rg_call(RT_RG_LAN_ADD)->opt == 13220 && rt_rg_call(RT_RG_LAN_ADD)->len == 76 &&
+	      rt_rg_call(RT_RG_LAN_ADD)->dir == 'r');
+	CHECK(rt_rg_call(RT_RG_GWSVC_ADD)->opt == 13308 && rt_rg_call(RT_RG_GWSVC_ADD)->len == 16 &&
+	      rt_rg_call(RT_RG_GWSVC_ADD)->dir == 'r');
 	CHECK(RT_RG_LAN_CONF == 72 && RT_RG_INTF_LANCONF == 0x24);
 
 	/* initParam: word 0 is igmpSnooping 31:30, macBasedTag 29,
@@ -884,11 +888,11 @@ static void test_rtdrv_rg(void)
 	BUF_IS(b, RT_RG_GWSVC_ADD, { 0, 1 }, { 4, 0x12340000 }, { 8, 2 });
 
 	/* aclFilterAndQos_add: 416 bytes + index @0x1a0 = 424; every field
-	 * at its own offset (the bits are board_2iy3.c's to choose) */
-	CHECK(rt_calls[RT_RG_ACL_ADD].opt == 13250 && rt_calls[RT_RG_ACL_ADD].len == 424 &&
-	      rt_calls[RT_RG_ACL_ADD].dir == 'r' && RT_RG_ACL_IDX == 0x1a0);
-	CHECK(rt_calls[RT_RG_METER_SET].opt == 13253 && rt_calls[RT_RG_METER_SET].len == 12 &&
-	      rt_calls[RT_RG_METER_SET].dir == 's');
+	 * at its own offset (the bits are dp_rg.c's to choose) */
+	CHECK(rt_rg_call(RT_RG_ACL_ADD)->opt == 13250 && rt_rg_call(RT_RG_ACL_ADD)->len == 424 &&
+	      rt_rg_call(RT_RG_ACL_ADD)->dir == 'r' && RT_RG_ACL_IDX == 0x1a0);
+	CHECK(rt_rg_call(RT_RG_METER_SET)->opt == 13253 && rt_rg_call(RT_RG_METER_SET)->len == 12 &&
+	      rt_rg_call(RT_RG_METER_SET)->dir == 's');
 	{
 		struct rt_rg_acl a;
 		static const uint8_t m[6] = { 1, 2, 3, 4, 5, 6 }, mm[6] = { 7, 8, 9, 10, 11, 12 };
@@ -968,20 +972,20 @@ static void test_rtdrv_rg(void)
 
 	/* interface_del: a set, 13219 (initParam_set's number on the get
 	 * side), the index alone */
-	CHECK(rt_calls[RT_RG_INTF_DEL].opt == 13219 && rt_calls[RT_RG_INTF_DEL].len == 4 &&
-	      rt_calls[RT_RG_INTF_DEL].dir == 's');
+	CHECK(rt_rg_call(RT_RG_INTF_DEL)->opt == 13219 && rt_rg_call(RT_RG_INTF_DEL)->len == 4 &&
+	      rt_rg_call(RT_RG_INTF_DEL)->dir == 's');
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_intf_del(b, 3);
 	BUF_IS(b, RT_RG_INTF_DEL, { 0, 3 });
 	/* cvlan_del: a set, 13222, the VID alone */
-	CHECK(rt_calls[RT_RG_CVLAN_DEL].opt == 13222 && rt_calls[RT_RG_CVLAN_DEL].len == 4 &&
-	      rt_calls[RT_RG_CVLAN_DEL].dir == 's');
+	CHECK(rt_rg_call(RT_RG_CVLAN_DEL)->opt == 13222 && rt_rg_call(RT_RG_CVLAN_DEL)->len == 4 &&
+	      rt_rg_call(RT_RG_CVLAN_DEL)->dir == 's');
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_cvlan_del(b, 4009);
 	BUF_IS(b, RT_RG_CVLAN_DEL, { 0, 4009 });
 	/* cvlan_add: a getsockopt, cvlan_get's struct */
-	CHECK(rt_calls[RT_RG_CVLAN_ADD].opt == 13238 && rt_calls[RT_RG_CVLAN_ADD].len == 28 &&
-	      rt_calls[RT_RG_CVLAN_ADD].dir == 'r');
+	CHECK(rt_rg_call(RT_RG_CVLAN_ADD)->opt == 13238 && rt_rg_call(RT_RG_CVLAN_ADD)->len == 28 &&
+	      rt_rg_call(RT_RG_CVLAN_ADD)->dir == 'r');
 
 	/* an 'r' call goes out as a getsockopt with the whole struct and
 	 * comes back with it; the get and set paths refuse it, and it
@@ -998,10 +1002,10 @@ static void test_rtdrv_rg(void)
 	rt_enc_rg_gwsvc(b, 123, 1);
 	CHECK(rt_do_rg(&io, RT_RG_GWSVC_ADD, b) == 0 && rgio.opt == 13308 && rgio.len == 16);
 	CHECK(rgio.gets == 3);
-	CHECK(rt_do_get(&io.ro, RT_RG_LAN_ADD, b) == -22);
-	CHECK(rt_do_set(&io, RT_RG_INIT_SET, b) == -22);
+	CHECK(rt_do_rg_get(&io.ro, RT_RG_LAN_ADD, b) == -22);
+	CHECK(rt_do_rg_set(&io, RT_RG_INIT_SET, b) == -22);
 	CHECK(rt_do_rg(&io, RT_RG_INIT_GET, b) == -22);
-	CHECK(rt_do_rg(&io, RT_STORM_PORT_SET, b) == -22);
+	CHECK(rt_do_rg(&io, RT_RG_METER_SET, b) == -22);
 	CHECK(rgio.gets == 3 && rgio.sets == 0);
 }
 
@@ -1228,17 +1232,23 @@ static void test_rtdrv(void)
 	CHECK(rt_calls[RT_MAXPKT_SET].opt == 12127 && rt_calls[RT_MAXPKT_SET].len == 656);
 	CHECK(rt_calls[RT_STORM_PORT_SET].opt == 12726 && rt_calls[RT_STORM_PORT_SET].dir == 's');
 	CHECK(rt_calls[RT_DEVINFO].opt == 12119 && rt_calls[RT_DEVINFO].dir == 'g');
-	CHECK(rt_calls[RT_RG_INIT_GET].opt == 13218 && rt_calls[RT_RG_INIT_GET].len == 156 &&
-	      rt_calls[RT_RG_INIT_GET].dir == 'g');
-	CHECK(rt_calls[RT_RG_INTF_FIND].opt == 13235 && rt_calls[RT_RG_INTF_FIND].len == 396 &&
-	      rt_calls[RT_RG_INTF_FIND].dir == 'g');
-	CHECK(rt_calls[RT_RG_ACL_FIND].opt == 13251 && rt_calls[RT_RG_ACL_FIND].len == 424 &&
-	      rt_calls[RT_RG_ACL_FIND].dir == 'g');
+	CHECK(rt_rg_call(RT_RG_INIT_GET)->opt == 13218 && rt_rg_call(RT_RG_INIT_GET)->len == 156 &&
+	      rt_rg_call(RT_RG_INIT_GET)->dir == 'g');
+	CHECK(rt_rg_call(RT_RG_INTF_FIND)->opt == 13235 &&
+	      rt_rg_call(RT_RG_INTF_FIND)->len == 396 && rt_rg_call(RT_RG_INTF_FIND)->dir == 'g');
+	CHECK(rt_rg_call(RT_RG_ACL_FIND)->opt == 13251 && rt_rg_call(RT_RG_ACL_FIND)->len == 424 &&
+	      rt_rg_call(RT_RG_ACL_FIND)->dir == 'g');
 	/* every call is proven: rtdrv.c, docs/models/dfp-34x-2iy3/kernel.md;
 	 * the GPON ones carry values no stick has shown yet: [unverified] */
 	for (k = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
 		CHECK(rt_calls[k].verified == !(k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET));
+	}
+	for (; k < RT_RG_END; k++) {
+		const struct rtcall *c = rt_rg_call((enum rg_call)k);
+
+		CHECK(c->len <= RT_BUF_MAX && c->name && !strncmp(c->name, "rtk_rg_", 7));
+		CHECK(c->verified);
 	}
 
 	memset(b, 0xee, sizeof(b));
@@ -1288,10 +1298,10 @@ static void test_rtdrv(void)
 	rt_enc_l2_limit_get(b, RT_L2_LIMACT_GET, 2);
 	BUF_IS(b, RT_L2_LIMACT_GET, { 0x34, 2 });
 	/* RG's software learning limit (2IY3 librtk c9f9c, cf494) */
-	CHECK(rt_calls[RT_RG_SALIMIT_SET].opt == 13239 && rt_calls[RT_RG_SALIMIT_SET].len == 12 &&
-	      rt_calls[RT_RG_SALIMIT_SET].dir == 's');
-	CHECK(rt_calls[RT_RG_SALIMIT_GET].opt == 13275 && rt_calls[RT_RG_SALIMIT_GET].len == 12 &&
-	      rt_calls[RT_RG_SALIMIT_GET].dir == 'g');
+	CHECK(rt_rg_call(RT_RG_SALIMIT_SET)->opt == 13239 &&
+	      rt_rg_call(RT_RG_SALIMIT_SET)->len == 12 && rt_rg_call(RT_RG_SALIMIT_SET)->dir == 's');
+	CHECK(rt_rg_call(RT_RG_SALIMIT_GET)->opt == 13275 &&
+	      rt_rg_call(RT_RG_SALIMIT_GET)->len == 12 && rt_rg_call(RT_RG_SALIMIT_GET)->dir == 'g');
 	memset(b, 0xee, sizeof(b));
 	rt_enc_rg_salimit_set(b, 0, 64);
 	BUF_IS(b, RT_RG_SALIMIT_SET, { 0, 64 }, { 4, 2 }, { 8, 0 });
@@ -1994,7 +2004,7 @@ static void test_flash(void)
 	 * among them */
 	for (k = 0; flash_keys[k]; k++)
 		CHECK(strcmp(fget(flash_keys[k], &c1, NULL), "(fail)") != 0);
-	CHECK(k == 16);
+	CHECK(k == 17);
 }
 
 /* ---- stock XML import ---- */
@@ -2735,7 +2745,7 @@ static void test_lock_cloexec(void)
  * 12-byte rtk_rg_softwareSourceAddrLearningLimit_set: limit, drop, RG
  * port 0); odi makes no switch rtk_l2_* learning, ageing or flush set,
  * which would change the table behind RG's copy. */
-static void test_apply_l2(void)
+static void test_learn_limit(void)
 {
 	struct hw *h = fake_hw();
 	char err[200];
@@ -2748,46 +2758,46 @@ static void test_apply_l2(void)
 	/* boot, default: nothing at all, RG keeps its own (none) */
 	fake_reset();
 	cfg_init(&c1);
-	CHECK(apply_l2(NULL, &c1, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(NULL, &c1, &h->rt, null) == 0);
 	CHECK(fake.nsets == 0 && fake.ngets == 0);
 
 	/* boot with a limit */
 	fake_reset();
 	cfg_init(&c2);
 	set1(&c2, "switch.learning_limit", "64", err, sizeof(err));
-	CHECK(apply_l2(NULL, &c2, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(NULL, &c2, &h->rt, null) == 0);
 	CHECK(fake.nsets == 1);
 	CHECK(set_is(0, RT_RG_SALIMIT_SET, 0, 64, 4, RT_RG_SA_DROP, 8, RT_PORT_LAN));
 
 	/* live, back to 0: RG's none (-1) */
 	fake_reset();
-	CHECK(apply_l2(&c2, &c1, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(&c2, &c1, &h->rt, null) == 0);
 	CHECK(fake.nsets == 1);
 	CHECK(set_is(0, RT_RG_SALIMIT_SET, 0, (uint32_t)RT_RG_SA_UNLIMITED, 4, RT_RG_SA_DROP, 8,
 		     RT_PORT_LAN));
 
 	/* live, unchanged: nothing */
 	fake_reset();
-	CHECK(apply_l2(&c2, &c2, &h->rt, null) == 0 && fake.nsets == 0);
+	CHECK(dp_learn_apply(&c2, &c2, &h->rt, null) == 0 && fake.nsets == 0);
 
 	/* a failing set is reported */
 	fake_reset();
 	fake.set_rc = 0x10008;
-	CHECK(apply_l2(&c1, &c2, &h->rt, null) != 0);
+	CHECK(dp_learn_apply(&c1, &c2, &h->rt, null) != 0);
 	fake.set_rc = 0;
 
 	/* drift: only with a limit; the fake's RG reads none, or
 	 * $FAKE_L2_LIMIT with drop */
 	fake_reset();
-	CHECK(l2_drift(&c1, &h->rt.ro) == 0 && fake.ngets == 0);
-	CHECK(l2_drift(&c2, &h->rt.ro) == 1);
+	CHECK(dp_learn_drift(&c1, &h->rt.ro) == 0 && fake.ngets == 0);
+	CHECK(dp_learn_drift(&c2, &h->rt.ro) == 1);
 	setenv("FAKE_L2_LIMIT", "64", 1);
-	CHECK(l2_drift(&c2, &h->rt.ro) == 0);
+	CHECK(dp_learn_drift(&c2, &h->rt.ro) == 0);
 	setenv("FAKE_L2_LIMIT", "63", 1);
-	CHECK(l2_drift(&c2, &h->rt.ro) == 1);
+	CHECK(dp_learn_drift(&c2, &h->rt.ro) == 1);
 	unsetenv("FAKE_L2_LIMIT");
 	fake_reset();
-	CHECK(apply_l2(cfg_defaults(), &c2, &h->rt, null) == 0);
+	CHECK(dp_learn_apply(cfg_defaults(), &c2, &h->rt, null) == 0);
 	CHECK(fake.nsets == 1 && fake.ngets == 0);
 	fclose(null);
 }
@@ -2912,15 +2922,15 @@ static void test_mgmt_trap(void)
 	{
 		uint8_t b[RT_BUF_MAX];
 
-		CHECK(rt_calls[RT_RG_ACL_DEL].opt == 13227 && rt_calls[RT_RG_ACL_DEL].len == 4 &&
-		      rt_calls[RT_RG_ACL_DEL].dir == 's');
+		CHECK(rt_rg_call(RT_RG_ACL_DEL)->opt == 13227 &&
+		      rt_rg_call(RT_RG_ACL_DEL)->len == 4 && rt_rg_call(RT_RG_ACL_DEL)->dir == 's');
 		memset(b, 0xee, sizeof(b));
-		rt_enc(b, RT_RG_ACL_DEL);
+		rt_enc_rg(b, RT_RG_ACL_DEL);
 		CHECK(b[0] == 0 && b[3] == 0);
 	}
 	/* in the table (the fake's index 0): nothing added */
 	fake_reset();
-	CHECK(mgmt_trap_check(h, o) == 0);
+	CHECK(dp_mgmt_check(h, o) == 0);
 	CHECK(fake.nsets == 0);
 	/* gone (index 0 empty, a QoS rule at 2): the walk
 	 * passes the rules that are not it, then the trap is added again, LAN
@@ -2937,24 +2947,24 @@ static void test_mgmt_trap(void)
 		rt_enc_rg_acl(b, &a);
 		CHECK(rt_do_rg(&h->rt, RT_RG_ACL_ADD, b) == 0 && rt_dec_rg_acl_idx(b) == 2);
 	}
-	CHECK(mgmt_trap_check(h, o) == 1);
+	CHECK(dp_mgmt_check(h, o) == 1);
 	CHECK(fake.nsets == 2 && fake.sets[1].call == RT_RG_ACL_ADD);
 	rt_dec_rg_acl(fake.sets[1].buf, &a);
 	CHECK(a.fields_hi == 0 && a.fields_lo == (RT_ACL_F_INGRESS_PORT | RT_ACL_F_DMAC) &&
 	      a.weight == 500 && a.port_mask == 1 && !memcmp(a.dmac, kmac, 6) &&
 	      !memcmp(a.dmac_mask, "\xff\xff\xff\xff\xff\xff", 6) &&
 	      a.action == RT_ACL_TRAP_TO_PS && a.qos_actions == 0);
-	CHECK(mgmt_trap_check(h, o) == 0);
+	CHECK(dp_mgmt_check(h, o) == 0);
 	CHECK(fake.nsets == 2);
 	/* an empty table: added every time */
 	fake_reset();
 	fake.acl_gone = 2;
-	CHECK(mgmt_trap_check(h, o) == 1 && mgmt_trap_check(h, o) == 1 && fake.nsets == 2);
+	CHECK(dp_mgmt_check(h, o) == 1 && dp_mgmt_check(h, o) == 1 && fake.nsets == 2);
 	/* a find that answers the last possible index: the walks stop there
 	 * (no index + 1 overflow), the trap walk and `odi probe bridge`'s */
 	fake_reset();
 	fake.acl_gone = 3;
-	CHECK(mgmt_trap_check(h, o) == 1 && fake.nsets == 1);
+	CHECK(dp_mgmt_check(h, o) == 1 && fake.nsets == 1);
 	{
 		struct hw_ro ro = hw_readonly(h);
 		char *pb = NULL;
@@ -2973,7 +2983,7 @@ static void test_mgmt_trap(void)
 	}
 	/* the add fails: -1 */
 	setenv("FAKE_RG_FAIL", "rtk_rg_aclFilterAndQos_add", 1);
-	CHECK(mgmt_trap_check(h, o) == -1);
+	CHECK(dp_mgmt_check(h, o) == -1);
 	unsetenv("FAKE_RG_FAIL");
 	fake_reset();
 	/* RG storm and interface finds that answer the last possible index:
@@ -3057,8 +3067,76 @@ static void test_mgmt_trap(void)
 #include "unit_res.c" /* NOLINT(bugprone-suspicious-include) */
 #include "unit_sds.c" /* NOLINT(bugprone-suspicious-include) */
 
+/* A stock tool under tool_run: sh -c script, its log in *out. */
+static int tool_sh(const char *script, int limit_ms, char **out)
+{
+	char *argv[] = { exec_arg("/bin/sh"), exec_arg("-c"), exec_arg(script), NULL };
+	size_t len = 0;
+	FILE *f;
+	int rc;
+
+	*out = NULL;
+	CHECK((f = open_memstream(out, &len)) != NULL);
+	if (!f)
+		return -1;
+	rc = tool_run(argv, limit_ms, f);
+	fclose(f);
+	return rc;
+}
+
+static void test_tool(void)
+{
+	char *argv[] = { exec_arg("/nonexistent/tool"), NULL }, want[256], *out;
+	long long t;
+	size_t n = 0;
+	const char *p;
+
+	CHECK(tool_sh("echo one; echo; echo two >&2; exit 7", 10000, &out) == 7);
+	CHECK_STR(out, TOOL_PFX "one\n" TOOL_PFX "two\n");
+	free(out);
+	/* colours, control characters, tabs, bytes past ASCII */
+	CHECK(tool_sh("printf '\\033[1;33;46ma\\tb\\033[m\\r\\007c\\177\\342\\n\\033(d\\033[1\\ne'",
+		      10000, &out) == 0);
+	CHECK_STR(out, TOOL_PFX "a bc?\n" TOOL_PFX "d\n" TOOL_PFX "e\n");
+	free(out);
+	/* a long line is cut */
+	CHECK(tool_sh("printf '%0300d\\nx\\n' 0", 10000, &out) == 0);
+	snprintf(want, sizeof(want), TOOL_PFX "%0160d\n" TOOL_PFX "x\n", 0);
+	CHECK_STR(out, want);
+	free(out);
+	/* the first TOOL_LINES lines, then how many more */
+	CHECK(tool_sh("i=0; while [ $i -lt 1236 ]; do echo l$i; i=$((i + 1)); done", 60000, &out) ==
+	      0);
+	for (p = out; p && *p; p++)
+		n += *p == '\n';
+	CHECK(n == TOOL_LINES + 1);
+	CHECK(out && strstr(out, TOOL_PFX "l127\n" TOOL_PFX "(1108 more lines)\n") != NULL);
+	free(out);
+	/* a signal, and a program that is not there */
+	CHECK(tool_sh("kill -TERM $$", 10000, &out) == 128 + 15);
+	free(out);
+	CHECK(tool_run(argv, 10000, stdout) == 127);
+	/* the limit: what was printed before it is there */
+	t = mono_ms();
+	CHECK(tool_sh("echo on; trap '' TERM; while :; do sleep 60; done", 300, &out) == -ETIMEDOUT);
+	t = mono_ms() - t;
+	CHECK(t >= 300 && t < 30000);
+	CHECK_STR(out, TOOL_PFX "on\n");
+	free(out);
+	/* something left behind that holds the output does not hold the boot */
+	t = mono_ms();
+	CHECK(tool_sh("sleep 20 & echo gone", 60000, &out) == 0);
+	CHECK(mono_ms() - t < 15000);
+	CHECK_STR(out, TOOL_PFX "gone\n");
+	free(out);
+	/* one that closed its output is still waited for */
+	CHECK(tool_sh("exec >/dev/null 2>&1; sleep 1; exit 4", 60000, &out) == 4);
+	free(out);
+}
+
 int main(void)
 {
+	test_tool();
 	test_toml();
 	test_registry();
 	test_validators();
@@ -3083,7 +3161,7 @@ int main(void)
 	test_fw_image();
 	test_storm_drift();
 	test_mgmt_trap();
-	test_apply_l2();
+	test_learn_limit();
 	test_guard();
 	test_guard_frames();
 	test_lock_cloexec();

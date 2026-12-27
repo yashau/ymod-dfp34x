@@ -35,6 +35,16 @@ lib/librt-0.9.30.3.so
 lib/librt.so.0
 lib/libgcc_s.so.1
 
+# the laser chip's setup, run by odi init as stock's rc3 runs it: rtkbosa,
+# and for an RTL8290B its driver with europacli, which makes the driver's
+# data files. rtkbosa's libmib.so.0 is an empty stub of ours
+# (fw/scripts/assemble-rootfs.sh)
+etc/scripts/rtkbosa.sh
+bin/rtkbosa
+etc/scripts/insert_europa.sh
+bin/europacli
+lib/modules/europa_drv.ko
+
 # read by omci_app
 etc/omci_mib.cfg
 etc/omci_custom_opt.conf

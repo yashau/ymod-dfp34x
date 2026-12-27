@@ -15,6 +15,7 @@
 #include "apply.h"
 #include "attn.h"
 #include "board.h"
+#include "datapath.h"
 #include "omci.h"
 #include "pin.h"
 #include "pvid.h"
@@ -247,30 +248,6 @@ void show_reboot_line(FILE *out)
 	fprintf(out, "\n");
 }
 
-/* MAC table: RG learns the LAN port's MACs in software, so the limit
- * is RG's (rtdrv.h, rt_enc_rg_salimit_set); -1 is none. */
-static void mac_table_line(const struct hw_ro *h, FILE *out)
-{
-	static uint8_t b[RT_BUF_MAX];
-	uint32_t act;
-	int32_t lim;
-	int rc;
-
-	fprintf(out, "%-12s", "mac table");
-	rt_enc_rg_salimit_get(b, RT_PORT_LAN);
-	if ((rc = rt_do_get(&h->rt, RT_RG_SALIMIT_GET, b))) {
-		fprintf(out, "RG learning limit on lan %s", rterr(rc));
-	} else {
-		rt_dec_rg_salimit(b, &lim, &act);
-		if (lim < 0)
-			fprintf(out, "RG learning limit on lan none");
-		else
-			fprintf(out, "RG learning limit on lan %d, then %s", (int)lim,
-				act == RT_RG_SA_DROP ? "drop" : "action ?");
-	}
-	fprintf(out, "%s\n", UNV(RT_RG_SALIMIT_GET));
-}
-
 /* The host port MAC: forced or not, and the forced ability. */
 static void host_port_line(const struct hw_ro *h, FILE *out)
 {
@@ -354,7 +331,7 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 		fprintf(out, " on br0.%lld\n", cfg_int(applied, K("management.vlan")));
 	else
 		fprintf(out, " on br0\n");
-	mac_table_line(h, out);
+	dp_mac_table_line(h, out);
 	pin_summary(h, out);
 	snprintf(buf, sizeof(buf), "%-12s%s: ", "vlan", cfg_str(applied, K("vlan.mode")));
 	l2_hint(buf, out);
@@ -848,26 +825,30 @@ static void dump(const uint8_t *b, unsigned len, FILE *out)
 	}
 }
 
-/* One get: print call, compare-with command, nonzero words, decoded. */
-static int pcall(const struct hw_ro *h, enum rt_call c, uint8_t *b, const char *args,
-		 const char *diag, int verbose, FILE *out)
+int probe_call(const struct hw_ro *h, const struct rtcall *c, uint8_t *b, const char *args,
+	       const char *diag, int verbose, FILE *out)
 {
-	int rc = rt_do_get(&h->rt, c, b);
+	int rc = rt_call_get(&h->rt, c, b);
 
-	fprintf(out, "%s(%s)  get opt %u len %u: ", rt_calls[c].name, args, rt_calls[c].opt,
-		rt_calls[c].len);
+	fprintf(out, "%s(%s)  get opt %u len %u: ", c->name, args, c->opt, c->len);
 	if (rc) {
 		fprintf(out, "%s\n", rterr(rc));
 		return rc;
 	}
 	fprintf(out, "ok\n    raw   ");
-	hexwords(b, rt_calls[c].len, out);
+	hexwords(b, c->len, out);
 	fprintf(out, "\n");
 	if (verbose)
-		dump(b, rt_calls[c].len, out);
+		dump(b, c->len, out);
 	if (diag)
 		fprintf(out, "    diag  %s\n", diag);
 	return 0;
+}
+
+static int pcall(const struct hw_ro *h, enum rt_call c, uint8_t *b, const char *args,
+		 const char *diag, int verbose, FILE *out)
+{
+	return probe_call(h, &rt_calls[c], b, args, diag, verbose, out);
 }
 
 int probe_run(const struct hw_ro *h, int verbose, FILE *out)
@@ -987,11 +968,7 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 	rt_enc(b, RT_L2_FLUSH_GET);
 	if (!pcall(h, RT_L2_FLUSH_GET, b, "", "diag l2-table get link-down-flush state", verbose, out))
 		fprintf(out, "    value enable=%u (@0x0)\n", rt_dec_l2_flush(b));
-	rt_enc_rg_salimit_get(b, RT_PORT_LAN);
-	if (!pcall(h, RT_RG_SALIMIT_GET, b, "port 0",
-		   "diag rg get softwareSourceAddrLearningLimit port_idx 0", verbose, out))
-		fprintf(out, "    value limit=%d (@0x0, -1 none) action=%u (@0x4, 2 drop)\n",
-			(int)(int32_t)rt_be32(b), rt_be32(b + 4));
+	dp_probe(h, DP_PROBE_LEARN, verbose, out);
 	/* Storm control as the switch holds it: each port and type's enable
 	 * and meter index, then the rate and mode of each meter an enabled
 	 * one names, and of odi's first storm meter (apply.h). Not the
@@ -1053,100 +1030,13 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 					rt_dec_meter_bucket(b));
 		}
 	}
-	/* The bridge-mode capture's calls, raw (the layouts are from diag
-	 * disassembly), then the summary probe_bridge makes of them. */
-	for (p = 0; p < 2; p++) {
-		int port = p ? RT_PORT_CPU : RT_PORT_LAN;
-
-		snprintf(args, sizeof(args), "port %d", port);
-		rt_enc(b, RT_RG_PVID_GET);
-		rt_put32(b, (uint32_t)port);
-		pcall(h, RT_RG_PVID_GET, b, args, "pvid @0x4", verbose, out);
-	}
-	rt_enc(b, RT_VLAN_PORT_GET);
-	rt_put32(b, 4009);
-	pcall(h, RT_VLAN_PORT_GET, b, "vid 4009", "member @0x10, untag @0x14", verbose, out);
-	rt_enc(b, RT_VLAN_FID_GET);
-	rt_put32(b, 4009);
-	pcall(h, RT_VLAN_FID_GET, b, "vid 4009", "fid @0x8", verbose, out);
-	rt_enc(b, RT_VLAN_EN_GET);
-	pcall(h, RT_VLAN_EN_GET, b, "", "enable @0x2c", verbose, out);
-	rt_enc(b, RT_RG_CVLAN_GET);
-	rt_put32(b, 4009);
-	pcall(h, RT_RG_CVLAN_GET, b, "vid 4009", "ivl @0x4, member @0x8, untag @0xc", verbose, out);
-	rt_enc(b, RT_RG_STORM_FIND);
-	if (!pcall(h, RT_RG_STORM_FIND, b, "index 0 @0x10", NULL, verbose, out))
-		fprintf(out,
-			"    value rg storm index=%u valid=%u (@0x0) port=%u (@0x4) type=%u (@0x8) "
-			"meter=%u (@0xc)\n",
-			rt_be32(b + 0x10), rt_be32(b), rt_be32(b + 4), rt_be32(b + 8),
-			rt_be32(b + 0xc));
-	rt_enc(b, RT_RG_METER_GET);
-	if (!pcall(h, RT_RG_METER_GET, b, "meter 0", NULL, verbose, out))
-		fprintf(out, "    value rg meter 0 rate=%u (@0x4, kbps) ifg=%u (@0x8)\n",
-			rt_be32(b + 4), rt_be32(b + 8));
-	rt_enc(b, RT_RG_ACL_FIND);
-	pcall(h, RT_RG_ACL_FIND, b, "index 0 @0x1a0", NULL, 1, out);
+	dp_probe(h, DP_PROBE_CALLS, verbose, out);
 	pin_port_status(h, out);
+	dp_probe(h, DP_PROBE_PORT, verbose, out);
 	fprintf(out, "bridge capture (odi debug-probe switch prints the same):\n");
 	probe_bridge(h, out);
 	switch_acls(&h->rt, out);
-	/* RG: what odi init's rtk_rg_initParam_set and
-	 * rtk_rg_lanInterface_add left (board_2iy3.c). The same lines on a stock
-	 * boot show what stock's Init_rg_api and Init_RG_ELan set. */
-	rt_enc(b, RT_RG_INIT_GET);
-	if (!pcall(h, RT_RG_INIT_GET, b, "", "diag rg get init", 1, out)) {
-		struct rt_rg_init ri;
-
-		rt_dec_rg_init(b, &ri);
-		fprintf(out,
-			"    value igmp_snooping=%u mac_based_tag=%u wan_gpon_mode=%u "
-			"ivl_multicast=%u (@0x0)\n"
-			"    value fwd_vlan cpu=%u cpu_svlan=%u proto_block=%u bind_internet=%u "
-			"bind_other=%u (@0x4..0x14)\n",
-			ri.igmp_snooping, ri.mac_based_tag, ri.wan_gpon_mode, ri.ivl_multicast,
-			ri.fwd_vlan_cpu, ri.fwd_vlan_cpu_svlan, ri.fwd_vlan_proto_block,
-			ri.fwd_vlan_bind_internet, ri.fwd_vlan_bind_other);
-	}
-	/* each interface from index 0 on: the call answers the index it
-	 * found @0x188; stop at an error or an index that does not move on */
-	for (t = 0, p = 0; t < RT_RG_MAX_INTF; t++) {
-		struct rt_rg_lan l;
-		char a[16], m[16];
-		int32_t got;
-
-		snprintf(args, sizeof(args), "index %d @0x188", p);
-		rt_enc_rg_intf_find(b, p);
-		snprintf(diag, sizeof(diag), "diag rg get intf entry %d", p);
-		if (pcall(h, RT_RG_INTF_FIND, b, args, diag, 1, out))
-			break;
-		got = rt_dec_rg_intf_idx(b);
-		if (rt_dec_rg_intf_is_wan(b)) {
-			uint32_t wt;
-			uint8_t wm[6];
-
-			rt_dec_rg_wan(b, &wt, wm);
-			fprintf(out,
-				"    value index=%d is a WAN interface (is_wan @0x20): wan_type=%u "
-				"(%s) mac=%02x:%02x:%02x:%02x:%02x:%02x (@0x24, @0x28)\n",
-				got, wt, wt < 8 ? rt_wan_type_names[wt] : "?", wm[0], wm[1], wm[2],
-				wm[3], wm[4], wm[5]);
-		} else {
-			rt_dec_rg_lan(b + RT_RG_INTF_LANCONF, &l);
-			fmt_ipv4(l.ip, a, sizeof(a));
-			fmt_ipv4(l.mask, m, sizeof(m));
-			fprintf(out,
-				"    value index=%d as a LAN interface (@0x24..): ip_version=%u "
-				"mac=%02x:%02x:%02x:%02x:%02x:%02x ip=%s mask=%s\n"
-				"    value ports=0x%x untagged=0x%x vlan=%u pri_enable=%u pri=%d "
-				"mtu=%u ivl=%u\n",
-				got, l.ip_version, l.gmac[0], l.gmac[1], l.gmac[2], l.gmac[3],
-				l.gmac[4], l.gmac[5], a, m, l.port_mask, l.untag_mask, l.vlan,
-				l.vlan_pri_enable, l.vlan_pri, l.mtu, l.ivl);
-		}
-		if (got < p || got >= RT_RG_MAX_INTF || !rt_walk_next(got, &p))
-			break;
-	}
+	dp_probe(h, DP_PROBE_SETUP, verbose, out);
 	rc = env_load(h, &ep);
 	fprintf(out, "U-Boot environment (/proc/mtd \"env\", \"env2\"):\n");
 	for (t = 0; t < 2 && !rc; t++) {
@@ -1175,85 +1065,20 @@ int probe_run(const struct hw_ro *h, int verbose, FILE *out)
 
 /* ---- the bridge-mode capture (probe_bridge, odi probe) ---- */
 
-static uint32_t fnv32(const uint8_t *b, unsigned n)
-{
-	uint32_t h = 2166136261u;
-	unsigned k;
-
-	for (k = 0; k < n; k++)
-		h = (h ^ b[k]) * 16777619u;
-	return h;
-}
-
-/* A get with one word set first; 0 or the error. */
-static int get_at(const struct hw_ro *h, enum rt_call c, uint8_t *b, unsigned off, uint32_t v)
+int probe_get(const struct rtio *rt, enum rt_call c, uint8_t *b, unsigned off, uint32_t v)
 {
 	rt_enc(b, c);
 	rt_put32(b + off, v);
-	return rt_do_get(&h->rt, c, b);
+	return rt_do_get(rt, c, b);
 }
 
-/* "<v>" or "?" */
-static const char *u32s(int rc, uint32_t v, char *s, size_t cap)
+const char *probe_num(int rc, uint32_t v, char *s, size_t cap)
 {
 	if (rc)
 		snprintf(s, cap, "?");
 	else
 		snprintf(s, cap, "%u", v);
 	return s;
-}
-
-/* br0's MAC from sysfs ("aa:bb:cc:dd:ee:ff"): 0 and m set, or -1. */
-static int br0_mac(const struct hw_ro *h, uint8_t m[6])
-{
-	char t[32], *end;
-	const char *p = t;
-	unsigned long v;
-	int k;
-
-	if (read_text(h, "/sys/class/net/br0/address", t, sizeof(t)) != 17)
-		return -1;
-	for (k = 0; k < 6; k++, p = end + 1) {
-		errno = 0;
-		v = strtoul(p, &end, 16);
-		if (errno || end != p + 2 || v > 0xff || *end != (k < 5 ? ':' : 0))
-			return -1;
-		m[k] = (uint8_t)v;
-	}
-	return 0;
-}
-
-/* The RG ACLs (#51's decoders), from index 0: the call answers the rule
- * at the index asked or the next one, and an error past the last. The
- * management trap is the one with fields 0x81 (ingress port, DMAC) and
- * br0's MAC. The checksum covers the whole entry, for what is not
- * decoded. */
-static void rg_acls(const struct hw_ro *h, FILE *out)
-{
-	uint8_t b[RT_BUF_MAX];
-	struct rt_rg_acl a;
-	int32_t idx = 0, got;
-	int n, rc = 0, last = 0;
-
-	/* n counts the entries printed, the last one too */
-	for (n = 0; n < 64 && !last; n++) {
-		rt_enc_rg_acl_find(b, idx);
-		if ((rc = rt_do_get(&h->rt, RT_RG_ACL_FIND, b)))
-			break;
-		if ((got = rt_dec_rg_acl_idx(b)) < idx)
-			break;
-		rt_dec_rg_acl(b, &a);
-		fprintf(out,
-			"rg-acl %d weight=%u fields=0x%x/0x%x ports=0x%x ethertype=0x%x "
-			"dmac=%02x:%02x:%02x:%02x:%02x:%02x action=%u qos=0x%x meter=%u "
-			"sum=%08x\n",
-			got, a.weight, a.fields_hi, a.fields_lo, a.port_mask, a.ethertype,
-			a.dmac[0], a.dmac[1], a.dmac[2], a.dmac[3], a.dmac[4], a.dmac[5], a.action,
-			a.qos_actions, a.share_meter, fnv32(b, RT_RG_ACL_IDX));
-		last = !rt_walk_next(got, &idx);
-	}
-	if (!n)
-		fprintf(out, "rg-acl none (%s)\n", rc ? rterr(rc) : "-");
 }
 
 void switch_acls(const struct rtio *rt, FILE *out)
@@ -1276,9 +1101,7 @@ void switch_acls(const struct rtio *rt, FILE *out)
 	fprintf(out, "acl entries in use: %u of %u read\n", n, k);
 }
 
-/* Each port's VLAN ingress (accepted frame types, ingress filtering)
- * and whether its switch ACLs apply. */
-static void ports_ingress(const struct hw_ro *h, FILE *out)
+void probe_ingress(const struct hw_ro *h, FILE *out)
 {
 	static const struct {
 		int port;
@@ -1293,167 +1116,19 @@ static void ports_ingress(const struct hw_ro *h, FILE *out)
 		rt_enc_vlan_port_word(b, RT_VLAN_ACCEPT_GET, pt[p].port);
 		rc = rt_do_get(&h->rt, RT_VLAN_ACCEPT_GET, b);
 		fprintf(out, "port %s accept=%s", pt[p].name,
-			u32s(rc, rt_dec_vlan_accept(b), s, sizeof(s)));
+			probe_num(rc, rt_dec_vlan_accept(b), s, sizeof(s)));
 		rt_enc_vlan_port_word(b, RT_VLAN_IGRFLT_GET, pt[p].port);
 		rc = rt_do_get(&h->rt, RT_VLAN_IGRFLT_GET, b);
-		fprintf(out, " igr-filter=%s", u32s(rc, rt_dec_vlan_igrflt(b), s, sizeof(s)));
+		fprintf(out, " igr-filter=%s", probe_num(rc, rt_dec_vlan_igrflt(b), s, sizeof(s)));
 		rt_enc_acl_state_get(b, pt[p].port);
 		rc = rt_do_get(&h->rt, RT_ACL_STATE_GET, b);
-		fprintf(out, " acl=%s\n", u32s(rc, rt_dec_acl_state(b), s, sizeof(s)));
+		fprintf(out, " acl=%s\n", probe_num(rc, rt_dec_acl_state(b), s, sizeof(s)));
 	}
 }
 
 void probe_bridge(const struct hw_ro *h, FILE *out)
 {
-	static const int ports[] = { RT_PORT_LAN, RT_PORT_CPU };
-	uint8_t b[RT_BUF_MAX], mac[6];
-	uint32_t vids[4] = { 4009, 4001, 66, 0 }, meters[64], lanpvid = 0;
-	unsigned nv = 3, nm = 0, k, j, p;
-	char s[3][16];
-	int rc, r2;
-
-	fprintf(out, "pvid");
-	for (p = 0; p < 2; p++) {
-		rc = get_at(h, RT_PVID_GET, b, 0x34, (uint32_t)ports[p]);
-		if (!rc && !p)
-			lanpvid = rt_dec_pvid(b);
-		fprintf(out, " %s=%s", p ? "cpu" : "lan",
-			u32s(rc, rt_dec_pvid(b), s[0], sizeof(s[0])));
-	}
-	for (p = 0; p < 2; p++) {
-		rc = get_at(h, RT_RG_PVID_GET, b, 0, (uint32_t)ports[p]);
-		fprintf(out, " rg-%s=%s", p ? "cpu" : "lan",
-			u32s(rc, rt_be32(b + 4), s[0], sizeof(s[0])));
-	}
-	rt_enc(b, RT_VLAN_EN_GET);
-	rc = rt_do_get(&h->rt, RT_VLAN_EN_GET, b);
-	fprintf(out, " vlan-function=%s\n", u32s(rc, rt_be32(b + 0x2c), s[0], sizeof(s[0])));
-	for (k = 0; k < nv && lanpvid && vids[k] != lanpvid; k++)
-		;
-	if (lanpvid && k == nv)
-		vids[nv++] = lanpvid;
-	for (k = 0; k < nv; k++) {
-		rc = get_at(h, RT_VLAN_PORT_GET, b, 0, vids[k]);
-		fprintf(out, "vlan %u member=%s untag=%s", vids[k],
-			u32s(rc, rt_be32(b + 0x10), s[0], sizeof(s[0])),
-			u32s(rc, rt_be32(b + 0x14), s[1], sizeof(s[1])));
-		rc = get_at(h, RT_VLAN_FID_GET, b, 0, vids[k]);
-		fprintf(out, " fid=%s", u32s(rc, rt_be32(b + 8), s[0], sizeof(s[0])));
-		rc = get_at(h, RT_RG_CVLAN_GET, b, 0, vids[k]);
-		fprintf(out, " rg ivl=%s member=%s untag=%s\n",
-			u32s(rc, rt_be32(b + 4), s[0], sizeof(s[0])),
-			u32s(rc, rt_be32(b + 8), s[1], sizeof(s[1])),
-			u32s(rc, rt_be32(b + 12), s[2], sizeof(s[2])));
-	}
-	if (br0_mac(h, mac)) {
-		fprintf(out, "l2 br0: no MAC\n");
-	} else {
-		for (k = 0; k < 2; k++) {
-			uint32_t vid = k ? 4009 : lanpvid, fid;
-
-			if (!vid || (k && vid == lanpvid))
-				continue;
-			/* RG keeps br0's MAC as an SVL entry in the VLAN's
-			 * FID, so look it up there (flags 0: by FID) */
-			if ((rc = get_at(h, RT_VLAN_FID_GET, b, 0, vid))) {
-				fprintf(out, "l2 br0 vid %u: no fid (%s)\n", vid, rterr(rc));
-				continue;
-			}
-			fid = rt_be32(b + 8);
-			rt_enc(b, RT_L2_ADDR_GET);
-			memcpy(b + RT_L2_UCAST + 4, mac, 6);
-			rt_put32(b + RT_L2_UCAST + 0xc, fid);
-			if ((rc = rt_do_get(&h->rt, RT_L2_ADDR_GET, b)))
-				fprintf(out, "l2 br0 vid %u fid %u: miss (%s)\n", vid, fid,
-					rterr(rc));
-			else
-				/* no checksum: the entry's age would change it */
-				fprintf(out, "l2 br0 vid %u fid %u: port=%u flags=0x%x index=%u\n",
-					vid, fid, rt_be32(b + RT_L2_UCAST + 0x14),
-					rt_be32(b + RT_L2_UCAST + 0x1c),
-					rt_be32(b + RT_L2_UCAST + 0x2c));
-		}
-	}
-	/* RG storm control, then the share meters it names */
-	{
-		int32_t idx = 0, got;
-		int n, last = 0;
-
-		rc = 0;
-		for (n = 0; n < 64 && !last; n++) {
-			if ((rc = get_at(h, RT_RG_STORM_FIND, b, 0x10, (uint32_t)idx)))
-				break;
-			if ((got = (int32_t)rt_be32(b + 0x10)) < idx)
-				break;
-			fprintf(out, "rg-storm %d valid=%u port=%u type=%u meter=%u\n", got,
-				rt_be32(b), rt_be32(b + 4), rt_be32(b + 8), rt_be32(b + 0xc));
-			for (j = 0; j < nm && meters[j] != rt_be32(b + 0xc); j++)
-				;
-			if (j == nm)
-				meters[nm++] = rt_be32(b + 0xc);
-			last = !rt_walk_next(got, &idx);
-		}
-		if (!n)
-			fprintf(out, "rg-storm none (%s)\n", rc ? rterr(rc) : "-");
-	}
-	/* each with the switch meter's unit and bucket (burst, bytes), which
-	 * rtk_rg_shareMeter_get does not give. The rate's unit is the
-	 * meter's mode: kbps in bit mode, held in steps of 8 kbps (the switch
-	 * keeps rate >> 3), pps in packet mode */
-	for (j = 0; j < nm; j++) {
-		const char *unit;
-
-		rt_enc_meter_mode_get(b, (int)meters[j]);
-		unit = rt_do_get(&h->rt, RT_METER_MODE_GET, b) ? "(unit ?)"
-		       : rt_dec_meter_mode(b)                  ? "pps"
-							       : "kbps";
-		r2 = get_at(h, RT_RG_METER_GET, b, 0, meters[j]);
-		fprintf(out, "rg-meter %u rate=%s %s ifg=%s ", meters[j],
-			u32s(r2, rt_be32(b + 4), s[0], sizeof(s[0])), unit,
-			u32s(r2, rt_be32(b + 8), s[1], sizeof(s[1])));
-		rt_enc_meter_bucket_get(b, (int)meters[j]);
-		r2 = rt_do_get(&h->rt, RT_METER_BUCKET_GET, b);
-		fprintf(out, "bucket=%s\n", u32s(r2, rt_dec_meter_bucket(b), s[0], sizeof(s[0])));
-	}
-	rg_acls(h, out);
-	ports_ingress(h, out);
-	/* the RG interfaces: LAN ones decoded (#50), WAN ones (is_wan) named */
-	{
-		int32_t idx = 0, got;
-		int n, last = 0;
-
-		rc = 0;
-		for (n = 0; n < RT_RG_MAX_INTF && !last; n++) {
-			struct rt_rg_lan l;
-			char a[16], m[16];
-
-			rt_enc_rg_intf_find(b, idx);
-			if ((rc = rt_do_get(&h->rt, RT_RG_INTF_FIND, b)))
-				break;
-			if ((got = rt_dec_rg_intf_idx(b)) < idx)
-				break;
-			if (rt_dec_rg_intf_is_wan(b)) {
-				uint32_t wt;
-				uint8_t wm[6];
-
-				rt_dec_rg_wan(b, &wt, wm);
-				fprintf(out, "rg-intf %d wan type=%s mac=%02x:%02x:%02x:%02x:%02x:%02x\n",
-					got, wt < 8 ? rt_wan_type_names[wt] : "?", wm[0], wm[1],
-					wm[2], wm[3], wm[4], wm[5]);
-			} else {
-				rt_dec_rg_lan(b + RT_RG_INTF_LANCONF, &l);
-				fmt_ipv4(l.ip, a, sizeof(a));
-				fmt_ipv4(l.mask, m, sizeof(m));
-				fprintf(out,
-					"rg-intf %d vlan=%u ports=0x%x untag=0x%x ivl=%u ip=%s/%s "
-					"mtu=%u\n",
-					got, l.vlan, l.port_mask, l.untag_mask, l.ivl, a, m, l.mtu);
-			}
-			last = !rt_walk_next(got, &idx);
-		}
-		if (!n)
-			fprintf(out, "rg-intf none (%s)\n", rc ? rterr(rc) : "-");
-	}
+	dp_state(h, out);
 	l2_hint("vlan: ", out);
 	pv_line(NULL, "pvid: ", out);
 	board_patch_lines(h, NULL, out);

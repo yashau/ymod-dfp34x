@@ -122,10 +122,10 @@ static void test_motd(void)
 {
 	/* briefed byte for byte (docs/design/ssh.md) */
 	static const char logo[] = "                  __  ___          __\n"
-				   "    ----   __  __/  |/  /___  ____/ /    host  ";
+				   "    ----   __  __/  |/  /___  ____/ /    yMod  dev\n";
 	const char *t = getenv("TMPDIR");
 	char dir[100], pid[16], tmp[160];
-	struct at_head h = { 5, 0, 0, 1000, 1, -2160, "66 (from the OLT)" };
+	struct at_head h = { 5, 0, 0, 1000, 1, -2160, 1, 264, "66 (from the OLT)" };
 	struct at_head g;
 	const char *m, *a, *b;
 	int i;
@@ -136,7 +136,8 @@ static void test_motd(void)
 	odi_path_reset();
 	/* no daemon: said, and no value shown */
 	m = motd(0, NULL, 2000);
-	CHECK(strstr(m, "state unknown") && !strstr(m, "rx ") && !strstr(m, "vlan "));
+	CHECK(strstr(m, "state unknown") && !strstr(m, "rx/tx") && !strstr(m, "vlan "));
+	CHECK(strstr(m, "model " ODI_MODEL_NAME "\n") && strstr(m, "/____/\n\nFAULT "));
 	CHECK(
 	    strstr(m, "FAULT           odi daemon is not running: no monitoring, log or traps\n"));
 	snprintf(pid, sizeof(pid), "%d\n", (int)getpid());
@@ -146,9 +147,9 @@ static void test_motd(void)
 	at_publish(&h, 1000 + 3 * 86400 + 4 * 3600);
 	m = motd(80, NULL, 1000 + 3 * 86400 + 4 * 3600);
 	CHECK(!strncmp(m, logo, sizeof(logo) - 1));
-	CHECK(strstr(m, "__  /     yMod  dev\n") != NULL);
+	CHECK(strstr(m, "__  /     model " ODI_MODEL_NAME "\n") != NULL);
 	CHECK(strstr(m, "/_/ /      pon   O5 for 3d 4h\n") != NULL);
-	CHECK(strstr(m, "__,_/       rx    -21.6 dBm\n") != NULL);
+	CHECK(strstr(m, "__,_/       rx/tx -21.6 / 2.6 dBm\n") != NULL);
 	CHECK(strstr(m, "\n        /____/                           vlan  66 (from the OLT)\n\n") !=
 	      NULL);
 	CHECK(strstr(m, "\n\n") + 2 == m + strlen(m) && !strchr(m, '\033') && widest(m) <= 80);
@@ -165,9 +166,10 @@ static void test_motd(void)
 	h.pon = 1;
 	h.prev = 5;
 	h.rx_ok = 2;
+	h.tx_ok = 2;
 	at_publish(&h, 1060);
 	m = motd(80, NULL, 1060);
-	CHECK(strstr(m, "pon   O1 for 1m, was O5\n") && strstr(m, "rx    no light\n"));
+	CHECK(strstr(m, "pon   O1 for 1m, was O5\n") && strstr(m, "rx/tx no light\n"));
 	CHECK(strstr(m, "\n\nSAFE MODE       3 boots in a row were not healthy\nFAULT ") != NULL);
 	CHECK(strstr(m, "last: ?[2J??? (for ") && !strchr(m, '\033') && !strchr(m, '\a'));
 	CHECK((a = strstr(m, "\nREBOOT REQUIRED odi")) && (b = strstr(a, "\nTRIAL           bank")) &&
@@ -177,7 +179,9 @@ static void test_motd(void)
 	CHECK(widest(m) <= 80);
 	/* a narrow terminal: no logo, every line there */
 	m = motd(60, NULL, 1060);
-	CHECK(!strstr(m, "/____/") && strstr(m, "pon   O1") && strstr(m, "SAFE MODE ") &&
+	CHECK(!strstr(m, "/____/") &&
+	      !strncmp(m, "yMod  dev\nmodel " ODI_MODEL_NAME "\n", 17 + sizeof(ODI_MODEL_NAME) - 1) &&
+	      strstr(m, "pon   O1") && strstr(m, "\nvlan  66 ") && strstr(m, "SAFE MODE ") &&
 	      widest(m) <= 60);
 	/* colours: the fade of a 256-colour terminal, plain cyan, none */
 	m = motd(80, "xterm-256color", 1060);
@@ -193,6 +197,42 @@ static void test_motd(void)
 	m = motd(80, NULL, 1060 + AT_STALE + 1);
 	CHECK(strstr(m, "state unknown") && strstr(m, "FAULT           odi daemon does not update") &&
 	      !strstr(m, "pon ") && !strstr(m, "PENDING"));
+	/* RX and TX each on its own; -0.04 dBm is 0.0 */
+	{
+		static const struct {
+			int rx_ok, rx, tx_ok, tx;
+			const char *want;
+		} p[] = {
+			{ 1, -2160, 1, -4, "\nrx/tx -21.6 / 0.0 dBm\n" },
+			{ 1, -2160, 1, -14, "\nrx/tx -21.6 / -0.1 dBm\n" },
+			{ 2, -4000, 1, 264, "\nrx/tx no light / 2.6 dBm\n" },
+			{ 0, 0, 1, 264, "\nrx/tx not read / 2.6 dBm\n" },
+			{ 1, -2160, 0, 0, "\nrx/tx -21.6 dBm / not read\n" },
+			{ 1, -2160, 2, -4000, "\nrx/tx -21.6 dBm / no light\n" },
+			{ 2, -4000, 0, 0, "\nrx/tx no light / not read\n" },
+			{ 0, 0, 0, 0, "\nrx/tx not read\n" },
+			{ 2, -4000, 2, -4000, "\nrx/tx no light\n" },
+		};
+		size_t k;
+		FILE *f;
+
+		for (k = 0; k < sizeof(p) / sizeof(p[0]); k++) {
+			h.rx_ok = p[k].rx_ok;
+			h.rx_cdbm = p[k].rx;
+			h.tx_ok = p[k].tx_ok;
+			h.tx_cdbm = p[k].tx;
+			at_publish(&h, 1150);
+			CHECK(strstr(motd(60, NULL, 1150), p[k].want) != NULL);
+		}
+		/* the file of an odi without TX in it */
+		CHECK((f = fopen(odi_path(P_ATTN), "w")) != NULL);
+		if (f) {
+			fputs("pon 5 0 1 405\nrx 1 -2000\nvlan auto\nt 1150\n", f);
+			fclose(f);
+		}
+		m = motd(60, NULL, 1150);
+		CHECK(strstr(m, "\nrx/tx -20.0 dBm / not read\nvlan  auto\n") != NULL);
+	}
 	/* a write that fails (a full disk) is made at the next pass, not
 	 * AT_PUBLISH later; one that keeps failing leaves the file as it was */
 	at_reset();
