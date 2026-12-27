@@ -23,6 +23,9 @@ OLT's MAC filters have had them. The ARP rule for a VLAN needs a template
 the kernel has not: odi sets template 6. Like the kernel's rule for tagged ARP
 (entry 6), it wants a C-tag and no S-tag.
 
+`odi probe` shows odi's rules by name (`trap acl 2 <br0's MAC>: there`, or `gone`,
+`another rule`), and every entry in use as the switch has it (`acl 2 ...`).
+
 Three writers reach odi's entries only in cases that do not come up: the kernel
 writes 2 under a flag `pf_rtk` never passes, `switch_trap2cpu` in `/proc` writes
 0, and with 9..95 full `omci_copyArpToCpu` and `omci_SetIgmpMldInternalPri`

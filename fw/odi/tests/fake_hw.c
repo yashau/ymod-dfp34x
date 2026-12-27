@@ -70,7 +70,7 @@ static int fiber_reg;
  * ..State_set write each. fake.port_down is what
  * rtk_port_adminEnable_get makes of the two: the link forced down. */
 #define MAC_FORCE_LINK 0x10u
-static int sds_mode, mac_link, sds_rate;
+static int sds_mode, mac_link, sds_rate, port_reads;
 static uint32_t mac_force;
 
 static void mac_admin(void)
@@ -375,7 +375,15 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 				       : 16);
 		rt_put32(b + 0x160, fake.learn_max ? fake.learn_max : fake_dp_learn_max);
 		break;
-	case RT_PORT_ADMIN_GET: rt_put32(b + 0x18, fake.port_down ? 0 : 1); break;
+	case RT_PORT_ADMIN_GET: /* $FAKE_PORT_LOCKED=<n>: the OLT locks the UNI at the n-th read */
+		if (getenv("FAKE_PORT_LOCKED") &&
+		    ++port_reads == str_num(getenv("FAKE_PORT_LOCKED"), 1, 1000)) {
+			mac_force |= MAC_FORCE_LINK;
+			mac_link = 0;
+			mac_admin();
+		}
+		rt_put32(b + 0x18, fake.port_down ? 0 : 1);
+		break;
 	case RT_MACFORCE_ST_GET:
 		rt_put32(b + 0x18, getenv("FAKE_FORCED") || mac_force ? 1 : 0);
 		break;

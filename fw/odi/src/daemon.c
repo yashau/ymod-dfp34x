@@ -200,7 +200,15 @@ static int reload(struct dstate *d, FILE *o)
  * result is noted when it differs from the last one of its kind, the
  * same one again at most every `every` seconds. A normal build notes
  * nothing. */
-enum { DN_TRAP, DN_STORM, DN_L2, DN_N };
+enum {
+	DN_TRAP,
+	DN_STORM,
+	DN_L2,
+#ifdef ODI_DP_PORT_CHECK
+	DN_PORT,
+#endif
+	DN_N
+};
 #define DN_QUIET 300 /* s: an unchanged check result */
 #define DN_ACTION 60 /* s: the same action again */
 
@@ -684,16 +692,23 @@ static void pass_port(const struct hw *h, struct dstate *d, FILE *o)
 
 	d->port_unread = r < 0;
 	if (r > 0 && d->port_bad < PORT_TRIES) {
-		fprintf(o, "odi daemon: %s: set again\n",
-			r == DP_PORT_OFF ? "the LAN port was off (the OLT locked the UNI)"
-					 : "the LAN port's MAC force had lost the link");
+		const char *was = r == DP_PORT_OFF ? "the LAN port was off (the OLT locked the UNI)"
+						   : "the LAN port's MAC force had lost the link";
+
+		fprintf(o, "odi daemon: %s: set again\n", was);
+		DNOTE(DN_PORT, DN_ACTION, "%s: set again", was);
 		(void)port_on(&ca, &h->rt, o);
 		r = dp_port_check(h, quiet(o));
-		if (r && ++d->port_bad == PORT_TRIES)
+		if (r && ++d->port_bad == PORT_TRIES) {
 			fprintf(o,
 				"odi daemon: the LAN port did not come right in %d tries; its MAC "
 				"force is left alone\n",
 				PORT_TRIES);
+			DNOTE(DN_PORT, DN_ACTION,
+			      "the LAN port did not come right in %d tries; its MAC force is left "
+			      "alone",
+			      PORT_TRIES);
+		}
 	}
 	if (r == DP_PORT_OFF)
 		(void)ev_port_admin(h, 1);

@@ -663,7 +663,8 @@ static void test_mgmt_check(void)
 	CHECK(start(100) == 0);
 	rtk_sw.aclon[0] = 0;
 	CHECK(check() == 1 && rtk_sw.aclon[0] == 1);
-	CHECK(strstr(out, "the LAN port's switch ACL was off: on again"));
+	CHECK(strstr(out, "the LAN port's switch ACL was off, and the management trap with it: on "
+			  "again"));
 	CHECK(check() == 0 && !*out);
 #ifdef ODI_DEBUG
 	CHECK(dp_mgmt_present(&hw) == 1);
@@ -1005,8 +1006,28 @@ static void test_show(void)
 			  "l2 br0: port=3 flags=0x0 index=0\nlan port enabled=1\n"
 			  "port lan accept=0 igr-filter=0 acl=1\n") == out);
 	CHECK(strstr(out, "l2 br0: miss (") && strstr(out, "lan port enabled=0\n"));
-	CHECK(strstr(out, "l2 br0: no MAC\n"));
+	CHECK(strstr(out, "l2 br0: no MAC\n") && !strstr(out, "trap acl"));
 	CHECK(sw.rg == 0 && sw.nset == 0);
+
+	/* odi's rules: there, gone, another's, not read */
+	reset();
+	set(&c, "management.address", "10.0.2.1/24");
+	CHECK(start(100) == 0);
+	o = open_out();
+	dp_state(&ro, o);
+	fclose(o);
+	CHECK(strstr(out, "trap acl 2 02:00:00:00:00:01: there\n"
+			  "trap acl 9 ARP for 10.0.2.1 on VLAN 100: there\nlan port "));
+	rtk_sw.acl[2] = rtk_sw.acl[9];
+	memset(&rtk_sw.acl[9], 0, sizeof(rtk_sw.acl[9]));
+	o = open_out();
+	dp_state(&ro, o);
+	sw.deaf = 1;
+	dp_state(&ro, o);
+	fclose(o);
+	CHECK(strstr(out, "trap acl 2 02:00:00:00:00:01: another rule\n"));
+	CHECK(strstr(out, "trap acl 9 ARP for 10.0.2.1 on VLAN 100: gone\n"));
+	CHECK(strstr(out, "trap acl 2 02:00:00:00:00:01: ?\n"));
 }
 
 #ifdef ODI_DEBUG

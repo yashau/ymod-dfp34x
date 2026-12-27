@@ -652,6 +652,8 @@ if rg; then
 	readds='^rg rtk_rg_aclFilterAndQos_add @4=00000081 '
 else
 	FAKE_ACL_GONE=1 run 0 daemon --passes 10
+	has "^odi daemon: the management trap is gone from the switch's ACL (02:aa:bb:cc:dd:01); adding it again\$" "$T/out"
+	has "^odi daemon: the management trap is gone from the switch's ACL (ARP for 192.168.1.1); adding it again\$" "$T/out"
 	has '^odi daemon: switch ACL 2: LAN port, 02:aa:bb:cc:dd:01, to the CPU$' "$T/out"
 	has '^odi daemon: switch ACL 9: LAN port, ARP for 192.168.1.1, to the CPU$' "$T/out"
 	: >"$T/log"

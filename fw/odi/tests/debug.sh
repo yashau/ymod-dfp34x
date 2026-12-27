@@ -270,6 +270,11 @@ else
 	# switch alone
 	has '^pvid lan=0 cpu=0 vlan-function=0$' "$T/out"
 	has '^l2 br0: port=3 ' "$T/out"
+	has '^trap acl 2 [0-9a-f:]*: there$' "$T/out"
+	has '^trap acl 9 ARP for 192.168.1.1: there$' "$T/out"
+	FAKE_ACL_GONE=1 run 0 debug-probe switch
+	has '^trap acl 2 [0-9a-f:]*: gone$' "$T/out"
+	has '^trap acl 9 ARP for 192.168.1.1: gone$' "$T/out"
 	lacks '^rg-' "$T/out"
 	FAKE_L2_GONE=1 run 0 debug-probe switch
 	has '^l2 br0: miss (' "$T/out"
@@ -590,6 +595,15 @@ run 0 set switch.enforce_storm_control true
 run 0 config apply
 FAKE_STORM_OFF=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
 has '\] daemon: storm control: [0-9]* settings\{0,1\} changed; re-asserted$' "$B"
+if ! rg; then
+	# what pf_rtk lets the OLT undo: the storm meters and the host port
+	FAKE_METER_RATE=0 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
+	has '\] daemon: storm control: the engine cleared share meters; written again$' "$B"
+	# (locked after the daemon's own read as it starts)
+	FAKE_PORT_LOCKED=2 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
+	has '^odi daemon: the LAN port was off (the OLT locked the UNI): set again$' "$T/out"
+	has '\] daemon: the LAN port was off (the OLT locked the UNI): set again$' "$B"
+fi
 # before O5, nothing
 boot
 mkdir -p "$R/fake" && echo 3 >"$R/fake/pon_state"
