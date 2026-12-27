@@ -37,6 +37,8 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
 		fails += init_bad(o, "insmod omcidrv.ko", r);
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/pf_rtk.ko")))
 		fails += init_bad(o, "insmod pf_rtk.ko", r);
+	else
+		init_omci_ctr(h, o);
 	return fails;
 }
 

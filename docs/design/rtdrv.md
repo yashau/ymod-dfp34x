@@ -164,6 +164,12 @@ group: PLOAMs processed and unknown, OMCI processed. The OMCI byte and frame
 counts are switch registers (`0x0329b8`..`0x0329cc`) that init does not touch;
 whether they clear is not proven, so `odi` treats them as clearing.
 
+The driver `kmalloc`s those words (801836c4) and zeroes them at its init and
+at activation, all but the three of `us-omci`: they start from what was in
+that memory, and stock's `diag` prints that too. The 2C3's kernel does the
+same (8017ecec..8017ed10). `odi init` clears them with one get of the group
+right after the OMCI module is loaded, before `omci_app` starts.
+
 Who else counts from them:
 
 | Counters | Reader |

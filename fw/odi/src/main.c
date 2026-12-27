@@ -1206,17 +1206,21 @@ static int usage(void)
 	return 2;
 }
 
-/* Run files only, no lock and no hardware; a login never waits for it: the
- * alarm ends the process whatever holds it up. */
+/* Run files, no lock and no hardware, but for the U-Boot environment once
+ * odi has written a bank variable in this boot: the daemon's list may be
+ * behind it. A login never waits for it: the alarm ends the process whatever
+ * holds it up. */
 static int login_message(void)
 {
+	const struct hw_ro ro = hw_readonly(odi_hw());
 	struct winsize w;
 	int cols = 0, tty = isatty(STDOUT_FILENO);
+	int set = access(odi_path(P_BANKSET), F_OK) == 0;
 
 	alarm(2);
 	if (tty && !ioctl(STDOUT_FILENO, TIOCGWINSZ, &w))
 		cols = w.ws_col;
-	at_motd(stdout, cols, tty ? getenv("TERM") : NULL, mono_now());
+	at_motd(set ? &ro : NULL, stdout, cols, tty ? getenv("TERM") : NULL, mono_now());
 	return fflush(stdout) == EOF;
 }
 

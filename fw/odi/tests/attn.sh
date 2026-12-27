@@ -285,6 +285,27 @@ unlisted 'runs on trial'
 run 0 show status
 lacks 'runs on trial' "$T/out"
 down
+# -- the commands do not wait for the daemon's next pass: at 10 min a pass its
+# list stays the old one
+rm "$R/fake/sw_commit"
+reboot
+run 0 init
+up 600000
+listed 'runs on trial'
+run 0 show status
+has '^trial       bank 1 runs on trial' "$T/out"
+run 0 __motd
+has '^TRIAL           bank 1 runs on trial' "$T/out"
+run 0 system firmware install --commit
+has '^committed: bank 1 boots from now on$' "$T/out"
+has 'runs on trial' "$T/run/attention"
+run 0 show status
+has '^banks .*1: .*(running, committed)' "$T/out"
+lacks 'runs on trial' "$T/out"
+run 0 __motd
+has '    pon   O5 for ' "$T/out"
+lacks 'TRIAL' "$T/out"
+down
 rm "$R/fake/sw_commit"
 reboot
 bank 5

@@ -140,7 +140,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		return -1;
 	if (rtk_sw_get(opt, b, &rc))
 		return rc;
-	if (opt == 12119) {
+	if (opt == rt_calls[RT_GPON_CTR_GET].opt && !sw.loose) {
+		CHECK(rt_be32(b) == RT_GPON_US_OMCI);
+		snprintf(sw.log + strlen(sw.log), sizeof(sw.log) - strlen(sw.log), "us-omci ");
+	} else if (opt == 12119) {
 		rt_put32(b + 0x160, RTK_SW_LEARN_MAX);
 		rt_put32(b + 0xb4, 16); /* share meters */
 	} else if (opt == 11442) {
@@ -521,7 +524,7 @@ static void test_start(void)
 	CHECK(dp_engine_start(&hw, &c, mac, o) == 0 && !*sw.log);
 	CHECK(dp_modules_start(&hw, 0, o) == 0);
 	fclose(o);
-	CHECK_STR(sw.log, "omcidrv.ko pf_rtk.ko ");
+	CHECK_STR(sw.log, "omcidrv.ko pf_rtk.ko us-omci ");
 	/* a boot step each */
 	CHECK(!strncmp(out, "odi init: forwarding engine\n", 28) &&
 	      strstr(out, "\nodi init: OMCI driver\n"));
@@ -533,6 +536,7 @@ static void test_start(void)
 	sw.noko = 1;
 	o = open_out();
 	CHECK(dp_modules_start(&hw, 1, o) == 2);
+	CHECK_STR(sw.log, "omcidrv.ko pf_rtk.ko ");
 	sw.refuse = -1;
 	CHECK(dp_engine_start(&hw, &c, NULL, o) == 1);
 	fclose(o);

@@ -341,6 +341,7 @@ uint32_t rt_dec_l2_flush(const uint8_t *buf);
 /* Something else on the stick counts from it: a read takes counts away. */
 #define RT_GPON_SHARED(g) ((g) == RT_GPON_DS_PHY)
 #define RT_GPON_DS_PHY 1
+#define RT_GPON_US_OMCI 12
 /* the groups in the order of rtk_gpon_globalCounter_get's type */
 extern const char *const rt_gpon_groups[RT_GPON_NGROUPS];
 struct rt_gpon_ctr {

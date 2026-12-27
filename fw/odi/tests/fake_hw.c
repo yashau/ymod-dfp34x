@@ -121,8 +121,16 @@ static int seq_up(const char *name, unsigned n)
 /* The GPON MAC (odi show pon, odi show counters gpon). Counters clear on
  * read, as the chip's: the second read of one is 0. Each read is logged.
  * Two flows a direction: 1 Ethernet and 127 OMCI, downstream 2 multicast
- * instead. $FAKE_GPON_FAIL=<opt>: that get fails; $FAKE_GPON_IDLE: before
- * ranging, with no flow. */
+ * instead. The OMCI module's insmod leaves the driver's us-omci words as the
+ * memory was (raw_omci's file) until they are read. $FAKE_GPON_FAIL=<opt>:
+ * that get fails; $FAKE_GPON_IDLE: before ranging, with no flow. */
+static int raw_omci(char *p, size_t cap)
+{
+	const char *d = getenv("ODI_RUN_DIR");
+
+	return snprintf(p, cap, "%s/fake-omci-raw", d ? d : ".") > 0 && d;
+}
+
 static int fk_gpon(int call, uint8_t *b)
 {
 	static const uint32_t words[12] = { 0x00110012, 0x00000013, 0x00000014, 0x00000015,
@@ -133,6 +141,7 @@ static int fk_gpon(int call, uint8_t *b)
 	int idle = getenv("FAKE_GPON_IDLE") != NULL;
 	uint32_t a = rt_be32(b), t = 0;
 	unsigned i, cls;
+	char raw[512];
 
 	if (fail && str_num(fail, 0, 65535) == fake_call(call)->opt)
 		return 0x1003;
@@ -161,6 +170,9 @@ static int fk_gpon(int call, uint8_t *b)
 		} else {
 			for (i = 0; i < 12; i++)
 				rt_put32(b + 4 + (size_t)4 * i, words[i]);
+			if (a == RT_GPON_US_OMCI && raw_omci(raw, sizeof(raw)) && !unlink(raw))
+				for (i = 2; i < 5; i++)
+					rt_put32(b + 4 + (size_t)4 * i, 0x5a5a5a5a);
 		}
 		break;
 	case RT_GPON_USFLOW_GET:
@@ -1110,10 +1122,15 @@ static int fk_umount(void *ctx, const char *dir)
 
 static int fk_insmod(void *ctx, const char *path)
 {
+	char raw[512];
+	FILE *f;
+
 	(void)ctx;
 	fake_log("insmod %s", path);
 	guard_late_init();
 	fake_dp_insmod(path);
+	if (strstr(path, "/pf_") && raw_omci(raw, sizeof(raw)) && (f = fopen(raw, "w")))
+		fclose(f);
 	if (getenv("FAKE_CRASH")) /* `odi init` dying half-way */
 		_exit(139);
 	return 0;
