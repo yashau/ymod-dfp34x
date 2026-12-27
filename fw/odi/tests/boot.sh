@@ -148,8 +148,8 @@ has 'olt_mode = "huawei"' "$T/cfg/odi.toml"
 has 'mode = "pvid"' "$T/cfg/odi.toml"
 absent "$T/run/config-unmounted"
 # the host MAC as the first SerDes mode left it, for host.* auto (6:
-# forced, 2500; fake: full, pause on, link down, nway on)
-has '^1 5 1 0 0 1 1 1 0 0 0 0$' "$T/run/host-force"
+# forced, 2500, link up; fake: full, pause on, nway on)
+has '^1 5 1 0 1 1 1 1 0 0 0 0$' "$T/run/host-force"
 # auto boots in 6, the short 2.5G try; the search goes on in odi daemon
 has 'write /proc/lan_sds/lan_sds_cfg 6' "$T/log"
 # the host name (system.hostname's default) right after the config, before
@@ -1720,6 +1720,22 @@ is_steps 77 "a forced mode after the port was held down"
 has 'the port was held down: sgmii-force (7) again for 21 s' "$T/out"
 if [ "$(grep -c 'link up in sgmii-force (7)' "$T/out")" = 2 ]; then ok; else bad "no link after the hold"; cat "$T/out" >&2; fi
 rm -f "$T/auto/odi.sds"
+# a fixed mode has no search to write it again: the port turned on gets
+# the MAC force odi init found, or the host.* key's, without the mode's write;
+# the daemon that stops before the link has settled turns it on once more
+port_on() { # <config lines> <force state> <what>
+	printf '[identity]\ngpon_sn = "WXYZ00000001"\n[pon.link_drop]\nenable = true\ngrace = 1\nhold_down = 0\n[host]\n%b' "$1" >"$T/auto/odi.toml"
+	rm -rf "${T:?}/auto/run"
+	run 0 init
+	: >"$T/log"
+	FAKE_PON_OUT='10 20' ODI_DAEMON_TICK_MS=100 run 0 daemon --passes 60
+	order=$(grep -o 'set 11439\|lan_sds_cfg [0-9]\|force state [01]' "$T/log" | tr '\n' ,)
+	if [ "$order" = "set 11439,set 11439,force state $2,set 11439,force state $2," ]; then ok; else bad "$3: $order"; cat "$T/out" >&2; fi
+}
+port_on 'sds_mode = "2500base-x"\n' 1 "a fixed 2.5G mode after the link drop"
+port_on 'sds_mode = "sgmii-force"\n' 1 "a fixed sgmii-force after the link drop"
+port_on 'sds_mode = "1000base-x"\nspeed = "100"\n' 1 "host.speed after the link drop"
+port_on 'sds_mode = "1000base-x"\n' 0 "a mode without force after the link drop"
 # a fixed 1000base-x whose register write fails: odi init says so and
 # counts it as a failed step
 printf '[identity]\ngpon_sn = "WXYZ00000001"\n[host]\nsds_mode = "1000base-x"\n' >"$T/auto/odi.toml"

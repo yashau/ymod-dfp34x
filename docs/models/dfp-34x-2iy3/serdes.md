@@ -77,7 +77,10 @@ The state get reads the whole word, so any force bit makes it 1, also the one
 `rtk_port_adminEnable_set` uses: disabling a port clears bit 4 (link) of 0x180
 and sets bit 4 of 0x1b4, enabling clears that bit again
 (`dal_rtl9602c_port_adminEnable_set`, librtk 46df4: fields 505 and 533). A
-port odi daemon has taken down reads as forced.
+port odi daemon has taken down reads as forced. Off and on therefore turn a
+forced port's `0x16`, `0xfff` into `0x06`, `0xfef`: no link, though the state
+still reads as forced. Setting the ability and the state again restores both
+registers, without a SerDes write.
 
 Port 0's force comes from the host SerDes driver: the 2IY3 kernel's
 `LAN_SDS_MODE` setter (`0x8018d7b8`) ends modes 4 to 6 with a forced 2500
