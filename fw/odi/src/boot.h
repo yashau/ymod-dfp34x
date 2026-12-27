@@ -39,6 +39,9 @@ int odi_init(const struct hw *h, FILE *out);
 void init_step_start(FILE *o, const char *name);
 int init_bad(FILE *o, const char *what, int rc);
 int init_wproc(const struct hw *h, FILE *o, const char *path, const char *val);
+/* Right after the OMCI module's insmod: the GPON driver's count of sent OMCI
+ * messages from 0. Never an init failure. */
+void init_omci_ctr(const struct hw *h, FILE *o);
 
 /* The resident loop. passes > 0 runs that many 1-second passes without
  * sleeping (tests); 0 runs until SIGTERM. */
