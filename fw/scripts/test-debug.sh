@@ -159,7 +159,8 @@ if [ -f "$T/delif-at" ] && [ "\$now" -ge "\$(cat "$T/delif-at")" ]; then
 fi
 EOF
 # dmesg: a line that looks like trouble, the bridge's line among OMCI's
-# floods, RG's failed share meter reads, then the ring: one more line
+# floods, RG's failed share meter reads (3: not the boot's number, 2, which
+# the files' names and notes have), then the ring: one more line
 # per call, after what was written to the kernel log (DEBUG_KMSG is the
 # ring) and what the fake omcidrv printk()ed; with dmesg.full, a full
 # kernel ring: only the last 6 lines, the count never moving
@@ -180,6 +181,7 @@ echo "[0.8]          TagVID: 0x42"
 echo "[0.9] rg: a line from RG that is $(head -c 200 /dev/zero | tr '\0' 'x')"
 echo "[0.95] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED"
 echo "[0.96] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED"
+echo "[0.97] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED"
 sed 's/^<[0-9]>//' "$T/ring"
 EOF
 # head: omcidrv's /proc/omci/l2 answers its reader with nothing and
@@ -417,7 +419,7 @@ if [ "$c" = 2 ]; then ok; else bad "eth0.2's change in $c dumps, want 2 (+10 and
 lacks '^[-+] vlan ' "$O2"
 # the kernel log at +0 and +10 s: the bridge's lines, not OMCI's floods,
 # each cut at 120 bytes
-c=$(grep -c '^-- kmsg (bridge, eth0, ports, rg; last 12):$' "$O2")
+c=$(grep -c '^-- kmsg (bridge, eth0, ports, the switch driver; last 12):$' "$O2")
 if [ "$c" = 2 ]; then ok; else bad "kernel log in $c dumps, want 2"; fi
 has '^kmsg \[0.6\] br0: port 1(eth0.2) entering disabled state$' "$O2"
 has '^kmsg \[0.5\] eth0: link up 1000$' "$O2"
@@ -427,7 +429,7 @@ lacks 'UNI ports' "$O2"
 lacks 'TagVID' "$O2"
 lacks 'kernel line' "$O2"
 # RG's failed share meter reads: only counted, here or anywhere
-c=$(grep -c '^kmsg: 2 RT_ERR_RG_SHAREMETER_GET_FAILED lines in the ring, left out$' "$O2")
+c=$(grep -c '^kmsg: 3 RT_ERR_RG_SHAREMETER_GET_FAILED lines in the ring, left out$' "$O2")
 if [ "$c" = 2 ]; then ok; else bad "share meter count line in $c dumps, want 2"; fi
 lacks '^kmsg .*SHAREMETER' "$O2"
 lacks 'SHAREMETER' "$S2"
