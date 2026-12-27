@@ -1024,6 +1024,78 @@ static void test_agent_fake(void)
 	}
 }
 
+/* The host port turned on again, by a daemon that finds it off and by one
+ * that stops: in every SerDes mode, with host.* auto and with a key that
+ * forces the MAC, the host links as it did before, for the kernel's own
+ * enable leaves a forced MAC without a link. Only the port's own calls
+ * are made. A host.* key applied while the port is off waits for that. */
+static void test_port_on_again(void)
+{
+	static const int modes[] = { 1, 3, 4, 6, 7 };
+	const char *tmp = getenv("TMPDIR"), *old = getenv("ODI_RUN_DIR");
+	struct hw *h = fake_hw();
+	char dir[256], keep[256], e[320], m1[4], s100[] = "100", *speed[] = { s100 };
+	FILE *o = fopen("/dev/null", "w");
+	uint32_t en;
+	int i, k, n, up;
+
+	snprintf(keep, sizeof(keep), "%s", old ? old : "");
+	snprintf(dir, sizeof(dir), "%s/odi-porton-XXXXXX", tmp ? tmp : ".");
+	CHECK(mkdtemp(dir) != NULL);
+	setenv("ODI_RUN_DIR", dir, 1);
+	odi_path_reset();
+	for (i = 0; i < 5 * 2 * 3; i++) {
+		int mode = modes[i / 6], key = i / 3 % 2, how = i % 3;
+		struct hw_ro ro = hw_readonly(h);
+
+		fake_reset();
+		cfg_init(&ca);
+		snprintf(m1, sizeof(m1), "%d", mode);
+		setenv("FAKE_HOST_MODE", m1, 1);
+		unlink(odi_path(P_HOSTFORCE));
+		CHECK(sds_mode_set(h, mode, 0, e, sizeof(e)) == 0);
+		CHECK(port_snapshot(&ro.rt, o) == 0);
+		if (key)
+			CHECK(cfg_set_args(&ca, K("host.speed"), 1, speed, e, sizeof(e)) == 0);
+		if (key && how < 2)
+			CHECK(apply_port(&ca, &h->rt, o) == 0);
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 1);
+		agent_start(h, o);
+		CHECK(ev_port_admin(h, 0) == 0);
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 0);
+		if (how == 2) {
+			CHECK(apply_port(&ca, &h->rt, o) == 0);
+			CHECK(ev_port_admin_get(&ro, &en) == 0 && en == 0);
+			CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 0);
+		}
+		fake.nsets = 0;
+		if (how == 0) {
+			agent_start(h, o);
+		} else {
+			ev_stat.link_dropped = 1;
+			agent_stop(h, o);
+		}
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 1);
+		for (k = n = 0; k < fake.nsets; k++)
+			n += fake.sets[k].call != RT_PORT_ADMIN_SET &&
+			     fake.sets[k].call != RT_MACFORCE_SET &&
+			     fake.sets[k].call != RT_MACFORCE_ST_SET;
+		CHECK(n == 0);
+	}
+	unsetenv("FAKE_HOST_MODE");
+	fake_reset();
+	memset(&ev_stat, 0, sizeof(ev_stat));
+	cfg_init(&ca);
+	fclose(o);
+	unlink(odi_path(P_HOSTFORCE));
+	rmdir(dir);
+	if (old)
+		setenv("ODI_RUN_DIR", keep, 1);
+	else
+		unsetenv("ODI_RUN_DIR");
+	odi_path_reset();
+}
+
 static void test_snmp(void)
 {
 	test_ber_fixtures();
@@ -1035,4 +1107,5 @@ static void test_snmp(void)
 	test_linkdrop();
 	test_snmp_cfg();
 	test_agent_fake();
+	test_port_on_again();
 }

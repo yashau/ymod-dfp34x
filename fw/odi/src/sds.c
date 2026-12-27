@@ -180,8 +180,7 @@ unsigned sds_step(struct sds *s, const struct sds_in *in)
 		s->up_at = in->now;
 		/* In a forced mode another host may be there now, one that
 		 * locks the SerDes and waits: its frames must show again.
-		 * The mode is written again, for rtk_port_adminEnable_set 1
-		 * takes the link out of its MAC force. */
+		 * The mode is written again, as at the start of any step. */
 		if (blind(s, in)) {
 			if (s->state != SS_SEARCH) {
 				round_anew(s);

@@ -47,8 +47,13 @@ int apply_maxframe(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
  * init found it, which may be forced: a 2IY3 running yMod with every
  * host key auto read state 1, 1000 full, link up. odi init saves that
  * (port_snapshot) before it forces anything, and auto puts it back; with
- * no saved state, auto leaves the MAC alone. */
+ * no saved state, auto leaves the MAC alone. While the port is off
+ * nothing is written: port_on() does it. */
 int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
+/* Turn the host port on again (ev_port_admin turned it off), with the MAC
+ * state apply_port gives c: the kernel's enable alone leaves a forced MAC
+ * without a link. */
+int port_on(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
 /* Save the host MAC's force state and ability to P_HOSTFORCE, once a
  * boot (an existing file is kept: it holds the boot's state). */
 int port_snapshot(const struct rtio *ro, FILE *out);

@@ -482,8 +482,34 @@ static int fiber_reg;
  * none), and only locks the SerDes in $FAKE_HOST_LOCK. sds_mode is the
  * one written last (none by this process: $FAKE_SDS_MODE); 4..7 leave the MAC forced
  * and 4..6 the 2.5G line rate, as the 2IY3 kernel does, until odi or a
- * mode 7 clears them. */
-static int sds_mode, sds_force, sds_rate;
+ * mode 7 clears them.
+ *
+ * mac_force and mac_link are port 0's register 0x1b4 (what is forced, bit
+ * 4 the link) and its forced link, register 0x180's bit 4, as the 2IY3
+ * kernel's calls change them: rtk_port_adminEnable_set 0 clears the link
+ * and forces it, 1 stops forcing the link alone, so a MAC the mode had
+ * forced is left without a link; rtk_port_macForceAbility_set and
+ * ..State_set write each. fake.port_down is what
+ * rtk_port_adminEnable_get makes of the two: the link forced down. */
+#define MAC_FORCE_LINK 0x10u
+static int sds_mode, mac_link, sds_rate;
+static uint32_t mac_force;
+
+static void mac_admin(void)
+{
+	fake.port_down = mac_force & MAC_FORCE_LINK && !mac_link;
+}
+
+static void sds_mode_left(int mode)
+{
+	sds_mode = mode;
+	if (mode >= 4) {
+		mac_force = 0xfff;
+		mac_link = 1;
+		sds_rate = mode <= 6;
+	}
+	mac_admin();
+}
 
 static int host_in(const char *name)
 {
@@ -495,7 +521,11 @@ static int host_in(const char *name)
 
 static int host_port(void)
 {
-	return !fake.port_down && (sds_force || (host_in("FAKE_HOST_MODE") && !sds_rate));
+	if (fake.port_down)
+		return 0;
+	if (mac_force)
+		return mac_force & MAC_FORCE_LINK ? mac_link : 0;
+	return host_in("FAKE_HOST_MODE") && !sds_rate;
 }
 
 /* The n-th read (0 first) of a sequence in $name: 'd' is down, anything
@@ -788,7 +818,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		break;
 	case RT_PORT_ADMIN_GET: rt_put32(b + 0x18, fake.port_down ? 0 : 1); break;
 	case RT_MACFORCE_ST_GET:
-		rt_put32(b + 0x18, getenv("FAKE_FORCED") || sds_force ? 1 : 0);
+		rt_put32(b + 0x18, getenv("FAKE_FORCED") || mac_force ? 1 : 0);
 		break;
 	/* the host port link: up, down with $FAKE_HOST_DOWN or while the
 	 * file fake/port-down is there;
@@ -891,9 +921,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		break;
 	}
 	case RT_MACFORCE_GET: /* 1000 (2500: the rate a host SerDes mode left) full, tx/rx
-			       * pause on, link down, nway on */
+			       * pause on, nway on */
 		rt_put32(b + 0xcc, sds_rate ? RT_SPEED_2500 : RT_SPEED_1000);
 		rt_put32(b + 0xd0, 1);
+		rt_put32(b + 0xd8, (uint32_t)mac_link);
 		rt_put32(b + 0xdc, 1);
 		rt_put32(b + 0xe0, 1);
 		rt_put32(b + 0xe4, 1);
@@ -1080,14 +1111,26 @@ static int fk_set(void *ctx, int opt, const void *buf, unsigned len)
 		memcpy(fake.sets[fake.nsets].buf, buf, len);
 		fake.nsets++;
 	}
-	if (k == RT_PORT_ADMIN_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN)
-		fake.port_down = !rt_be32((const uint8_t *)buf + 0x18);
+	if (k == RT_PORT_ADMIN_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN) {
+		if (rt_be32((const uint8_t *)buf + 0x18)) {
+			mac_force &= ~MAC_FORCE_LINK;
+		} else {
+			mac_force |= MAC_FORCE_LINK;
+			mac_link = 0;
+		}
+		mac_admin();
+	}
+	if (k == RT_MACFORCE_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN) {
+		mac_link = rt_be32((const uint8_t *)buf + 0xd8) != 0;
+		mac_admin();
+	}
 	logf_("set %d len %u", opt, len);
 	if (k == RT_MACFORCE_ST_SET && rt_be32((const uint8_t *)buf) == RT_PORT_LAN) {
 		logf_("force state %u", rt_be32((const uint8_t *)buf + 0x18));
 		if (getenv("FAKE_REGSET_FAIL"))
 			return 3; /* an RT_ERR code */
-		sds_force = rt_be32((const uint8_t *)buf + 0x18) != 0;
+		mac_force = rt_be32((const uint8_t *)buf + 0x18) ? 0xfff : 0;
+		mac_admin();
 	}
 	if (k == RT_REG_SET) {
 		logf_("reg set 0x%08x 0x%08x", rt_be32((const uint8_t *)buf),
@@ -1370,9 +1413,7 @@ static int fk_write_proc(void *ctx, const char *path, const char *data)
 	(void)ctx;
 	logf_("write %s %s", path, data);
 	if (!strcmp(path, "/proc/lan_sds/lan_sds_cfg")) {
-		sds_mode = (int)str_num(data, 0, 9);
-		sds_force |= sds_mode >= 4;
-		sds_rate = sds_mode >= 4 ? sds_mode <= 6 : sds_rate;
+		sds_mode_left((int)str_num(data, 0, 9));
 	}
 	if (strcmp(path, "/dev/kmsg"))
 		fake_state_set(path, data, strlen(data));
@@ -2111,7 +2152,8 @@ struct hw *fake_hw(void)
 void fake_reset(void)
 {
 	memset(&fake, 0, sizeof(fake));
-	sds_mode = sds_force = sds_rate = 0;
+	sds_mode = mac_link = sds_rate = 0;
+	mac_force = 0;
 }
 
 #ifdef ODI_FAKE_HW
