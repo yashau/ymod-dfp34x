@@ -42,6 +42,11 @@ int apply_run(const struct plan *p, const struct cfg *from, const struct cfg *to
 #define METER_STORM_TOP 13
 
 int apply_storm(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
+#ifdef ODI_DP_STORM_CHECK
+/* For dp_storm_check (datapath.h): c's storm meters that read 0, written
+ * again. How many, or -1: one not read, or not written (a line after pfx). */
+int storm_meters_back(const struct cfg *c, const struct rtio_rw *rt, const char *pfx, FILE *out);
+#endif
 int apply_maxframe(const struct cfg *c, const struct rtio_rw *rt, FILE *out);
 /* host.speed/duplex/flow_control. All auto means the host MAC as odi
  * init found it, which may be forced: a 2IY3 running yMod with every

@@ -62,6 +62,10 @@ include $(MODELS)/$(MODEL)/model.conf
 # src/board.h and src/datapath.h (dp_<name>.c and dp_<name>_*.c) for this model
 BOARD_SRC = src/board_$(MODEL_BOARD).c
 DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
+# pf_rtk lets the OLT clear odi's storm meters (dp_storm_check) and turn the
+# host port off (dp_port_check)
+DP_CHECKS = -DODI_DP_STORM_CHECK -DODI_DP_PORT_CHECK
+DP_DEF = $(if $(filter rtk,$(MODEL_DATAPATH)),$(DP_CHECKS))
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
 	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
 
@@ -85,7 +89,7 @@ WARN_CLANG = -Wno-c11-extensions -Wcast-align -Wcomma -Wconditional-uninitialize
 	-Wassign-enum -Wextra-semi-stmt -Wtautological-constant-in-range-compare \
 	-Wimplicit-int-float-conversion -Wformat-type-confusion
 is_clang = $(shell $(1) --version 2>/dev/null | grep -q clang && echo y)
-warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DBG_DEF) $(MODEL_DEF)
+warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DBG_DEF) $(MODEL_DEF) $(DP_DEF)
 
 # DEBUG=1: the debug build (src/dbg.h, src/ladder.h): -DODI_DEBUG, src/dbg.c
 # and src/ladder.c in every build this make runs. A normal build has none
@@ -168,6 +172,16 @@ odi-host: $(HOST_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 unit: $(UNIT_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 	$(HOSTCC) $(ASAN) $(call warn,$(HOSTCC)) $(FAKE) -o $@ $(UNIT_SRC) -lm
 
+# dp_rtk.c with a fake switch and pf_rtk.ko of its own (tests/unit_rtk.c), and
+# the shared code with it in this model's datapath's place.
+RTK_SRC = src/dp_rtk.c $(sort $(wildcard src/dp_rtk_*.c))
+UNIT_RTK_SRC = $(filter-out $(DATAPATH_SRC),$(LIB)) $(RTK_SRC) src/hw_linux.c tests/unit_rtk.c
+RTK_DEF = $(filter-out $(DP_DEF),$(DP_CHECKS))
+# what the analysers do not see in this model's build
+RTK_C = $(RTK_SRC) src/apply.c src/daemon.c tests/unit_rtk.c
+unit-rtk: $(UNIT_RTK_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
+	$(HOSTCC) $(ASAN) $(call warn,$(HOSTCC)) $(RTK_DEF) -o $@ $(UNIT_RTK_SRC) -lm
+
 # The fuzz harnesses built with fuzz/replay.c instead of libFuzzer, to
 # replay the seed corpora (reproducers of fixed bugs included).
 FUZZ_DEPS = fuzz/fuzz.h $(LIB) src/hw_linux.c src/main.c tests/fake_hw.c $(TEST_HDR) $(FLAVOUR_STAMP)
@@ -194,8 +208,9 @@ test-tmpdir: $(B)/replay/fuzz_apply
 	@mkdir -p $(LONG_TMP)
 	@TMPDIR=$(LONG_TMP) $(MAKE) --no-print-directory fuzz-replay FUZZERS=apply
 
-test: unit odi-host odi fuzz-replay test-tmpdir
+test: unit unit-rtk odi-host odi fuzz-replay test-tmpdir
 	./unit
+	./unit-rtk
 	@$(call run_suites,,./odi-host)
 	sh tests/coverage.sh ./odi-host
 	@$(if $(filter 1,$(DEBUG)),,$(MAKE) --no-print-directory test-debug)
@@ -217,18 +232,23 @@ $(B)/$(1)/unit: $(UNIT_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 $(B)/$(1)/odi-host: $(HOST_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 	@mkdir -p $(B)/$(1)
 	$(2) $(3) $(call warn,$(2)) $(FAKE) -o $$@ $(HOST_SRC) -lm
+$(B)/$(1)/unit-rtk: $(UNIT_RTK_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
+	@mkdir -p $(B)/$(1)
+	$(2) $(3) $(call warn,$(2)) $(RTK_DEF) -o $$@ $(UNIT_RTK_SRC) -lm
 endef
 $(eval $(call suite,clang,$(CLANG),$(ASAN_CLANG)))
 $(eval $(call suite,msan,$(CLANG),$(MSAN)))
 $(eval $(call suite,valgrind,$(HOSTCC),$(HARDEN)))
 $(eval $(call suite,cov,$(CLANG),$(COV)))
 
-test-clang: $(B)/clang/unit $(B)/clang/odi-host
+test-clang: $(B)/clang/unit $(B)/clang/unit-rtk $(B)/clang/odi-host
 	$(B)/clang/unit
+	$(B)/clang/unit-rtk
 	@$(call run_suites,,$(B)/clang/odi-host)
 
-test-msan: $(B)/msan/unit $(B)/msan/odi-host
+test-msan: $(B)/msan/unit $(B)/msan/unit-rtk $(B)/msan/odi-host
 	$(B)/msan/unit
+	$(B)/msan/unit-rtk
 	@$(call run_suites,,$(B)/msan/odi-host)
 
 # Valgrind on every process, the suites' odi-host runs included (through
@@ -241,8 +261,9 @@ VG_SUITES = $(SUITES:tests/%.sh=test-valgrind-%)
 .PHONY: valgrind-log test-valgrind-unit $(VG_SUITES)
 valgrind-log:
 	@rm -rf $(B)/valgrind/log; mkdir -p $(B)/valgrind/log
-test-valgrind-unit: $(B)/valgrind/unit
+test-valgrind-unit: $(B)/valgrind/unit $(B)/valgrind/unit-rtk
 	$(VG) $(B)/valgrind/unit
+	$(VG) $(B)/valgrind/unit-rtk
 $(VG_SUITES): test-valgrind-%: $(B)/valgrind/odi-host valgrind-log
 	@ODI_DEBUG_BUILD=$(DEBUG) VG='$(VG)' VG_ODI=$$(pwd)/$(B)/valgrind/odi-host \
 		VG_LOG=$$(pwd)/$(B)/valgrind/log sh tests/$*.sh tests/valgrind.sh
@@ -288,11 +309,14 @@ analyze:
 	@set -e; for f in tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c; do \
 		echo "gcc -fanalyzer $$f"; \
 		$(HOSTCC) $(ANALYZE_FLAGS) $(FAKE) -c -o $(B)/analyzer/x.o $$f; done
+	@set -e; for f in $(RTK_C); do echo "gcc -fanalyzer $$f"; \
+		$(HOSTCC) $(ANALYZE_FLAGS) $(RTK_DEF) -c -o $(B)/analyzer/x.o $$f; done
 
 TIDY_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
 tidy:
 	$(CLANG_TIDY) --quiet --warnings-as-errors='*' $(TIDY_C) -- $(call warn,$(CLANG)) $(FAKE)
 	$(CLANG_TIDY) --quiet --warnings-as-errors='*' src/hw_linux.c src/main.c -- $(call warn,$(CLANG))
+	$(CLANG_TIDY) --quiet --warnings-as-errors='*' $(RTK_C) -- $(call warn,$(CLANG)) $(RTK_DEF)
 
 # scan-build: the clang static analyser over both builds. scan-build runs
 # make with CC pointing at its compiler wrapper; scan-objs compiles with it.
@@ -308,21 +332,26 @@ scan-objs:
 	@set -e; for f in $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) \
 		fuzz/replay.c; do echo "scan-build -DODI_FAKE_HW $$f"; \
 		$(CC) $(call warn,$(CC)) $(FAKE) -c -o $(B)/scan-obj/x.o $$f; done
+	@set -e; for f in $(RTK_C); do echo "scan-build $$f"; \
+		$(CC) $(call warn,$(CC)) $(RTK_DEF) -c -o $(B)/scan-obj/x.o $$f; done
 
 CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-exitcode=1 \
 	--std=c99 --platform=unix64 --library=posix --inline-suppr --quiet \
-	--suppressions-list=cppcheck.supp -D_GNU_SOURCE $(DBG_DEF) $(MODEL_DEF) -I src -I tests
+	--suppressions-list=cppcheck.supp -D_GNU_SOURCE $(DBG_DEF) $(MODEL_DEF) $(DP_DEF) -I src -I tests
 # A fresh build dir per run (it holds the whole-program data that
 # unusedFunction needs): a cached result for an unchanged file would leave
 # that file's suppressions unmatched, and cppcheck reports those.
 cppcheck:
-	@rm -rf $(B)/cppcheck; mkdir -p $(B)/cppcheck/real $(B)/cppcheck/fake
+	@rm -rf $(B)/cppcheck; mkdir -p $(B)/cppcheck/real $(B)/cppcheck/fake $(B)/cppcheck/rtk
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/real $(ODI_SRC)
 	@# The fake's callbacks take what struct hw's function pointers declare, so their
 	@# parameters cannot be made const alone.
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/fake \
 		--suppress=constParameterCallback:tests/fake_hw.c $(FAKE) $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c \
 		$(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
+	@# Without the rest of odi, so nothing about what is unused.
+	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/rtk --suppress=unusedFunction \
+		$(RTK_DEF) $(RTK_C)
 
 FORMAT_FILES = $(sort $(wildcard src/*.c src/*.h tests/*.c tests/*.h fuzz/*.c fuzz/*.h))
 format:
@@ -395,7 +424,7 @@ afl: $(B)/afl/fuzz_$(FUZZER)
 check: lint sanitize fuzz-ci cov
 
 clean:
-	rm -rf odi odi-host unit $(B)
+	rm -rf odi odi-host unit unit-rtk $(B)
 
 .PHONY: all test test-debug test-tmpdir lint-debug test-clang test-msan test-valgrind sanitize cov boundary analyze tidy scan scan-objs cppcheck \
 	format format-check lint fuzz-build fuzz-ci fuzz fuzz-replay fuzz-run afl check clean

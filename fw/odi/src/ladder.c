@@ -366,12 +366,23 @@ static int st_4009(const struct ctx *c, char *s, size_t cap, uint32_t *member, u
 	return rc;
 }
 
+/* Steps 4 and 5 are for an engine with a LAN VLAN. */
+static int no_lan_vlan(char *before, size_t cap)
+{
+	if (dp_dbg_lan_vlan())
+		return 0;
+	snprintf(before, cap, "does not apply to this engine, which has no LAN VLAN");
+	return 1;
+}
+
 static int ap_4009(const struct ctx *c, char *before, char *after, size_t cap)
 {
 	struct ld_save *v = &c->l->sv;
 	uint32_t m, u, want_m, want_u;
 	int rc;
 
+	if (no_lan_vlan(before, cap))
+		return 0;
 	if (st_4009(c, before, cap, &v->member, &v->untag))
 		return -1;
 	want_m = v->member | LD_PORT_BIT(RT_PORT_LAN) | LD_PORT_BIT(RT_PORT_CPU);
@@ -406,6 +417,8 @@ static int ap_pvid(const struct ctx *c, char *before, char *after, size_t cap)
 	uint32_t lan;
 	int rc;
 
+	if (no_lan_vlan(before, cap))
+		return 0;
 	if (st_pvid(c, before, cap, &c->l->sv.pvid_lan))
 		return -1;
 	if (c->l->sv.pvid_lan == LADDER_VLAN)

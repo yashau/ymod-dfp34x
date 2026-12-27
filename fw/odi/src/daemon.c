@@ -718,6 +718,12 @@ static void pass_storm(const struct hw *h, FILE *o)
 {
 	int n;
 
+#ifdef ODI_DP_STORM_CHECK
+	if (dp_storm_check(h, &ca, o) > 0)
+		DNOTE(DN_STORM, DN_ACTION,
+		      "storm control: the engine cleared share meters; "
+		      "written again");
+#endif
 	if (!cfg_int(&ca, K("switch.enforce_storm_control"))) {
 		DNOTE(DN_STORM, DN_QUIET,
 		      "check: storm control not enforced (switch.enforce_storm_control off)");
@@ -1120,6 +1126,10 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 			pass_recovery(h, d, &s, o);
 		}
 		if (n % 10 == 0) {
+#ifdef ODI_DP_PORT_CHECK
+			if (dp_port_check(h, o) > 0)
+				(void)apply_port(&ca, &h->rt, o);
+#endif
 			pass_trap(h, o);
 			pass_storm(h, o);
 			pass_l2(h, o);

@@ -177,7 +177,7 @@ A new model needs:
   tell the stick, what is its own; and its line in the index
   ([docs/README.md](../docs/README.md)) and in the top README's hardware table;
 - tests for it: `tests/fake_hw.c`, `tests/unit.c` and the boot suites expect the
-  2IY3's.
+  2IY3's. `tests/unit_rtk.c` tests `dp_rtk.c` in every model's `make test`.
 
 `tools/flash-inactive-bank.sh` runs alone on the stick, so the build makes a
 copy of it for each image (`fw/scripts/flash-script.sh`) with the kernel build

@@ -158,6 +158,46 @@ int apply_storm(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 	return 0;
 }
 
+#ifdef ODI_DP_STORM_CHECK
+int storm_meters_back(const struct cfg *c, const struct rtio_rw *rt, const char *pfx, FILE *out)
+{
+	struct storm_plan s;
+	uint8_t buf[RT_BUF_MAX];
+	uint32_t meters, rate, ifg, m;
+	int rc, n = 0;
+	char e[48];
+
+	if (rt_meters(&rt->ro, &meters) || storm_plan(c, meters, &s))
+		return -1;
+	for (m = 0; m < s.nmeter; m++) {
+		int idx = METER_STORM_TOP - (int)m;
+
+		/* in bit mode the switch holds a rate under 8 as 0 */
+		if (!s.mode && s.mrate[m] < 8)
+			continue;
+		rt_enc_meter_get(buf, idx);
+		if (rt_do_get(&rt->ro, RT_METER_GET, buf))
+			return -1;
+		rt_dec_meter(buf, &rate, &ifg);
+		if (rate)
+			continue;
+		/* the mode first: apply_storm */
+		rt_enc_meter_mode_set(buf, idx, s.mode);
+		if (!(rc = rt_do_set(rt, RT_METER_MODE_SET, buf))) {
+			rt_enc_meter_set(buf, idx, s.mrate[m], 0);
+			rc = rt_do_set(rt, RT_METER_SET, buf);
+		}
+		if (rc) {
+			fprintf(out, "%sstorm control: share meter %d not written: %s\n", pfx, idx,
+				rt_strerr(rc, e, sizeof(e)));
+			return -1;
+		}
+		n++;
+	}
+	return n;
+}
+#endif
+
 /* What apply_storm wrote and the switch no longer holds: each port/type
  * enable, the meter index of each enabled one, and each meter's rate and
  * mode. A rate in kbps (bit mode) is held in steps of 8 kbps (the switch
