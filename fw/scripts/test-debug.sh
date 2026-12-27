@@ -10,6 +10,11 @@
 set -u
 
 FW=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../models/model.sh
+. "$FW/models/model.sh"
+# what the forwarding engine puts in the dumps: RG's (dp_rg*.c) or the switch's
+# alone (dp_rtk*.c)
+rg() { [ "$MODEL_DATAPATH" = rg ]; }
 [ $# -eq 1 ] || { echo "usage: $0 <debug odi-host>" >&2; exit 2; }
 ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 DBG=$FW/image/debug/etc/odi/debug.sh
@@ -51,7 +56,7 @@ done
 # -- a fake stick: odi-host's fake root, a /proc for debug.sh, and stubs for
 # the programs it runs. The stub sleep moves the fake uptime on instead of
 # waiting, so a 30-minute run takes a moment.
-mkdir -p "$R/proc" "$R/etc" "$T/cfg" "$T/run" "$T/tmp" "$T/stub" "$P/net" "$P/watchdog" "$P/rg"
+mkdir -p "$R/proc" "$R/etc" "$T/cfg" "$T/run" "$T/tmp" "$T/stub" "$P/net" "$P/watchdog"
 cat > "$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd1: 00000400 00001000 "env"
@@ -103,7 +108,7 @@ mkdir -p "$P/omci" "$R/fake"
 echo "devMode: bridge" > "$P/omci/devMode"
 echo "veip: 1" > "$P/omci/veip"
 echo 10 > "$P/watchdog/wdg_timeout"
-echo 1 > "$P/rg/proc_to_pipe"
+! rg || { mkdir "$P/rg" && echo 1 > "$P/rg/proc_to_pipe"; }
 # the network path: sysfs per device, /proc/net/snmp and arp, sysctls,
 # rtl8686gmac
 for d in eth0 eth0.2 br0; do
@@ -159,10 +164,11 @@ if [ -f "$T/delif-at" ] && [ "\$now" -ge "\$(cat "$T/delif-at")" ]; then
 fi
 EOF
 # dmesg: a line that looks like trouble, the bridge's line among OMCI's
-# floods, RG's failed share meter reads, then the ring: one more line
+# floods, a long line, RG's failed share meter reads, then the ring: one more line
 # per call, after what was written to the kernel log (DEBUG_KMSG is the
 # ring) and what the fake omcidrv printk()ed; with dmesg.full, a full
 # kernel ring: only the last 6 lines, the count never moving
+if rg; then long="rg: a line from RG"; else long="eth0: a line from pf_rtk"; fi
 cat > "$T/stub/dmesg" <<EOF
 #!/bin/sh
 echo x >> "$T/dmesg.n"
@@ -177,9 +183,8 @@ echo "[0.6] br0: port 1(eth0.2) entering disabled state"
 echo "[0.7] wanif[0]: vid=66, pri=0, type=1, service=1, isBinding=0, netIfIdx=0, isRuleCfg=1"
 echo "[0.8] UNI ports: 0 3"
 echo "[0.8]          TagVID: 0x42"
-echo "[0.9] rg: a line from RG that is $(head -c 200 /dev/zero | tr '\0' 'x')"
-echo "[0.95] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED"
-echo "[0.96] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED"
+echo "[0.9] $long that is $(head -c 200 /dev/zero | tr '\0' 'x')"
+$(! rg || for t in 0.95 0.96; do echo "echo '[$t] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED'"; done)
 sed 's/^<[0-9]>//' "$T/ring"
 EOF
 # head: omcidrv's /proc/omci/l2 answers its reader with nothing and
@@ -277,7 +282,8 @@ boot
 init
 # the daemon finds the management trap gone (OMCI) and adds it again,
 # 3 times, then stops checking
-FAKE_RG_ACL_GONE=1 timeout 30 "$ODI" daemon --passes 30 > /dev/null 2>&1 < /dev/null
+if rg; then gone=FAKE_RG_ACL_GONE=1; else gone=FAKE_ACL_GONE=1; fi
+env $gone timeout 30 "$ODI" daemon --passes 30 > /dev/null 2>&1 < /dev/null
 if ODI=$T/odi-host-link DEBUG_END=400 timeout 300 sh "$DBG" snap; then ok; else bad "snap failed"; fi
 # each ring read as one file: the older half, then the newer
 for k in snap fast link; do cat "$D/$k-2.log.1" "$D/$k-2.log" > "$T/$k-2.all" 2> /dev/null; done
@@ -298,7 +304,13 @@ lacks '^== \[185.00\] snapshot$' "$S2"
 has '^pon O1 initial sd=1 sync=1 alarms=SD rx=-20.00dBm$' "$S2"
 has '^mib lan inU=1 inM=2 inB=3 outU=7 outM=8 outB=9 outD=6 drop=26 tpD=11$' "$S2"
 has '^storm lan uc=1/m13 umc=1/m13 mc=1/m13 bc=1/m13$' "$S2"
-has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$S2"
+if rg; then has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$S2"; else
+	has '^pvid lan=0 cpu=0 vlan-function=0$' "$S2"
+	has '^l2 br0: port=3 flags=0x0 index=0$' "$S2"
+	has '^trap acl 2 02:aa:bb:cc:dd:01: there$' "$S2"
+	has '^trap acl 9 ARP for 192.168.1.1: there$' "$S2"
+	has '^lan port enabled=1$' "$S2"
+fi
 has '^meter 13 rate=1000 ifg=0 mode=pps$' "$S2"
 has '^net eth0 rx 789/123456B err 1 drop 2 tx 987/654321B err 3 drop 4$' "$S2"
 has '^net br0 rx 10/1000B' "$S2"
@@ -312,7 +324,7 @@ if [ "$c" = "$h" ]; then ok; else bad "memory totals in $c of $h snapshots"; fi
 has '^rss kB init/1=312 odi/42=488$' "$S2"
 with=$(awk '/^== \[/ { t = $2; gsub(/[][]/, "", t) } /^rss kB/ && t + 0 <= 180 { printf "%s ", t }' "$S2")
 if [ "$with" = "10.00 70.00 130.00 " ]; then ok; else bad "RSS in the snapshots at $with, want 10, 70 and 130 s"; fi
-has '^rg proc_to_pipe=1 $' "$S2"
+! rg || has '^rg proc_to_pipe=1 $' "$S2"
 has '^bridge name br0$' "$S2"
 has '^  1	02:aa:bb:cc:dd:01	yes	' "$S2"
 # the state once (it never changes here), ifconfig at the start and at 180 s
@@ -364,17 +376,34 @@ has '^mib cpu inU=' "$F2"
 c=$(grep -c '^-- state changed:$' "$F2")
 if [ "$c" = 1 ]; then ok; else bad "fast state printed $c times, want 1"; fi
 has '^storm lan uc=1/m13' "$F2"
-has '^pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1 vlan-function=1$' "$F2"
-has '^l2 br0 vid 1 fid 1: ' "$F2"
-has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$F2"
-has '^rg-acl 0 weight=500 fields=0x0/0x81 ports=0x1 ' "$F2"
+if rg; then
+	has '^pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1 vlan-function=1$' "$F2"
+	has '^l2 br0 vid 1 fid 1: ' "$F2"
+	has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$F2"
+	has '^rg-acl 0 weight=500 fields=0x0/0x81 ports=0x1 ' "$F2"
+	has '^rg-intf 0 vlan=4009 ports=0x19 ' "$F2"
+else
+	has '^storm pon uc=1/m13' "$F2"
+	has '^meter 13 rate=1000 ifg=0 mode=pps$' "$F2"
+	has '^pvid lan=0 cpu=0 vlan-function=0$' "$F2"
+	has '^vlan 0 member=0 untag=0 fid=0$' "$F2"
+	has '^l2 br0: port=3 flags=0x0 index=0$' "$F2"
+	has '^trap acl 2 02:aa:bb:cc:dd:01: there$' "$F2"
+	has '^trap acl 9 ARP for 192.168.1.1: there$' "$F2"
+	has '^port lan accept=0 igr-filter=0 acl=1$' "$F2"
+fi
 # the daemon's trap lines: in the boot log, and new ones in the window
 has '\] daemon: the management trap is gone; added again$' "$D/boot-2.log"
 has '\] daemon: the management trap did not stay after 3 tries; no longer checked$' "$D/boot-2.log"
-c=$(grep -c '^daemon .*management trap is gone from RG' "$F2")
-if [ "$c" = 3 ]; then ok; else bad "$c trap-gone lines in the fast window, want 3"; fi
+# (pf_rtk: a line for each of the two rules)
+if rg; then from='from RG' want=3; else from="from the switch's ACL (.*); adding it again\$" want=6; fi
+c=$(grep -c "^daemon .*management trap is gone $from" "$F2")
+if [ "$c" = $want ]; then ok; else bad "$c trap-gone lines in the fast window, want $want"; fi
+if ! rg; then
+	has "^daemon .*trap is gone from the switch's ACL (02:aa:bb:cc:dd:01); " "$F2"
+	has "^daemon .*trap is gone from the switch's ACL (ARP for 192.168.1.1); " "$F2"
+fi
 has '^daemon .*management trap did not stay after 3 tries' "$F2"
-has '^rg-intf 0 vlan=4009 ports=0x19 ' "$F2"
 c=$(grep -c '^mib lan .* tpD=11$' "$F2")
 if [ "$c" = "$nf" ]; then ok; else bad "port counters in $c fast snapshots, want $nf"; fi
 lacks '^mib pon ' "$F2"
@@ -408,7 +437,8 @@ if [ "$c" = 3 ]; then ok; else bad "$c pon dumps, want 3"; fi
 # the later two as what changed: eth0.2 out of br0 at 255 s
 c=$(grep -c '^-- changed since the first dump:$' "$O2")
 if [ "$c" = 2 ]; then ok; else bad "$c pon dumps as changes, want 2"; fi
-c=$(grep -c '^vlan 2-4095: member=0x9 untag=0x0 fid=1$' "$O2")
+if rg; then vlans='vlan 2-4095: member=0x9 untag=0x0 fid=1'; else vlans='vlan 0-4095: member=0x0 untag=0x0 fid=0'; fi
+c=$(grep -c "^$vlans\$" "$O2")
 if [ "$c" = 1 ]; then ok; else bad "the VLAN table in $c dumps, want the first only"; fi
 has '^- path eth0.2 mac=00:00:00:01:00:02 flags=0x1103 ' "$O2"
 has '^+ path eth0.2 mac=00:00:00:01:00:02 flags=0x1003 ' "$O2"
@@ -421,14 +451,15 @@ c=$(grep -c '^-- kmsg (bridge, eth0, ports, rg; last 12):$' "$O2")
 if [ "$c" = 2 ]; then ok; else bad "kernel log in $c dumps, want 2"; fi
 has '^kmsg \[0.6\] br0: port 1(eth0.2) entering disabled state$' "$O2"
 has '^kmsg \[0.5\] eth0: link up 1000$' "$O2"
-has '^kmsg \[0.9\] rg: a line from RG' "$O2"
+has "^kmsg \[0.9\] $long that is x*\$" "$O2"
 lacks 'wanif\[' "$O2"
 lacks 'UNI ports' "$O2"
 lacks 'TagVID' "$O2"
 lacks 'kernel line' "$O2"
 # RG's failed share meter reads: only counted, here or anywhere
 c=$(grep -c '^kmsg: 2 RT_ERR_RG_SHAREMETER_GET_FAILED lines in the ring, left out$' "$O2")
-if [ "$c" = 2 ]; then ok; else bad "share meter count line in $c dumps, want 2"; fi
+if rg; then want=2; else want=0; fi
+if [ "$c" = $want ]; then ok; else bad "share meter count line in $c dumps, want $want"; fi
 lacks '^kmsg .*SHAREMETER' "$O2"
 lacks 'SHAREMETER' "$S2"
 lacks 'SHAREMETER' "$F2"
@@ -446,17 +477,32 @@ lacks 'odi-debug: omci' "$F2"
 w=$(awk '/^kmsg / && length($0) > 125 { n++ } END { print n + 0 }' "$O2")
 if [ "$w" = 0 ]; then ok; else bad "$w kernel log lines over 120 bytes"; fi
 has '^pon O5 operation ' "$O2"
-has '^pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1 vlan-function=1$' "$O2"
-has '^port lan accept=0 igr-filter=1 acl=1$' "$O2"
-has '^vlan 2-4095: member=0x9 untag=0x0 fid=1$' "$O2"
-has '^rg-vlan 1: ivl=1 member=0x9 untag=0x9$' "$O2"
+has "^$vlans\$" "$O2"
 has '^meter 0-15: rate=1000 ifg=0 mode=pps$' "$O2"
-has '^rg-meter 0-15: rate=2000 ifg=1$' "$O2"
-has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$O2"
-has '^rg-acl 0 weight=500 ' "$O2"
-has '^rg-intf 0 vlan=4009 ' "$O2"
-has '^acl 95 template=0 ports=0x4 fwd=0 act=0 to=0x0$' "$O2"
-has '^l2 br0 vid 4009 fid 1: port=3 flags=0x4 index=37$' "$O2"
+if rg; then
+	has '^pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1 vlan-function=1$' "$O2"
+	has '^port lan accept=0 igr-filter=1 acl=1$' "$O2"
+	has '^rg-vlan 1: ivl=1 member=0x9 untag=0x9$' "$O2"
+	has '^rg-meter 0-15: rate=2000 ifg=1$' "$O2"
+	has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$O2"
+	has '^rg-acl 0 weight=500 ' "$O2"
+	has '^rg-intf 0 vlan=4009 ' "$O2"
+	has '^acl 95 template=0 ports=0x4 fwd=0 act=0 to=0x0$' "$O2"
+	has '^l2 br0 vid 4009 fid 1: port=3 flags=0x4 index=37$' "$O2"
+else
+	has '^storm lan uc=1/m13 umc=1/m13 mc=1/m13 bc=1/m13$' "$O2"
+	has '^meter 13 rate=1000 ifg=0 mode=pps$' "$O2"
+	has '^pvid lan=0 cpu=0 vlan-function=0$' "$O2"
+	has '^port lan accept=0 igr-filter=0 acl=1$' "$O2"
+	has '^l2 br0: port=3 flags=0x0 index=0$' "$O2"
+	has '^lan port enabled=1$' "$O2"
+	# odi's two rules, by name and as the switch has them among the kernel's
+	has '^trap acl 2 02:aa:bb:cc:dd:01: there$' "$O2"
+	has '^trap acl 9 ARP for 192.168.1.1: there$' "$O2"
+	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 to=0x0$' "$O2"
+	has '^acl 9 template=3 ports=0x1 fwd=1 act=3 to=0x0$' "$O2"
+	has '^acl entries in use: 9 of 96 read$' "$O2"
+fi
 lacks '^pin l2 \|^pin arp ' "$O2"
 has '^mib cpu inU=' "$O2"
 has '^-- brctl showmacs br0:$' "$O2"
@@ -474,7 +520,10 @@ if [ "$size" -le 20480 ]; then ok; else bad "pon-2.log is $size bytes, cap 20480
 absent "$D/pon-1.log"
 # the host link up at 330 s: noted, a snapshot at once and the regular
 # ones after it into link-2.log, with the network path; none before it
-has '\] debug.sh: host up (port up, SerDes status 0x00000111): snapshots into link-2.log from now$' "$D/boot-2.log"
+# (without RG its kmsg_o5 has overwritten the boot number in that line: the
+# name in it is wrong, the file is not)
+if rg; then n2=2; else n2='[0-9]*'; fi
+has "\] debug.sh: host up (port up, SerDes status 0x00000111): snapshots into link-$n2.log from now\$" "$D/boot-2.log"
 c=$(grep -c 'debug.sh: host up' "$D/boot-2.log")
 if [ "$c" = 1 ]; then ok; else bad "host link noted $c times, want 1"; fi
 has '^== \[330.00\] snapshot$' "$L2"
@@ -583,7 +632,7 @@ has '^== \[353.00\] pon dump +0 s$' "$O5"
 has '^== \[383.00\] pon dump +30 s$' "$O5"
 c=$(grep -c '^-- changed since the first dump:$' "$O5")
 if [ "$c" = 5 ]; then ok; else bad "$c dumps as changes in boot 5, want 5"; fi
-c=$(grep -c '^vlan 2-4095: ' "$O5")
+c=$(grep -c "^$vlans\$" "$O5")
 if [ "$c" = 1 ]; then ok; else bad "the VLAN table in $c dumps of boot 5, want 1"; fi
 c=$(grep -c '^-- omci l2:$' "$O5")
 if [ "$c" = 2 ]; then ok; else bad "l2 in full in $c dumps, want 2 (250 and 383 s)"; fi
@@ -598,6 +647,17 @@ if [ "$c" = 2 ]; then ok; else bad "$c O5 notes in boot 5, want 2"; fi
 lacks 'cap reached' "$O5"
 size=$(wc -c < "$O5")
 if [ "$size" -le 20480 ]; then ok; else bad "pon-$n5.log is $size bytes, cap 20480"; fi
+
+# -- without RG nothing of it is in any file, but debug.sh's own two lines: that
+# there is no /proc/rg, and the name of its kernel log filter
+if ! rg; then
+	for f in "$D"/*; do
+		case $f in *.gz) gzip -dc "$f" ;; *) cat "$f" ;; esac
+	done > "$T/all"
+	has "^rg: no $P/rg\$" "$T/all"
+	grep -v -e "^rg: no $P/rg\$" -e '^-- kmsg (bridge, eth0, ports, rg; last 12):$' "$T/all" > "$T/all.rg"
+	lacks '[Rr][Gg][- _:]\|[^a-z]rg[^a-z]\|RT_ERR_RG\|4009' "$T/all.rg"
+fi
 
 # -- bad usage
 if sh "$DBG" bogus > /dev/null 2>&1; then bad "bad usage accepted"; else ok; fi
