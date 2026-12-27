@@ -432,10 +432,11 @@ static int init_steps(const struct hw *h, FILE *o)
 	init_fails += dp_modules_start(h, safe, o);
 	init_fails += board_sfp_start(h, o);
 
-	/* Management, in stock startup's order: br0 with eth0.2 and its
-	 * MAC (402088..402294), dev_port_mapping (4022f8), the RG LAN
-	 * interface (402420), the gateway service ports (40243c), then the
-	 * address on br0 (4024a0). */
+	/* Management, in the order of the 2IY3's stock startup: br0 with
+	 * eth0.2 and its MAC (402088..402294), dev_port_mapping (4022f8),
+	 * the RG LAN interface (402420), the gateway service ports (40243c),
+	 * then the address on br0 (4024a0). The 2C3's stock has eth0 in br0
+	 * and maps nothing (docs/models/dfp-34x-2c3/management.md). */
 	init_step_start(o, "management");
 	vlan = (int)cfg_int(c, K("management.vlan"));
 	/* br0's MAC onto eth0.2 first, before it joins br0. Linux 2.6.30's
@@ -462,7 +463,7 @@ static int init_steps(const struct hw *h, FILE *o)
 		init_fails++;
 	} else {
 		init_fails += init_wproc(h, o, "/sys/class/net/br0/bridge/forward_delay", "0");
-		/* stock startup 4022a0..4022f8: "/bin/echo %d %s >" it with
+		/* the 2IY3's startup 4022a0..4022f8: "/bin/echo %d %s >" it with
 		 * RG_get_lan_phyPortId(0) (LAN port 0) and ELANVIF[0], libmib's
 		 * "eth0.2". libmib's "%d nas0" write is the WAN connection
 		 * start's (21dac), and odi makes no WAN interface. */

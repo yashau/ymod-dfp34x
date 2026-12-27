@@ -30,6 +30,22 @@ search down to 0.
 
 `pf_rtk` acts on `br0` and `pon0` only.
 
+## br0's port
+
+Stock puts `eth0` in `br0` (libmib's `ELANVIF`) and leaves the kernel's own
+mapping: all receive ports to `eth0`, the PON port to `nas0`. The 2IY3's kernel
+maps the LAN port to `eth0.2` at boot; here odi's `0 eth0.2` to
+`/proc/rtl8686gmac/dev_port_mapping` does it, through the same kernel code. yMod
+uses `eth0.2` because a frame sent on it goes to the LAN port only. One sent
+on `eth0` has no port set: the switch looks unicast up, and broadcast and
+multicast go to every port, the PON too.
+
+`eth0.2` starts without a carrier and gets it from the link-change interrupt
+of the LAN port, mapped or not; `eth0` needs none. Without a carrier the bridge
+keeps the port disabled and nothing reaches `br0`. The last lines of
+`dev_port_mapping` show it, on stock too: `Port0 => ifname:eth0.2 , ... , status:1`
+with at least one change.
+
 ## What the OLT can undo
 
 `odi daemon` looks every 10 s and puts back:
@@ -52,6 +68,8 @@ IPv6 too, a type of its own that stock's startup leaves alone.
 
 ## Not proven
 
+- that the LAN port's link-change interrupt comes on a stick, on which
+  `eth0.2` and so all management depends ([above](#br0s-port));
 - which entry wins when two match: odi counts on the lowest index. If the
   actions of all that match are merged, a drop of the OLT's MAC filter still
   takes management frames;

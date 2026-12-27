@@ -99,8 +99,8 @@ In order:
    the bridge is still made. How stock avoids this is not known (its `startup`
    sets the MAC on `br0` only, before `addif`, and nothing in the kernel copies
    it to the port): `ifconfig eth0.2` on the stock bank would show which MAC
-   the port has. Then `0 eth0.2` into `/proc/rtl8686gmac/dev_port_mapping`; on
-   the 2IY3 an RG LAN interface for each management address, the gateway
+   the port has. Then `0 eth0.2` into `/proc/rtl8686gmac/dev_port_mapping` (the
+   2C3's kernel does not map it by itself); on the 2IY3 an RG LAN interface for each management address, the gateway
    service ports and the management trap ([RG
    init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface));
    `management.address` on `br0`, or on `br0.<vid>` if `management.vlan` is
