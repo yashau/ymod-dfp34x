@@ -343,6 +343,15 @@ static int port_saved(uint32_t *st, struct rt_macab *m)
 	return 0;
 }
 
+/* Whether the host port is turned off (pon.link_drop, the OLT). A failed read says no. */
+static int port_off(const struct rtio *ro)
+{
+	uint8_t buf[RT_BUF_MAX];
+
+	rt_enc_port_admin_get(buf, RT_PORT_LAN);
+	return rt_do_get(ro, RT_PORT_ADMIN_GET, buf) == 0 && !rt_dec_port_admin(buf);
+}
+
 /* host.speed/duplex/flow_control (apply.h): all auto = the boot's state
  * back; otherwise read-modify-write of the forced ability (as the 2C3
  * diag's `port set mac-force` does), link up and no N-way, then force
@@ -356,6 +365,11 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 	uint32_t st;
 	int rc, sp;
 
+	/* off is the MAC forced to no link (port_on): these writes would end it */
+	if (port_off(&rt->ro)) {
+		fprintf(out, "  host port off: set when odi daemon turns it on again\n");
+		return 0;
+	}
 	if (!port_forced(c)) {
 		if (port_saved(&st, &m)) {
 			fprintf(out, "  host port auto: no saved boot state (%s), left as it is\n",
@@ -397,6 +411,23 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 						  : en_host_speed[sp],
 		m.w[RT_MA_DUPLEX] ? "full" : "half", m.w[RT_MA_TXFC] ? "on" : "off");
 	return 0;
+}
+
+/* The kernel's enable (2IY3 80173864) undoes its disable only for a MAC that
+ * was not forced. Off clears the forced link (register 0x180 bit 4) and
+ * forces it (0x1b4 bit 4); on stops forcing the link and leaves the rest,
+ * so 0x1b4 = 0xfff of LAN_SDS_MODE 4 to 7 or a host.* key becomes 0xfef,
+ * and 0x180 keeps no link. rtk_port_macForceAbilityState_get still says
+ * forced. The mode itself is not written again: that resets the SerDes. */
+int port_on(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
+{
+	uint8_t buf[RT_BUF_MAX];
+	int rc;
+
+	rt_enc_port_admin_set(buf, RT_PORT_LAN, 1);
+	if ((rc = rt_do_set(rt, RT_PORT_ADMIN_SET, buf)))
+		return rtfail(out, "rtk_port_adminEnable_set", rc);
+	return apply_port(c, rt, out);
 }
 
 /* management.extra_addresses: untagged aliases br0:0..3, like stock's

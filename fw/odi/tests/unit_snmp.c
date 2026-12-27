@@ -998,7 +998,7 @@ static void test_agent_fake(void)
 	odi_log_sink = ev_sink;
 	agent_start(h, o);
 	CHECK(fake.nsets == 0); /* already up: nothing written */
-	agent_pass(h, 1, NULL, 0, o);
+	agent_pass(h, 1, mono_now(), NULL, 0, o);
 	CHECK(ev_stat.pon_known && ev_stat.pon == 5 && ev_stat.optics_rc == 0);
 	CHECK(ev_stat.rx_cdbm == -2000 && ev_stat.tx_cdbm == 301 && ev_stat.volt_mv == 3300 &&
 	      ev_stat.bias_ua == 14000 && ev_stat.temp_dc == 455);
@@ -1024,6 +1024,168 @@ static void test_agent_fake(void)
 	}
 }
 
+/* The host port turned on again, by a daemon that finds it off and by one
+ * that stops: in every SerDes mode, with host.* auto and with a key that
+ * forces the MAC, the host links as it did before, for the kernel's own
+ * enable leaves a forced MAC without a link. Only the port's own calls
+ * are made. A host.* key applied while the port is off waits for that. */
+static void test_port_on_again(void)
+{
+	static const int modes[] = { 1, 3, 4, 6, 7 };
+	const char *tmp = getenv("TMPDIR"), *old = getenv("ODI_RUN_DIR");
+	struct hw *h = fake_hw();
+	char dir[256], keep[256], e[320], m1[4], s100[] = "100", *speed[] = { s100 };
+	FILE *o = fopen("/dev/null", "w");
+	uint32_t en;
+	int i, k, n, up;
+
+	snprintf(keep, sizeof(keep), "%s", old ? old : "");
+	snprintf(dir, sizeof(dir), "%s/odi-porton-XXXXXX", tmp ? tmp : ".");
+	CHECK(mkdtemp(dir) != NULL);
+	setenv("ODI_RUN_DIR", dir, 1);
+	odi_path_reset();
+	for (i = 0; i < 5 * 2 * 3; i++) {
+		int mode = modes[i / 6], key = i / 3 % 2, how = i % 3;
+		struct hw_ro ro = hw_readonly(h);
+
+		fake_reset();
+		cfg_init(&ca);
+		snprintf(m1, sizeof(m1), "%d", mode);
+		setenv("FAKE_HOST_MODE", m1, 1);
+		unlink(odi_path(P_HOSTFORCE));
+		CHECK(sds_mode_set(h, mode, 0, e, sizeof(e)) == 0);
+		CHECK(port_snapshot(&ro.rt, o) == 0);
+		if (key)
+			CHECK(cfg_set_args(&ca, K("host.speed"), 1, speed, e, sizeof(e)) == 0);
+		if (key && how < 2)
+			CHECK(apply_port(&ca, &h->rt, o) == 0);
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 1);
+		agent_start(h, o);
+		CHECK(ev_port_admin(h, 0) == 0);
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 0);
+		if (how == 2) {
+			CHECK(apply_port(&ca, &h->rt, o) == 0);
+			CHECK(ev_port_admin_get(&ro, &en) == 0 && en == 0);
+			CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 0);
+		}
+		fake.nsets = 0;
+		if (how == 0) {
+			agent_start(h, o);
+		} else {
+			ev_stat.link_dropped = 1;
+			agent_stop(h, o);
+		}
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 1);
+		for (k = n = 0; k < fake.nsets; k++)
+			n += fake.sets[k].call != RT_PORT_ADMIN_SET &&
+			     fake.sets[k].call != RT_MACFORCE_SET &&
+			     fake.sets[k].call != RT_MACFORCE_ST_SET;
+		CHECK(n == 0);
+	}
+	unsetenv("FAKE_HOST_MODE");
+	fake_reset();
+	memset(&ev_stat, 0, sizeof(ev_stat));
+	cfg_init(&ca);
+	fclose(o);
+	unlink(odi_path(P_HOSTFORCE));
+	rmdir(dir);
+	if (old)
+		setenv("ODI_RUN_DIR", keep, 1);
+	else
+		unsetenv("ODI_RUN_DIR");
+	odi_path_reset();
+}
+
+/* How often this test's calls turned the port on. */
+static int ports_on(void)
+{
+	int k, n = 0;
+
+	for (k = 0; k < fake.nsets; k++)
+		n += fake.sets[k].call == RT_PORT_ADMIN_SET && rt_be32(fake.sets[k].buf + 0x18) == 1;
+	return n;
+}
+
+/* The link drop (pon.link_drop) in a fixed SerDes mode, second by second:
+ * the port goes off once the PON has been out of O5 for grace, and on when
+ * it is back. A daemon that stops turns it on again as long as the drop is
+ * not over: while the port is off, and until the link has had
+ * EV_LINK_SETTLE to come up; after that it leaves the port alone. */
+static void test_link_drop_pass(void)
+{
+	static const int modes[] = { 1, 6, 7 };
+	enum { STOP_OFF, STOP_UNSETTLED, STOP_SETTLED, STOP_N };
+	const char *tmp = getenv("TMPDIR"), *old = getenv("ODI_RUN_DIR");
+	char dir[256], keep[256], e[320], m1[4], one[] = "1", zero[] = "0", yes[] = "true";
+	char *v1[] = { one }, *v0[] = { zero }, *vt[] = { yes };
+	const struct hw *h = fake_hw();
+	struct hw_ro ro = hw_readonly(h);
+	FILE *o = fopen("/dev/null", "w");
+	int i, stop, up, n;
+
+	snprintf(keep, sizeof(keep), "%s", old ? old : "");
+	snprintf(dir, sizeof(dir), "%s/odi-linkdrop-XXXXXX", tmp ? tmp : ".");
+	CHECK(mkdtemp(dir) != NULL);
+	setenv("ODI_RUN_DIR", dir, 1);
+	odi_path_reset();
+	for (i = 0; i < 3 * STOP_N; i++) {
+		long long t = mono_now();
+
+		stop = i % STOP_N;
+		fake_reset();
+		cfg_init(&ca);
+		CHECK(cfg_set_args(&ca, K("pon.link_drop.enable"), 1, vt, e, sizeof(e)) == 0);
+		CHECK(cfg_set_args(&ca, K("pon.link_drop.grace"), 1, v1, e, sizeof(e)) == 0);
+		CHECK(cfg_set_args(&ca, K("pon.link_drop.hold_down"), 1, v0, e, sizeof(e)) == 0);
+		snprintf(m1, sizeof(m1), "%d", modes[i / STOP_N]);
+		setenv("FAKE_HOST_MODE", m1, 1);
+		unlink(odi_path(P_HOSTFORCE));
+		CHECK(sds_mode_set(h, modes[i / STOP_N], 0, e, sizeof(e)) == 0);
+		CHECK(port_snapshot(&ro.rt, o) == 0);
+		fake.nsets = 0;
+		n = 1;
+		agent_start(h, o);
+		setenv("FAKE_PON", "5", 1);
+		agent_pass(h, n++, t, NULL, 0, o);
+		setenv("FAKE_PON", "1", 1);
+		agent_pass(h, n++, t + 1, NULL, 0, o);
+		CHECK(!ev_stat.link_dropped && fake.nsets == 0);
+		agent_pass(h, n++, t + 2, NULL, 0, o);
+		CHECK(ev_stat.link_dropped && ports_on() == 0);
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 0);
+		if (stop != STOP_OFF) {
+			setenv("FAKE_PON", "5", 1);
+			agent_pass(h, n++, t + 3, NULL, 0, o);
+			CHECK(ports_on() == 1);
+			CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 1);
+			agent_pass(h, n++, t + 3 + EV_LINK_SETTLE - 1, NULL, 0, o);
+			CHECK(ev_stat.link_dropped);
+		}
+		if (stop == STOP_SETTLED) {
+			agent_pass(h, n, t + 3 + EV_LINK_SETTLE, NULL, 0, o);
+			CHECK(!ev_stat.link_dropped);
+		}
+		fake.nsets = 0;
+		agent_stop(h, o);
+		CHECK(ports_on() == (stop != STOP_SETTLED));
+		CHECK(stop != STOP_SETTLED || fake.nsets == 0);
+		CHECK(rt_host_port(&ro.rt, &up) == 0 && up == 1);
+	}
+	unsetenv("FAKE_HOST_MODE");
+	unsetenv("FAKE_PON");
+	fake_reset();
+	memset(&ev_stat, 0, sizeof(ev_stat));
+	cfg_init(&ca);
+	fclose(o);
+	unlink(odi_path(P_HOSTFORCE));
+	rmdir(dir);
+	if (old)
+		setenv("ODI_RUN_DIR", keep, 1);
+	else
+		unsetenv("ODI_RUN_DIR");
+	odi_path_reset();
+}
+
 static void test_snmp(void)
 {
 	test_ber_fixtures();
@@ -1035,4 +1197,6 @@ static void test_snmp(void)
 	test_linkdrop();
 	test_snmp_cfg();
 	test_agent_fake();
+	test_port_on_again();
+	test_link_drop_pass();
 }

@@ -19,7 +19,7 @@
 int dp_engine_start(const struct hw *h, const struct cfg *c, const unsigned char *macp, FILE *o)
 {
 	(void)macp;
-	init_step_start(o, "switch");
+	init_step_start(o, "forwarding engine");
 	return apply_storm(c, &h->rt, o) != 0;
 }
 
@@ -197,15 +197,15 @@ int dp_port_check(const struct hw *h, FILE *o)
 {
 	struct hw_ro ro = hw_readonly(h);
 	uint8_t buf[RT_BUF_MAX];
-	uint32_t en = 1, force;
+	uint32_t en, force;
 	char e[48];
 	int rc;
 
 	if (ev_stat.link_dropped)
 		return 0;
-	if (!(rc = ev_port_admin_get(&ro, &en)) && !en && !(rc = ev_port_admin(h, 1)))
-		fprintf(o, "odi daemon: the LAN port was off (the OLT locked the UNI): on again\n");
-	if (!rc) {
+	if (!(rc = ev_port_admin_get(&ro, &en))) {
+		if (!en)
+			return DP_PORT_OFF;
 		rt_enc_reg_get(buf, RTK_LAN_FORCE_REG);
 		rc = rt_do_get(&h->rt.ro, RT_REG_GET, buf);
 	}
@@ -215,10 +215,7 @@ int dp_port_check(const struct hw *h, FILE *o)
 		return -1;
 	}
 	force = rt_dec_reg(buf);
-	if (!force || force & RTK_LAN_FORCE_LINK)
-		return 0;
-	fprintf(o, "odi daemon: the LAN port's MAC force had lost the link\n");
-	return 1;
+	return force && !(force & RTK_LAN_FORCE_LINK) ? DP_PORT_NOLINK : 0;
 }
 
 static struct rtk_rule *slot_new(struct slots *s, uint32_t index, enum rtk_rule_kind kind)

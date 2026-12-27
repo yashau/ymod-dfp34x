@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "apply.h"
 #include "attn.h"
 #include "ctl.h"
 #include "dns.h"
@@ -876,13 +877,13 @@ void agent_start(const struct hw *h, FILE *o)
 	/* A daemon that died with the host link down must not leave it so. */
 	if (ev_port_admin_get(&ro, &en) == 0 && !en) {
 		fprintf(o, "odi daemon: the host link was left down; bringing it up\n");
-		ev_port_admin(h, 1);
+		(void)port_on(&ca, &h->rt, o);
 	}
 }
 
-void agent_pass(const struct hw *h, int pass, const struct cstate *s, int reloaded, FILE *o)
+void agent_pass(const struct hw *h, int pass, long long now, const struct cstate *s, int reloaded,
+		FILE *o)
 {
-	long long now = mono_now();
 	unsigned grace = (unsigned)cfg_int(&ca, k_grace);
 	struct hw_ro ro = hw_readonly(h);
 	int act;
@@ -921,8 +922,8 @@ void agent_pass(const struct hw *h, int pass, const struct cstate *s, int reload
 	if (act == LD_DROP)
 		ev_stat.link_dropped = 1;
 	if (act == LD_RESTORE) {
-		if (ev_port_admin(h, 1))
-			fprintf(o, "odi daemon: host link: rtk_port_adminEnable_set failed\n");
+		if (port_on(&ca, &h->rt, o))
+			fprintf(o, "odi daemon: host link: not brought up\n");
 		restored_at = now;
 	}
 	if (restored_at >= 0 && now - restored_at >= EV_LINK_SETTLE) {
@@ -939,7 +940,7 @@ void agent_stop(const struct hw *h, FILE *o)
 {
 	if (ld.down || ev_stat.link_dropped) {
 		fprintf(o, "odi daemon: stopping: host link up again\n");
-		ev_port_admin(h, 1);
+		(void)port_on(&ca, &h->rt, o);
 	}
 	sock_close();
 	metrics_stop();

@@ -119,7 +119,11 @@ struct dstate {
 	int sds_unkept;        /* odi.sds: its last write failed */
 	long long tick_ms; /* 0 under --passes: no real waits */
 	int port_fails;    /* failed adds of eth0.2 to br0 in a row */
- /* the scan of the OLT's VLAN rules (l2hint.h) */
+#ifdef ODI_DP_PORT_CHECK
+	int port_bad;    /* pass_port: tries in a row that did not help */
+	int port_unread; /* its last check could not read */
+#endif
+	/* the scan of the OLT's VLAN rules (l2hint.h) */
 	int o5_at;   /* the pass the PON entered O5, 0 not in O5 */
 	int scan_k;  /* the scans done since */
 	int scan_at; /* the pass a scan started, 0 none running */
@@ -460,7 +464,7 @@ static void sds_flap(const struct hw *h, const struct dstate *d, uint32_t v, FIL
 
 		nanosleep(&ts, NULL);
 	}
-	if (ev_port_admin(h, 1))
+	if (port_on(&ca, &h->rt, o))
 		sds_say(o, "port 0 could not be turned back on");
 }
 
@@ -666,6 +670,37 @@ static FILE *quiet(FILE *o)
 		null_out = fopen("/dev/null", "w");
 	return null_out ? null_out : o;
 }
+
+#ifdef ODI_DP_PORT_CHECK
+#define PORT_TRIES 3
+
+/* The host port on, whatever the OLT did, and its MAC's force as it was. The
+ * saved state may be gone or hold no link, which takes the port down: after
+ * PORT_TRIES in a row that did not help, the port is still turned on, but
+ * the force left alone until the port is in order or the config changes. */
+static void pass_port(const struct hw *h, struct dstate *d, FILE *o)
+{
+	int r = dp_port_check(h, d->port_unread ? quiet(o) : o);
+
+	d->port_unread = r < 0;
+	if (r > 0 && d->port_bad < PORT_TRIES) {
+		fprintf(o, "odi daemon: %s: set again\n",
+			r == DP_PORT_OFF ? "the LAN port was off (the OLT locked the UNI)"
+					 : "the LAN port's MAC force had lost the link");
+		(void)port_on(&ca, &h->rt, o);
+		r = dp_port_check(h, quiet(o));
+		if (r && ++d->port_bad == PORT_TRIES)
+			fprintf(o,
+				"odi daemon: the LAN port did not come right in %d tries; its MAC "
+				"force is left alone\n",
+				PORT_TRIES);
+	}
+	if (r == DP_PORT_OFF)
+		(void)ev_port_admin(h, 1);
+	if (!r)
+		d->port_bad = 0;
+}
+#endif
 
 #define TRAP_READDS 3
 
@@ -1102,6 +1137,10 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 	if (lock_try_run() == 0) {
 		locked = 1;
 		reloaded = reload(d, o);
+#ifdef ODI_DP_PORT_CHECK
+		if (reloaded)
+			d->port_bad = 0;
+#endif
 		state_load(&s);
 		/* br0's port first: without it nothing else reaches the host */
 		k = pin_port(h, "odi daemon: ", o, &d->port_fails);
@@ -1127,8 +1166,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 		}
 		if (n % 10 == 0) {
 #ifdef ODI_DP_PORT_CHECK
-			if (dp_port_check(h, o) > 0)
-				(void)apply_port(&ca, &h->rt, o);
+			pass_port(h, d, o);
 #endif
 			pass_trap(h, o);
 			pass_storm(h, o);
@@ -1145,7 +1183,7 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 #endif
 	pass_sfp_app(h, n);
 	attnd_pass(h, n, locked ? &s : NULL, &logs, &ntp);
-	agent_pass(h, n, locked ? &s : NULL, reloaded, o);
+	agent_pass(h, n, mono_now(), locked ? &s : NULL, reloaded, o);
 	if (n % 5 == 0)
 		pass_health(h, now, n);
 	dns_tick(&dns, now);

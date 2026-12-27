@@ -18,9 +18,10 @@
 
 /* o: the daemon's output (start-up and link-drop messages). */
 void agent_start(const struct hw *h, FILE *o);
-/* s: the confirm state read this pass, or NULL when the lock was busy;
+/* now: mono_now(). s: the confirm state read this pass, or NULL when the lock was busy;
  * reloaded: applied.toml changed this pass. */
-void agent_pass(const struct hw *h, int pass, const struct cstate *s, int reloaded, FILE *o);
+void agent_pass(const struct hw *h, int pass, long long now, const struct cstate *s, int reloaded,
+		FILE *o);
 /* The UDP socket to poll, or -1 (SNMP off, or not bound). */
 int agent_fd(void);
 /* The socket is readable: answer what is queued (bounded). */
