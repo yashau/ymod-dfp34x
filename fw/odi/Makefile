@@ -342,6 +342,10 @@ scan-objs:
 	@set -e; for f in $(RTK_C); do echo "scan-build $$f"; \
 		$(CC) $(call warn,$(CC)) $(RTK_DEF) -c -o $(B)/scan-obj/x.o $$f; done
 
+# pf_rtk's release build calls no rt_pvid_get and rt_pvid_set (rtdrv.c): RG's
+# init and the debug ladder do, and their builds' runs still find what no one
+# calls.
+RTDRV_UNUSED = $(if $(DEBUG),,$(if $(filter rtk,$(MODEL_DATAPATH)),--suppress=unusedFunction:src/rtdrv.c))
 CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-exitcode=1 \
 	--std=c99 --platform=unix64 --library=posix --inline-suppr --quiet \
 	--suppressions-list=cppcheck.supp -D_GNU_SOURCE $(DBG_DEF) $(MODEL_DEF) $(DP_DEF) -I src -I tests
@@ -350,11 +354,11 @@ CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-ex
 # that file's suppressions unmatched, and cppcheck reports those.
 cppcheck:
 	@rm -rf $(B)/cppcheck; mkdir -p $(B)/cppcheck/real $(B)/cppcheck/fake $(B)/cppcheck/rtk
-	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/real $(ODI_SRC)
+	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/real $(RTDRV_UNUSED) $(ODI_SRC)
 	@# The fake's callbacks take what struct hw's function pointers declare, so their
 	@# parameters cannot be made const alone.
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/fake \
-		--suppress=constParameterCallback:tests/fake_hw.c $(FAKE) $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC) \
+		--suppress=constParameterCallback:tests/fake_hw.c $(RTDRV_UNUSED) $(FAKE) $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC) \
 		$(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
 	@# Without the rest of odi, so nothing about what is unused.
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/rtk --suppress=unusedFunction \
