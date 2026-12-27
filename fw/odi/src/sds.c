@@ -1,4 +1,4 @@
-/* The host SerDes search and its two files; see sds.h. */
+/* The host SerDes search, its two files and the mode's writes; see sds.h. */
 #include "sds.h"
 
 #include <errno.h>
@@ -6,7 +6,9 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "hw.h"
 #include "reg.h"
+#include "rtdrv.h"
 #include "util.h"
 
 /* 2.5G first: the common one, then stock boa's order */
@@ -275,4 +277,67 @@ int sds_read(struct sds *s, long long *written_ms)
 	s->base = base;
 	*written_ms = w;
 	return 0;
+}
+
+/* ---- the mode's writes ---- */
+
+static int sds_reg_set(const struct hw *h, uint32_t reg, uint32_t val, char *err, size_t cap)
+{
+	uint8_t b[RT_BUF_MAX];
+	size_t o = strlen(err);
+	char e[48];
+	int rc;
+
+	rt_enc_reg_set(b, reg, val);
+	if (!(rc = rt_do_set(&h->rt, RT_REG_SET, b)))
+		return 0;
+	snprintf(err + o, cap - o, "%sregister 0x%08x = 0x%x failed: %s", o ? "; " : "",
+		 (unsigned)reg, (unsigned)val, rt_strerr(rc, e, sizeof(e)));
+	return 1;
+}
+
+#define SDS_MODE_FIBER 1
+
+/* /proc/lan_sds/lan_sds_cfg, and with 1 register 0x021808 = 0x70e0 after
+ * it, as stock boa does (2IY3 boa 40c240..40c280, "change to fiber
+ * mode"). The kernel's 1 and 3 keep the MAC force, the 2.5G line rate and
+ * 0x021808 = 0x71e0 of a 4, 6 or 7 before them, so a search undoes those
+ * here (stock boa reaches 1 only from 7, which has cleared the line
+ * rate). The 2C3 kernel's mode code is the same (docs/design/models.md). */
+int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap)
+{
+	uint8_t b[RT_BUF_MAX];
+	char num[12], e[48];
+	int rc, fails = 0, undo = search && !sds_forced(mode);
+	size_t o;
+
+	err[0] = 0;
+	snprintf(num, sizeof(num), "%d", mode);
+	if ((rc = h->write_proc(h->ctx, "/proc/lan_sds/lan_sds_cfg", num))) {
+		snprintf(err, cap, "/proc/lan_sds/lan_sds_cfg %s failed: %s", num,
+			 strerror(rc < 0 ? -rc : rc));
+		fails++;
+	}
+	if (undo) {
+		rt_enc_macforce_st_set(b, RT_PORT_LAN, 0);
+		if ((rc = rt_do_set(&h->rt, RT_MACFORCE_ST_SET, b))) {
+			o = strlen(err);
+			snprintf(err + o, cap - o, "%srtk_port_macForceAbilityState_set failed: %s",
+				 o ? "; " : "", rt_strerr(rc, e, sizeof(e)));
+			fails++;
+		}
+		rt_enc_reg_get(b, RT_LINERATE_REG);
+		if ((rc = rt_do_get(&h->rt.ro, RT_REG_GET, b))) {
+			o = strlen(err);
+			snprintf(err + o, cap - o, "%sregister 0x%08x read failed: %s",
+				 o ? "; " : "", RT_LINERATE_REG, rt_strerr(rc, e, sizeof(e)));
+			fails++;
+		} else if (rt_dec_reg(b) & RT_LINERATE_2500M) {
+			fails += sds_reg_set(h, RT_LINERATE_REG, rt_dec_reg(b) & ~RT_LINERATE_2500M,
+					     err, cap);
+		}
+	}
+	if (undo || mode == SDS_MODE_FIBER)
+		fails += sds_reg_set(h, RT_SDS_FIBER_REG, RT_SDS_FIBER_VAL, err, cap);
+	return fails;
 }

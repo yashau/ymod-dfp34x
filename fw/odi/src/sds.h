@@ -1,8 +1,9 @@
 /* host.sds_mode = auto: the search for the LAN_SDS_MODE the host links
  * with. odi init writes the first mode (sds_start), odi daemon runs the
- * rest every 2 s (daemon.c, pass_sds). This file is the search alone,
- * without the hardware: sds_step() gets a clock, the port link, the
- * SerDes status and the host's frame count, and says what to do.
+ * rest every 2 s (daemon.c, pass_sds). The search itself touches no
+ * hardware: sds_step() gets a clock, the port link, the SerDes status and
+ * the host's frame count, and says what to do. sds_mode_set() writes a
+ * mode, the same way on every model.
  *
  * The order: 6 for a short try (host.sds_try_2g5), the mode an earlier
  * boot kept (odi.sds), then sds_list again and again, SDS_STEP_S each. A
@@ -28,6 +29,8 @@
 #define SDS_KEEP_S 180   /* a link this long: the mode is kept for the next boot */
 #define SDS_HOLD_S 300   /* a mode with SerDes link but no frames */
 #define SDS_LOST_N 2     /* 4, 6, 7: checks in a row without SerDes link */
+
+struct hw;
 
 enum { SDS_LIST_N = 5 };
 extern const int sds_list[SDS_LIST_N]; /* 6, 1, 3, 4, 7 */
@@ -90,6 +93,13 @@ void sds_written(struct sds *s, uint64_t frames);
 void sds_pause(struct sds *s);
 /* Frames received since the mode was written. */
 uint64_t sds_frames(const struct sds *s, const struct sds_in *in);
+
+/* Put the host SerDes in LAN_SDS_MODE mode, with all the mode needs
+ * besides. search: host.sds_mode = auto, where any mode may follow any
+ * other: also undo what the kernel leaves of the one before. Every write
+ * is made even when one fails. Returns the number that failed and says
+ * which into err (empty if none). */
+int sds_mode_set(const struct hw *h, int mode, int search, char *err, size_t cap);
 
 /* odi.sds on the config partition: the kept mode's host.sds_mode name.
  * sds_load: 0 when there is none, or -1 when it holds anything else.
