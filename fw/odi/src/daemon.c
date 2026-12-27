@@ -69,7 +69,6 @@
 #include "apply.h"
 #include "attn.h"
 #include "attnd.h"
-#include "board.h"
 #include "clock.h"
 #include "ctl.h"
 #include "datapath.h"
@@ -464,7 +463,7 @@ static void sds_flap(const struct hw *h, const struct dstate *d, uint32_t v, FIL
 
 		nanosleep(&ts, NULL);
 	}
-	if (ev_port_admin(h, 1))
+	if (port_on(&ca, &h->rt, o))
 		sds_say(o, "port 0 could not be turned back on");
 }
 

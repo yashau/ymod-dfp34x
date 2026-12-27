@@ -200,7 +200,8 @@ int ev_power_cdbm(unsigned w);
 /* 0.01 dBm as "-21.60". */
 void ev_fmt_dbm(int v, char *b, size_t cap);
 
-/* Port 0 (the SFP host side) admin enable, rtk_port_adminEnable_get/set. */
+/* Port 0 (the SFP host side) admin enable, rtk_port_adminEnable_get/set.
+ * On again is port_on (apply.h): 1 alone leaves a forced MAC without a link. */
 int ev_port_admin(const struct hw *h, int enable);
 int ev_port_admin_get(const struct hw_ro *h, uint32_t *en);
 
