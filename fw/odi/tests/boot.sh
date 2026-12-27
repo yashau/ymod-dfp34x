@@ -11,6 +11,19 @@ R=$T/root
 export ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_LOG="$T/log" ODI_NO_TIMER=1
 export ODI_BAKED_KEYS="$T/baked_keys" ODI_FAKE_ROOT="$R" ODI_DEVLOG="$T/devlog"
 fails=0 n=0
+# The model odi-host is built for (the Makefile sets them): RG or pf_rtk, and
+# what its board does alone.
+: "${MODEL_DEVICE:?run by make}"
+rg() { [ "$MODEL_DATAPATH" = rg ]; }
+is_2iy3() { [ "$MODEL_BOARD" = 2iy3 ]; }
+if rg; then MODULE=/lib/modules/pf_rg.ko; else MODULE=/lib/modules/pf_rtk.ko; fi
+# stock's laser tool; a test's copy of it is a script for sh
+if is_2iy3; then
+	LASER=/etc/scripts/rtkbosa.sh LASERARGS='' LASERRUN="/bin/sh /etc/scripts/rtkbosa.sh"
+else
+	LASERARGS="-c /var/config/rtl-3320-backup.bin"
+	LASER=/bin/rtkbosa LASERRUN="/bin/rtkbosa $LASERARGS"
+fi
 
 ok() { n=$((n + 1)); }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL: $*" >&2; }
@@ -35,7 +48,7 @@ same() { if cmp -s "$1" "$2"; then ok; else bad "$1 differs from $2"; fi; }
 # is back to where it starts (the host's, in these tests)
 reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 
-# The 2IY3 flash layout (sizes scaled down: 16 KiB kernels, 64 KiB rootfs).
+# The flash layout (sizes scaled down: 16 KiB kernels, 64 KiB rootfs).
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$T/cfg"
 # What stock's laser tools keep in the config partition: the calibration
 # of this very stick, which nobody can make again. odi never writes or
@@ -52,12 +65,11 @@ laser_was=$(laser_sum)
 laser_kept() { # <after what>
 	if [ "$(laser_sum)" = "$laser_was" ]; then ok; else bad "the laser files changed: $1"; laser_sum >&2; fi
 }
-# the image's patched ME 171, rate-limiter and libomci_mib libraries,
-# pf_rg, omci_app and the OLT-shell-hardening plugins (board_2iy3.c)
-mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_ExtVlanTagOperCfgData.so" &&
-	echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" && echo patched >"$R/lib/odi/pf_rg.ko" &&
-	echo patched >"$R/lib/odi/libomci_mib.so" && echo patched >"$R/lib/odi/omci_app" &&
-	echo patched >"$R/lib/odi/mib_OnuRemoteDbg.so" && echo patched >"$R/lib/odi/mib_hsq_default.so"
+# the image's patched files (board.h): every model's, and the 2IY3's own
+PATCHED="mib_Dot1RateLimiter.so libomci_mib.so omci_app mib_OnuRemoteDbg.so"
+if is_2iy3; then PATCHED="$PATCHED mib_ExtVlanTagOperCfgData.so pf_rg.ko mib_hsq_default.so"; fi
+mkdir -p "$R/lib/odi"
+for f in $PATCHED; do echo patched >"$R/lib/odi/$f"; done
 cat >"$R/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
 mtd0: 00040000 00001000 "boot"
@@ -88,7 +100,12 @@ has 'run /bin/dropbearkey -t ed25519 -f ' "$T/log"
 has 'omci_app not started: identity.gpon_sn is not set' "$T/out"
 has 'bridge br0 eth0.2 mac kernel' "$T/log"
 has 'mgmt 192.168.1.1/24' "$T/log"
-has '^rg rtk_rg_lanInterface_add @0=00000002 @4=00e04c86 @8=70010000 @c=c0a80101 ' "$T/log"
+if rg; then
+	has '^rg rtk_rg_lanInterface_add @0=00000002 @4=00e04c86 @8=70010000 @c=c0a80101 ' "$T/log"
+else
+	has 'switch ACL 2: LAN port, 00:e0:4c:86:70:01, to the CPU' "$T/out"
+	has 'switch ACL 9: LAN port, ARP for 192.168.1.1, to the CPU' "$T/out"
+fi
 lacks 'flash_eraseall\|mkfs\|erase' "$T/log"
 laser_kept 'a boot whose config partition does not mount'
 run 0 set identity.gpon_sn ABCD12345678
@@ -161,25 +178,30 @@ order=$(grep -n '^write /proc/sys/kernel/hostname \|^write /proc/lan_sds/lan_sds
 if [ "$order" = "/proc/sys/kernel/hostname,/proc/lan_sds/lan_sds_cfg," ]; then ok; else bad "host name not before the SerDes: $order"; fi
 # boa writes 0x021808 only with 1 (fiber mode)
 lacks 'reg set 0xbb021808' "$T/log"
-# sfp_app 1 after the SerDes mode, and as stock's runlansds.sh after the
+# the 2IY3 has sfp_app: 1 after the SerDes mode, and as stock's runlansds.sh after the
 # laser tools and the kernel modules: the kernel's thread it starts is on
 # the laser chip's bus too (the whole order is below)
 order=$(grep 'write /proc/lan_sds/' "$T/log" | tr '\n' ,)
-if [ "$order" = "write /proc/lan_sds/lan_sds_cfg 6,write /proc/lan_sds/sfp_app 1," ]; then ok; else bad "lan_sds writes: $order"; fi
-has 'write /proc/rg/proc_to_pipe 1' "$T/log"
+want="write /proc/lan_sds/lan_sds_cfg 6,"
+if is_2iy3; then want="${want}write /proc/lan_sds/sfp_app 1,"; fi
+if [ "$order" = "$want" ]; then ok; else bad "lan_sds writes: $order"; fi
+if rg; then has 'write /proc/rg/proc_to_pipe 1' "$T/log"; else lacks '/proc/rg/' "$T/log"; fi
 # the laser tools once, at this model's one point (the order is below)
 if [ "$(grep -c '^run_tool ' "$T/log")" = 1 ] && [ "$(grep -c '^odi init: laser driver$' "$T/out")" = 1 ]; then ok; else bad "laser step not run once"; fi
 # each a step of its own, so what hangs is logged under its own name
-order=$(sed -n 's/^odi init: \(RG.*\|laser driver\|OMCI driver\|host EEPROM\)$/\1/p' "$T/out" | tr '\n' ,)
-if [ "$order" = "RG,laser driver,OMCI driver,host EEPROM," ]; then ok; else bad "the steps around the laser driver: $order"; fi
+order=$(sed -n 's/^odi init: \(RG.*\|forwarding engine\|laser driver\|OMCI driver\|OMCI\|host EEPROM\|PON LED\)$/\1/p' "$T/out" | tr '\n' ,)
+want="forwarding engine,OMCI driver,OMCI,laser driver,PON LED,"
+if is_2iy3; then want="RG,laser driver,OMCI driver,host EEPROM,OMCI,PON LED,"; fi
+if [ "$order" = "$want" ]; then ok; else bad "the steps around the laser driver: $order"; fi
 has 'insmod /lib/modules/omcidrv.ko' "$T/log"
-has 'insmod /lib/modules/pf_rg.ko' "$T/log"
+has "^insmod $MODULE\$" "$T/log"
 has 'bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01' "$T/log"
 # br0's MAC on eth0.2 before it joins br0 (Linux 2.6.30's bridge receives
 # unicast only for a port's own MAC)
 has "eth0.2's MAC 02:aa:bb:cc:dd:01 (br0's, so the bridge receives unicast to it)" "$T/out"
 order=$(grep -E '^(setmac|bridge) ' "$T/log" | tr '\n' ,)
 if [ "$order" = "setmac eth0.2 02:aa:bb:cc:dd:01,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01," ]; then ok; else bad "port MAC order: $order"; fi
+if rg; then
 # RG, byte for byte as stock's Init_rg_api, Init_RG_ELan and
 # RTK_RG_gatewayService_add build them (dp_rg.c), for the factory-default
 # management address: word 0 0x70000000, VLANs 4001 4002 4000 4005 4012;
@@ -230,6 +252,24 @@ order=$(grep -E '^(write /proc/rg/|rg |set 1272[5-9] |set 12732 |set 13253 |insm
 	sed 's/^set 127[23][0-9] .*/storm/; s/^mgmt .*/mgmt/' | uniq | tr '\n' ,)
 want="write /proc/rg/layer2LookupMissFlood2CPU 1,$rg_init,write /proc/rg/port_range_used_by_ps 10000 12000,write /proc/rg/proc_to_pipe 1,storm,$acls,run_tool /bin/sh /etc/scripts/rtkbosa.sh limit 60000 ms,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rg.ko,write /proc/lan_sds/sfp_app 1,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 eth0.2,$rg_lan,$rg_dns,$rg_ntp,$rg_trap,mgmt,"
 if [ "$order" = "$want" ]; then ok; else bad "RG order: $order"; fi
+else
+	# the switch: a rule for br0's MAC (field 1) in template 2, and one for ARP
+	# for the address (0x4b, 0x4c: its halves; 0x4d: ARP) in 3, each from the
+	# LAN port (0x1) to the CPU (3), there before the address is
+	acls="acl field type 0x1 word 0x2aabbcc,acl add 2 template 2 ports 0x1 act 3"
+	acls="$acls,acl field type 0x4b word 0x101,acl field type 0x4c word 0xc0a8,acl field type 0x4d word 0x4,acl add 9 template 3 ports 0x1 act 3"
+	has 'switch ACL 2: LAN port, 02:aa:bb:cc:dd:01, to the CPU' "$T/out"
+	has 'switch ACL 9: LAN port, ARP for 192.168.1.1, to the CPU' "$T/out"
+	# stock's order: storm control, omcidrv, pf_rtk, omci_app, rtkbosa. br0
+	# comes after pf_rtk, which makes its own entries for it from the kernel's
+	# network events
+	order=$(grep -E '^(set 1272[5-9] |set 12732 |acl |insmod |run_tool |bridge |omci_restart |write /proc/rtl8686gmac|mgmt )' "$T/log" |
+		sed 's/^set 127[23][0-9] .*/storm/; s/^mgmt .*/mgmt/; s/^omci_restart .*/omci/' | uniq | tr '\n' ,)
+	want="storm,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rtk.ko,bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 eth0.2,$acls,mgmt,omci,run_tool $LASERRUN limit 60000 ms,"
+	if [ "$order" = "$want" ]; then ok; else bad "order: $order"; fi
+	# nothing asks for RG, which is not there
+	lacks 'rtk_rg\|^set 13[23][0-9][0-9] ' "$T/log"
+fi
 has 'omci_restart /bin/omci_app -s WXYZ00000001 .* -p 0a1b2c00000000000000 -l us&r1 .*-iot_vid 100 ' "$T/log"
 has 'omci_app started' "$T/out"
 has 'done, 0 failures' "$T/out"
@@ -241,16 +281,24 @@ if [ "$order" = "omci,gpio pin 0 databit 0,gpio pin 13 databit 0," ]; then ok; e
 # 12-byte buffer (opt 13719), after omci_app and just before the pins
 order=$(grep 'omci_restart\|set 13719\|pon led\|gpio pin 0' "$T/log" | sed 's/^omci_restart .*/omci/' | tr '\n' ,)
 if [ "$order" = "omci,set 13719 len 12,pon led buf 00000000 00000000 00000000,gpio pin 0 databit 0," ]; then ok; else bad "PON LED: $order"; fi
-# stock startup's unknown IPv4 multicast flood: PON, then LAN, type
-# ip-mcast (0), action forward (0), after the laser pins
+# stock startup's unknown multicast flood, action forward (0), after the
+# laser pins: with RG PON, then LAN, type ip-mcast (0); with pf_rtk PON
+# alone, the layer 2 (3) and IPv6 (4) types too, and no IGMP or MLD trap
 order=$(grep 'gpio pin\|lookup-miss' "$T/log" | tr '\n' ,)
-if [ "$order" = "gpio pin 0 databit 0,gpio pin 13 databit 0,lookup-miss port 2 type 0 action 0,lookup-miss port 0 type 0 action 0," ]; then ok; else bad "lookup-miss: $order"; fi
+want="gpio pin 0 databit 0,gpio pin 13 databit 0,lookup-miss port 2 type 0 action 0,"
+if rg; then
+	want="${want}lookup-miss port 0 type 0 action 0,"
+else
+	want="${want}lookup-miss port 2 type 3 action 0,lookup-miss port 2 type 4 action 0,"
+	has '^igmp trap 0$' "$T/log"
+	has '^mld trap 0$' "$T/log"
+fi
+if [ "$order" = "$want" ]; then ok; else bad "lookup-miss: $order"; fi
 same "$R/etc/omci_mib.cfg" "$T/cfg/omci_mib.cfg"
 has '^0 00000080 3$' "$T/cfg/omci_custom_opt.conf"
 has '^3 00100000 c$' "$T/cfg/omci_custom_opt.conf"
 has 'write /proc/watchdog/watchdog_flag 1' "$T/log"
-# MAC table: RG owns the switch's learning, ageing and flush; with no
-# learning limit odi makes no MAC table call
+# MAC table: with no learning limit odi makes no MAC table call
 lacks 'set 13239 len 12\|set 1082[0-9] len 516' "$T/log"
 laser_kept 'the first boot after stock, with its import'
 # the next boot does not import again, and the host key is kept
@@ -284,8 +332,9 @@ laser_kept 'config apply, confirm and save'
 
 # -- the laser driver's output is in the boot log and the kernel's, line by
 # line, without colours; a line of it is no error, whatever words it has
-mkdir -p "$R/etc/scripts"
-cat >"$R/etc/scripts/rtkbosa.sh" <<'EOF'
+mkdir -p "$R${LASER%/*}"
+cat >"$R$LASER" <<'EOF'
+printf 'args: %s\n' "$*"
 printf '\033[1;33;46mrtkbosa: Version 2.12\033[m\n'
 echo 'rtkbosa: write failed, do NOT set it' >&2
 printf 'stdin: %s\n' "$(cat | wc -c)"
@@ -294,22 +343,30 @@ EOF
 reboot
 run 0 init
 has '^odi init: laser driver$' "$T/out"
+has "^odi init:   | args: $LASERARGS\$" "$T/out"
 has '^odi init:   | rtkbosa: Version 2.12$' "$T/out"
 has '^odi init:   | rtkbosa: write failed, do NOT set it$' "$T/out"
 has '^odi init:   | stdin: 0$' "$T/out"
 has '^odi init:   | no newline$' "$T/out"
 has '^<6>odi init:   | rtkbosa: write failed, do NOT set it$' "$T/run/dev-kmsg"
-lacks 'rtkbosa.sh failed' "$T/out"
-# a failure is logged and the boot goes on, as on stock: not counted
-echo 'exit 3' >"$R/etc/scripts/rtkbosa.sh"
+lacks "$LASER failed" "$T/out"
+# a failure is logged and the boot goes on, as on stock: not counted. The
+# exit status of the 2C3's rtkbosa says nothing (board_2c3.c)
+echo 'exit 3' >"$R$LASER"
 reboot
 run 0 init
-has '^odi init:   /etc/scripts/rtkbosa.sh failed: exit status 3$' "$T/out"
-has '^<3>odi init:   /etc/scripts/rtkbosa.sh failed: exit status 3$' "$T/run/dev-kmsg"
+if is_2iy3; then
+	has "^odi init:   $LASER failed: exit status 3\$" "$T/out"
+	has "^<3>odi init:   $LASER failed: exit status 3\$" "$T/run/dev-kmsg"
+else
+	has '^odi init:   | exit status 3$' "$T/out"
+	has '^<6>odi init:   | exit status 3$' "$T/run/dev-kmsg"
+	lacks "$LASER failed" "$T/out"
+fi
 has 'done, 0 failures' "$T/out"
 has 'omci_app started' "$T/out"
 # a hang: stopped at the limit with all it started, and the boot goes on
-cat >"$R/etc/scripts/rtkbosa.sh" <<EOF
+cat >"$R$LASER" <<EOF
 echo waiting
 sleep 300 &
 echo \$! >"$T/laser-pid"
@@ -318,13 +375,14 @@ EOF
 reboot
 FAKE_TOOL_MS=700 run 0 init
 has '^odi init:   | waiting$' "$T/out"
-has '^odi init:   /etc/scripts/rtkbosa.sh failed: no end after 60 s, killed$' "$T/out"
+has "^odi init:   $LASER failed: no end after 60 s, killed\$" "$T/out"
 has 'done, 0 failures' "$T/out"
-has 'insmod /lib/modules/pf_rg.ko' "$T/log"
+has '^odi init: PON LED$' "$T/out"
+has "^insmod $MODULE\$" "$T/log"
 n_=0
 while kill -0 "$(cat "$T/laser-pid")" 2>/dev/null && [ $n_ -lt 50 ]; do sleep 0.1; n_=$((n_ + 1)); done
 if [ $n_ -lt 50 ]; then ok; else bad "the hung tool's own child still runs"; fi
-rm "$R/etc/scripts/rtkbosa.sh"
+rm "$R$LASER"
 
 # -- omci files: a DEBUG_MODE copy is kept, others follow the image
 printf 'mib v2\n' >"$R/etc/omci_mib.cfg"
@@ -496,8 +554,8 @@ if [ "$(wc -l <"$T/out")" = 17 ]; then ok; else bad "flash all: $(wc -l <"$T/out
 has '^PORT_REMAPPING=00,01,00,00$' "$T/out"
 run 0 flash get HW_HWVER
 has '^HW_HWVER=RTL960x$' "$T/out"
-# generic mode: versions from the U-Boot env; the unset one is stock
-# 2IY3's version, not the image's /etc/version (V2.0.0-odi here)
+# generic mode: versions from the U-Boot env; the unset one is the
+# stock version, not the image's /etc/version (V2.0.0-odi here)
 # (reboot-class: the shim answers what this boot runs until the reboot)
 run 0 set omci.olt_mode generic
 run 0 config apply
@@ -508,7 +566,7 @@ run 0 init
 fl get OMCI_SW_VER1
 has '^OMCI_SW_VER1=V1$' "$T/out"
 fl get OMCI_SW_VER2
-has '^OMCI_SW_VER2=V1.1.4-250620$' "$T/out"
+has "^OMCI_SW_VER2=$MODEL_STOCK_VERSION\$" "$T/out"
 # the mib shim: rtkbosa.sh's one question, answered as stock's mib does,
 # the value alone; there is no other MIB here
 ln -s "$ODI" "$T/mib"
@@ -581,35 +639,55 @@ run 0 daemon --passes 2
 run 0 show status
 has '^sfp app     not registered: ' "$T/out"
 rm "$R/fake/sfp-app"
-# the management trap gone from RG (OMCI): added again with br0's MAC
-# (the fake kernel's); a table that never shows it: 3 tries, then quiet
+# the management trap gone (OMCI): added again with br0's MAC (RG: the fake
+# kernel's; pf_rtk: odi init's); a table that never shows it: 3 tries, then
+# quiet
 : >"$T/log"
-FAKE_RG_ACL_GONE=1 run 0 daemon --passes 10
-has 'management trap is gone from RG' "$T/out"
-has "^$a @4=00000081 @c=000001f4 @10=00000001 @68=000000e0 @6c=4c867001 @118=0000ffff @11c=ffffffff @154=00000004\$" "$T/log"
-: >"$T/log"
-FAKE_RG_ACL_GONE=1 run 0 daemon --passes 60
-if [ "$(grep -c '^rg rtk_rg_aclFilterAndQos_add @4=00000081 ' "$T/log")" = 3 ]; then ok; else bad "want 3 trap re-adds"; fi
+if rg; then
+	FAKE_RG_ACL_GONE=1 run 0 daemon --passes 10
+	has 'management trap is gone from RG' "$T/out"
+	has "^$a @4=00000081 @c=000001f4 @10=00000001 @68=000000e0 @6c=4c867001 @118=0000ffff @11c=ffffffff @154=00000004\$" "$T/log"
+	: >"$T/log"
+	FAKE_RG_ACL_GONE=1 run 0 daemon --passes 60
+	readds='^rg rtk_rg_aclFilterAndQos_add @4=00000081 '
+else
+	FAKE_ACL_GONE=1 run 0 daemon --passes 10
+	has '^odi daemon: switch ACL 2: LAN port, 02:aa:bb:cc:dd:01, to the CPU$' "$T/out"
+	has '^odi daemon: switch ACL 9: LAN port, ARP for 192.168.1.1, to the CPU$' "$T/out"
+	: >"$T/log"
+	FAKE_ACL_GONE=1 run 0 daemon --passes 60
+	readds='^acl add 2 '
+fi
+if [ "$(grep -c "$readds" "$T/log")" = 3 ]; then ok; else bad "want 3 trap re-adds"; fi
 has 'management trap did not stay after 3 tries; no longer checked' "$T/out"
-# -- no management pins (pin.h): odi init adds nothing to the switch's
-# L2 table (RG keeps br0's MAC) and no ARP rule to RG (RG hands ARP for
-# br0's address to the stack; a rule would keep the router's ARP from
-# the PON); show status has br0's port alone
+# -- no management pins (pin.h): odi init adds nothing to the switch's L2
+# table; and with RG, which keeps br0's MAC and hands ARP for br0's address
+# to the stack, no ARP rule, which would keep the router's ARP from the PON.
+# show status has br0's port alone
 reboot
 run 0 init
-lacks '^acl ' "$T/log"
+if rg; then
+	lacks '^acl ' "$T/log"
+	lacks '@10=00000001 @34=00000806 .*@154=0000000[24]$' "$T/log"
+fi
 lacks '^l2 add ' "$T/log"
-lacks '@10=00000001 @34=00000806 .*@154=0000000[24]$' "$T/log"
 has 'done, 0 failures' "$T/out"
 run 0 show status
 has '^br0 port    eth0.2 ok$' "$T/out"
 lacks '^mgmt pins' "$T/out"
 run 0 probe
 lacks '^pin l2 \|^pin arp' "$T/out"
-# and the switch ACL entries in use: RG's alone (the fake's 0..3, 94, 95)
-has '^acl 94 template=0 ports=0x4 ' "$T/out"
-lacks '^acl [0-9]* template=0 ports=0x1 ' "$T/out"
-has '^acl entries in use: 6 of 96 read$' "$T/out"
+# and the switch ACL entries in use: RG's alone (the fake's 0..3, 94, 95),
+# or the kernel's (1, 3..8) and odi's two
+if rg; then
+	has '^acl 94 template=0 ports=0x4 ' "$T/out"
+	lacks '^acl [0-9]* template=0 ports=0x1 ' "$T/out"
+	has '^acl entries in use: 6 of 96 read$' "$T/out"
+else
+	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 ' "$T/out"
+	has '^acl 9 template=3 ports=0x1 fwd=1 act=3 ' "$T/out"
+	has '^acl entries in use: 9 of 96 read$' "$T/out"
+fi
 # the daemon adds none either, also when OMCI moves the LAN port's PVID
 mkdir -p "$R/fake" && echo 66 >"$R/fake/lan_pvid"
 : >"$T/log"
@@ -619,13 +697,21 @@ lacks 'management pin\|ARP copy\|PVID changed\|eth0.2' "$T/out"
 rm -f "$R/fake/lan_pvid"
 reboot
 run 0 init
-# -- vlan.mode pvid (board_2iy3.c): the patched ME 171 library is
+# -- vlan.mode pvid (board.h): on the 2IY3 the patched ME 171 library is
 # bind-mounted over the stock one before omci_app starts, in pvid mode
 # only; any other mode unmounts it. vlan.* applies at the next boot:
 # apply restarts nothing and mounts nothing
 EV=/lib/omci/mib_ExtVlanTagOperCfgData.so EVP=/lib/odi/mib_ExtVlanTagOperCfgData.so
+# ext_vlan <what>: the line of show status and of probe; the 2C3's vendor
+# library needs no patch for pvid mode, so it has none
+ext_vlan() {
+	run 0 show status
+	if is_2iy3; then has "^ext-vlan    attach: $1\$" "$T/out"; else lacks 'ext-vlan' "$T/out"; fi
+	run 0 probe
+	if is_2iy3; then has "^omci ext-vlan attach: $1\$" "$T/out"; else lacks 'ext-vlan' "$T/out"; fi
+}
 evorder() { grep "^bind $EVP \|^umount $EV\$\|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
-# the patched rate limiter (board_2iy3.c), in every mode: before omci_app
+# the patched rate limiter, in every mode: before omci_app
 RL=/lib/omci/mib_Dot1RateLimiter.so RLP=/lib/odi/mib_Dot1RateLimiter.so
 rlorder() { grep "^bind $RLP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
 run 0 set vlan.mode auto
@@ -641,11 +727,9 @@ has "^bind $RLP on $RL\$" "$T/log"
 has "^odi init:   omci rate limiter: $RLP mounted over $RL: the OLT.s rate limits use max(CIR,PIR)$" "$T/out"
 has 'done, 0 failures' "$T/out"
 run 0 show status
-has '^ext-vlan    attach: on (stock)$' "$T/out"
 has '^rate-limit  max(CIR,PIR) (patched)$' "$T/out"
 lacks '^reboot ' "$T/out"
-run 0 probe
-has '^omci ext-vlan attach: on (stock)$' "$T/out"
+ext_vlan 'on (stock)'
 has '^omci rate-limiter: max(CIR,PIR) (patched)$' "$T/out"
 # not in the image: said, and a failure; omci_app still starts
 mv "$R$RLP" "$T/rlp"
@@ -658,33 +742,40 @@ mv "$T/rlp" "$R$RLP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   omci rate limiter: mounting $RLP over $RL: " "$T/out"
-# the patched libomci_mib.so (board_2iy3.c), in every mode: before omci_app
+# the patched libomci_mib.so, in every mode: before omci_app
 LM=/lib/libomci_mib.so LMP=/lib/odi/libomci_mib.so
+# what each state means; the 2IY3's has the pvid fix too
+LM1='UNI join sets CIR alone' LM2='rate limits max(CIR,PIR) on UNI join'
+LM3="$LM2" LM4='a UNI joining the bridge sets the OLT.s rate limits from CIR alone'
+if is_2iy3; then
+	LM1="$LM1; pvid downstream keeps the tag" LM2="$LM2, pvid downstream untag"
+	LM3="$LM3; pvid downstream untagged" LM4="$LM4; pvid downstream keeps the service tag"
+fi
 lmorder() { grep "^bind $LMP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
 reboot
 run 0 show status
-has '^libomci     stock (UNI join sets CIR alone; pvid downstream keeps the tag)$' "$T/out"
+has "^libomci     stock ($LM1)\$" "$T/out"
 run 0 init
 if [ "$(lmorder)" = "bind,omci_restart," ]; then ok; else bad "auto boot, libomci_mib: $(lmorder)"; fi
 has "^bind $LMP on $LM\$" "$T/log"
-has "^odi init:   libomci_mib: $LMP mounted over $LM: rate limits max(CIR,PIR) on UNI join; pvid downstream untagged$" "$T/out"
+has "^odi init:   libomci_mib: $LMP mounted over $LM: $LM3\$" "$T/out"
 has 'done, 0 failures' "$T/out"
 run 0 show status
-has '^libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)$' "$T/out"
+has "^libomci     patched ($LM2)\$" "$T/out"
 run 0 probe
-has '^libomci_mib: patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)$' "$T/out"
+has "^libomci_mib: patched ($LM2)\$" "$T/out"
 # not in the image: said, and a failure; omci_app still starts
 mv "$R$LMP" "$T/lmp"
 reboot
 run 1 init
-has "^odi init:   libomci_mib: $LMP is not in the image: a UNI joining the bridge sets the OLT.s rate limits from CIR alone; pvid downstream keeps the service tag$" "$T/out"
+has "^odi init:   libomci_mib: $LMP is not in the image: $LM4\$" "$T/out"
 has '^omci_restart ' "$T/log"
 mv "$T/lmp" "$R$LMP"
 # a mount that fails: said, and a failure
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   libomci_mib: mounting $LMP over $LM: " "$T/out"
-# the patched omci_app (board_2iy3.c), in every mode: before it starts
+# the patched omci_app, in every mode: before it starts
 OA=/bin/omci_app OAP=/lib/odi/omci_app
 oaorder() { grep "^bind $OAP \|^omci_restart " "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
 reboot
@@ -710,7 +801,7 @@ mv "$T/oap" "$R$OAP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   omci_app: mounting $OAP over $OA: " "$T/out"
-# the OLT-shell-hardening plugin mib_OnuRemoteDbg.so (board_2iy3.c), in
+# the OLT-shell-hardening plugin mib_OnuRemoteDbg.so, in
 # every mode: mounted over the stock plugin before omci_app starts
 ORD=/lib/omci/mib_OnuRemoteDbg.so ORDP=/lib/odi/mib_OnuRemoteDbg.so
 reboot
@@ -734,58 +825,70 @@ mv "$T/ordp" "$R$ORDP"
 reboot
 FAKE_BIND_FAIL=1 run 1 init
 has "^odi init:   omci remote-dbg: mounting $ORDP over $ORD: " "$T/out"
-# the OLT-shell-hardening plugin mib_hsq_default.so (board_2iy3.c), in
-# every mode: mounted over the stock plugin before omci_app starts
-HSQ=/lib/omci/mib_hsq_default.so HSQP=/lib/odi/mib_hsq_default.so
-reboot
-run 0 show status
-has '^hsq-default stock (the OLT can write flash through the HSQ Default ME)$' "$T/out"
-run 0 init
-has "^bind $HSQP on $HSQ\$" "$T/log"
-has "^odi init:   omci hsq-default: $HSQP mounted over $HSQ: the OLT cannot write flash through the HSQ Default ME$" "$T/out"
-has 'done, 0 failures' "$T/out"
-run 0 show status
-has '^hsq-default no flash write (patched: the OLT cannot write flash through the HSQ Default ME)$' "$T/out"
-run 0 probe
-has '^omci hsq-default: no flash write (patched: the OLT cannot write flash through the HSQ Default ME)$' "$T/out"
-# not in the image: said, and a failure
-mv "$R$HSQP" "$T/hsqp"
-reboot
-run 1 init
-has "^odi init:   omci hsq-default: $HSQP is not in the image: the OLT can write flash through the HSQ Default ME$" "$T/out"
-mv "$T/hsqp" "$R$HSQP"
-# a mount that fails: said, and a failure
-reboot
-FAKE_BIND_FAIL=1 run 1 init
-has "^odi init:   omci hsq-default: mounting $HSQP over $HSQ: " "$T/out"
-# the patched pf_rg.ko (board_2iy3.c), in every mode: mounted over the stock
-# module before its insmod, which then loads the patched copy
-RG=/lib/modules/pf_rg.ko RGP=/lib/odi/pf_rg.ko
-rgorder() { grep "^bind $RGP \|^insmod $RG\$" "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
-reboot
-run 0 show status
-has '^pf_rg       stock (VLAN untag sets not written)$' "$T/out"
-run 0 init
-if [ "$(rgorder)" = "bind,insmod," ]; then ok; else bad "pf_rg order: $(rgorder)"; fi
-has "^bind $RGP on $RG\$" "$T/log"
-has "^odi init:   pf_rg: $RGP mounted over $RG: VLAN untag sets as the OLT.s rules ask$" "$T/out"
-has 'done, 0 failures' "$T/out"
-run 0 show status
-has '^pf_rg       untag-write patch loaded$' "$T/out"
-run 0 probe
-has '^pf_rg: untag-write patch loaded$' "$T/out"
-# not in the image: said, and a failure; the stock module still loads
-mv "$R$RGP" "$T/rgp"
-reboot
-run 1 init
-has "^odi init:   pf_rg: $RGP is not in the image: VLANs keep the untag set RG had " "$T/out"
-has "^insmod $RG\$" "$T/log"
-mv "$T/rgp" "$R$RGP"
-# a mount that fails: said, and a failure
-reboot
-FAKE_BIND_FAIL=1 run 1 init
-has "^odi init:   pf_rg: mounting $RGP over $RG: " "$T/out"
-has "^insmod $RG\$" "$T/log"
+if is_2iy3; then
+	# the OLT-shell-hardening plugin mib_hsq_default.so (board_2iy3.c), in
+	# every mode: mounted over the stock plugin before omci_app starts
+	HSQ=/lib/omci/mib_hsq_default.so HSQP=/lib/odi/mib_hsq_default.so
+	reboot
+	run 0 show status
+	has '^hsq-default stock (the OLT can write flash through the HSQ Default ME)$' "$T/out"
+	run 0 init
+	has "^bind $HSQP on $HSQ\$" "$T/log"
+	has "^odi init:   omci hsq-default: $HSQP mounted over $HSQ: the OLT cannot write flash through the HSQ Default ME$" "$T/out"
+	has 'done, 0 failures' "$T/out"
+	run 0 show status
+	has '^hsq-default no flash write (patched: the OLT cannot write flash through the HSQ Default ME)$' "$T/out"
+	run 0 probe
+	has '^omci hsq-default: no flash write (patched: the OLT cannot write flash through the HSQ Default ME)$' "$T/out"
+	# not in the image: said, and a failure
+	mv "$R$HSQP" "$T/hsqp"
+	reboot
+	run 1 init
+	has "^odi init:   omci hsq-default: $HSQP is not in the image: the OLT can write flash through the HSQ Default ME$" "$T/out"
+	mv "$T/hsqp" "$R$HSQP"
+	# a mount that fails: said, and a failure
+	reboot
+	FAKE_BIND_FAIL=1 run 1 init
+	has "^odi init:   omci hsq-default: mounting $HSQP over $HSQ: " "$T/out"
+	# the patched pf_rg.ko (board_2iy3.c), in every mode: mounted over the stock
+	# module before its insmod, which then loads the patched copy
+	RG=/lib/modules/pf_rg.ko RGP=/lib/odi/pf_rg.ko
+	rgorder() { grep "^bind $RGP \|^insmod $RG\$" "$T/log" | cut -d' ' -f1 | tr '\n' ,; }
+	reboot
+	run 0 show status
+	has '^pf_rg       stock (VLAN untag sets not written)$' "$T/out"
+	run 0 init
+	if [ "$(rgorder)" = "bind,insmod," ]; then ok; else bad "pf_rg order: $(rgorder)"; fi
+	has "^bind $RGP on $RG\$" "$T/log"
+	has "^odi init:   pf_rg: $RGP mounted over $RG: VLAN untag sets as the OLT.s rules ask$" "$T/out"
+	has 'done, 0 failures' "$T/out"
+	run 0 show status
+	has '^pf_rg       untag-write patch loaded$' "$T/out"
+	run 0 probe
+	has '^pf_rg: untag-write patch loaded$' "$T/out"
+	# not in the image: said, and a failure; the stock module still loads
+	mv "$R$RGP" "$T/rgp"
+	reboot
+	run 1 init
+	has "^odi init:   pf_rg: $RGP is not in the image: VLANs keep the untag set RG had " "$T/out"
+	has "^insmod $RG\$" "$T/log"
+	mv "$T/rgp" "$R$RGP"
+	# a mount that fails: said, and a failure
+	reboot
+	FAKE_BIND_FAIL=1 run 1 init
+	has "^odi init:   pf_rg: mounting $RGP over $RG: " "$T/out"
+	has "^insmod $RG\$" "$T/log"
+else
+	# the 2C3 has no HSQ Default ME, and its pf_rtk.ko loads as it is
+	reboot
+	run 0 init
+	if [ "$(grep -c '^bind /lib/odi/' "$T/log")" = 4 ]; then ok; else bad "binds: $(grep '^bind ' "$T/log")"; fi
+	lacks "^bind .* $MODULE\$" "$T/log"
+	run 0 show status
+	lacks '^hsq-default\|^pf_rg' "$T/out"
+	run 0 probe
+	lacks 'hsq-default\|^pf_rg' "$T/out"
+fi
 reboot
 run 0 init
 # a switch with fewer than the RTL9602C's 16 shared meters: storm control
@@ -812,24 +915,26 @@ has 'mode = "pvid"' "$T/cfg/odi.toml"
 run 0 show status
 has '^reboot      needed for: vlan.mode vlan.vid $' "$T/out"
 has '^vlan        auto: ' "$T/out"
-has '^ext-vlan    attach: on (stock)$' "$T/out"
+ext_vlan 'on (stock)'
 run 0 config diff
 has '^reboot      needed for: vlan.mode vlan.vid $' "$T/out"
 # the boot mounts it before omci_app starts, with the new arguments
 reboot
 run 0 init
-if [ "$(evorder)" = "bind,omci_restart," ]; then ok; else bad "pvid boot: $(evorder)"; fi
+want="omci_restart,"
+if is_2iy3; then want="bind,$want"; fi
+if [ "$(evorder)" = "$want" ]; then ok; else bad "pvid boot: $(evorder)"; fi
 if [ "$(rlorder)" = "bind,omci_restart," ]; then ok; else bad "pvid boot, rate limiter: $(rlorder)"; fi
 if [ "$(lmorder)" = "bind,omci_restart," ]; then ok; else bad "pvid boot, libomci_mib: $(lmorder)"; fi
-has "^bind $EVP on $EV\$" "$T/log"
-has "odi init:   vlan.mode pvid: $EVP mounted over $EV" "$T/out"
+if is_2iy3; then
+	has "^bind $EVP on $EV\$" "$T/log"
+	has "odi init:   vlan.mode pvid: $EVP mounted over $EV" "$T/out"
+fi
 has '^omci_restart .* -iot_vid 66 ' "$T/log"
 has 'done, 0 failures' "$T/out"
 run 0 show status
-has '^ext-vlan    attach: off (2C3 behaviour, pvid mode)$' "$T/out"
 lacks '^reboot ' "$T/out"
-run 0 probe
-has '^omci ext-vlan attach: off (2C3 behaviour, pvid mode)$' "$T/out"
+ext_vlan 'off (2C3 behaviour, pvid mode)'
 # omci.debug too waits for the next boot: no live restart
 : >"$T/log"
 run 0 set omci.debug dbg
@@ -853,24 +958,25 @@ reboot
 run 0 init
 if [ "$(evorder)" = "omci_restart," ]; then ok; else bad "auto boot: $(evorder)"; fi
 if [ "$(rlorder)" = "bind,omci_restart," ]; then ok; else bad "auto boot, rate limiter: $(rlorder)"; fi
-run 0 show status
-has '^ext-vlan    attach: on (stock)$' "$T/out"
+ext_vlan 'on (stock)'
 # at boot: a failure; status says what pvid mode wants
 run 0 set vlan.mode pvid
 run 0 set vlan.vid 66
 run 0 config apply
 reboot
 FAKE_BIND_FAIL=1 run 1 init
-has "odi init:   vlan.mode pvid: mounting $EVP over $EV: " "$T/out"
-run 0 show status
-has '^ext-vlan    attach: on (stock); vlan.mode pvid wants it off from omci_app.s next start$' "$T/out"
-# no patched copy in the image: init says so and counts a failure
-mv "$R$EVP" "$T/evp"
-reboot
-run 1 init
-has "odi init:   vlan.mode pvid: $EVP is not in the image: the OLT.s ME 171 stays attached and the manual PVID has no effect$" "$T/out"
-lacks "^bind $EVP " "$T/log"
-mv "$T/evp" "$R$EVP"
+if is_2iy3; then
+	has "odi init:   vlan.mode pvid: mounting $EVP over $EV: " "$T/out"
+	run 0 show status
+	has '^ext-vlan    attach: on (stock); vlan.mode pvid wants it off from omci_app.s next start$' "$T/out"
+	# no patched copy in the image: init says so and counts a failure
+	mv "$R$EVP" "$T/evp"
+	reboot
+	run 1 init
+	has "odi init:   vlan.mode pvid: $EVP is not in the image: the OLT.s ME 171 stays attached and the manual PVID has no effect$" "$T/out"
+	lacks "^bind $EVP " "$T/log"
+	mv "$T/evp" "$R$EVP"
+fi
 run 0 set vlan.mode auto
 run 0 unset vlan.vid
 run 0 config apply
@@ -1370,19 +1476,23 @@ has '^br0 port    eth0.2 ok$' "$T/out"
 absent "$T/run/br0-readds"
 run 0 probe
 has '^pin br0 port eth0.2: ok (brport=yes promisc=yes flags=0x1103, re-added 0 times)$' "$T/out"
-# what omci_app wrote to RG, when RG has the file: absent here, as on
-# the 2IY3; another error is unreadable
-has '^pin hybrid_pptp_portmask: absent$' "$T/out"
-mkdir -p "$R/proc/rg"
-ln -s hybrid_pptp_portmask "$R/proc/rg/hybrid_pptp_portmask" # ELOOP
-run 0 probe
-has '^pin hybrid_pptp_portmask: unreadable (' "$T/out"
-rm -f "$R/proc/rg/hybrid_pptp_portmask"
-mkdir -p "$R/proc/rg" "$R/fake"
-echo 5 >"$R/proc/rg/hybrid_pptp_portmask"
-run 0 probe
-has '^pin hybrid_pptp_portmask: 5$' "$T/out"
-rm -rf "$R/proc/rg"
+if rg; then
+	# what omci_app wrote to RG, when RG has the file: absent here, as on
+	# the 2IY3; another error is unreadable
+	has '^pin hybrid_pptp_portmask: absent$' "$T/out"
+	mkdir -p "$R/proc/rg"
+	ln -s hybrid_pptp_portmask "$R/proc/rg/hybrid_pptp_portmask" # ELOOP
+	run 0 probe
+	has '^pin hybrid_pptp_portmask: unreadable (' "$T/out"
+	rm -f "$R/proc/rg/hybrid_pptp_portmask"
+	mkdir -p "$R/proc/rg" "$R/fake"
+	echo 5 >"$R/proc/rg/hybrid_pptp_portmask"
+	run 0 probe
+	has '^pin hybrid_pptp_portmask: 5$' "$T/out"
+	rm -rf "$R/proc/rg"
+else
+	lacks 'hybrid_pptp_portmask' "$T/out"
+fi
 # gone before the daemon's first pass: added back at once
 : >"$R/fake/brport-gone"
 run 0 show status
@@ -1525,8 +1635,10 @@ has 'set 12725 len 64' "$T/log"
 FAKE_METER_RATE=0 run 0 daemon --passes 10
 has 'storm control: 3 settings in the switch differed' "$T/out"
 has 'set 12729 len 64' "$T/log"
-# RG's learning limit re-asserted when OMCI changed it (the fake's RG
-# reads none, or $FAKE_L2_LIMIT)
+# the learning limit re-asserted when OMCI changed it (the fake's switch
+# reads what was set, RG's none, or $FAKE_L2_LIMIT): through RG, or on the
+# port itself, which has 1088 for none
+if rg; then limit='^set 13239 len 12$' none=''; else limit='^learn limit 32$' none=1088; fi
 run 0 set switch.learning_limit 32
 run 0 config apply --confirm 5m
 run 0 config confirm
@@ -1536,14 +1648,16 @@ lacks 'learning limit' "$T/out"
 run 0 set switch.enforce_mac_table true
 run 0 config apply
 : >"$T/log"
+if [ "$none" ]; then export FAKE_L2_LIMIT="$none"; fi
 run 0 daemon --passes 10
+unset FAKE_L2_LIMIT
 has "MAC table: the learning limit on the LAN port differed from switch.learning_limit (32); written again" "$T/out"
-has 'set 13239 len 12' "$T/log"
-lacks 'set 1082[0-9] len 516' "$T/log"
+has "$limit" "$T/log"
+if rg; then lacks 'set 1082[0-9] len 516' "$T/log"; else lacks '^set 13' "$T/log"; fi
 : >"$T/log"
 FAKE_L2_LIMIT=32 run 0 daemon --passes 10
 lacks 'learning limit' "$T/out"
-lacks 'set 13239 len 12' "$T/log"
+lacks "$limit" "$T/log"
 run 0 unset switch.enforce_mac_table
 run 0 unset switch.learning_limit
 run 0 config apply --confirm 5m
@@ -1564,7 +1678,7 @@ steps() { grep -o 'lan_sds_cfg [0-9]' "$T/log" | cut -d' ' -f2 | tr -d '\n'; }
 is_steps() { if [ "$(steps)" = "$1" ]; then ok; else bad "$2: $(steps), want $1"; cat "$T/out" >&2; fi; }
 FAKE_HOST_MODE=7 sds 70
 is_steps '' "a fixed mode stays"
-lacks 'reg get' "$T/log"
+lacks 'reg get 0xbb021a78' "$T/log"
 absent "$T/auto/odi.sds"
 : >"$T/auto/odi.toml"
 # nothing kept, a 1G host without auto-negotiation: each mode is written
@@ -1838,7 +1952,7 @@ md5=$( (cat "$T/img"; head -c 25536 /dev/zero | tr '\0' '\377') | md5sum | cut -
 manifest() { # <file> [<sed script>]
 	sed "${2:-}" >"$1" <<EOF
 # odi image manifest
-device = "dfp-34x-2iy3"
+device = "$MODEL_DEVICE"
 version = "v1.2-3-gabcdef0"
 commit = "0123456789abcdef0123456789abcdef01234567"
 build_time = 1765000000
@@ -1862,9 +1976,11 @@ has 'invalid manifest: .*malformed' "$T/out"
 manifest "$T/m2" '/^padded_md5/d'
 run 1 system firmware install --manifest "$T/m2" "$T/img"
 has 'invalid manifest: .*no padded_md5' "$T/out"
-manifest "$T/m3" 's/^device = .*/device = "dfp-34x-2c3"/'
+OTHER=dfp-34x-2iy3
+if is_2iy3; then OTHER=dfp-34x-2c3; fi
+manifest "$T/m3" "s/^device = .*/device = \"$OTHER\"/"
 run 1 system firmware install --manifest "$T/m3" "$T/img"
-has 'the image is for a dfp-34x-2c3, this is a dfp-34x-2iy3; nothing written' "$T/out"
+has "the image is for a $OTHER, this is a $MODEL_DEVICE; nothing written" "$T/out"
 manifest "$T/m4" 's/^partition_size = .*/partition_size = 2572288/'
 run 1 system firmware install --manifest "$T/m4" "$T/img"
 has 'built for a 2572288-byte partition; mtd7 has 65536 bytes; nothing written' "$T/out"
@@ -1897,7 +2013,7 @@ has 'already armed' "$T/out"
 : >"$T/log"
 if "$ODI" system firmware install --manifest "$T/img.manifest" <"$T/img" >"$T/out" 2>&1 9>&-; then ok
 else bad "firmware install failed"; cat "$T/out" >&2; fi
-has '^image v1.2-3-gabcdef0 (commit 0123456789ab), built 2025-12-06 05:46:40 UTC, for dfp-34x-2iy3$' "$T/out"
+has "^image v1.2-3-gabcdef0 (commit 0123456789ab), built 2025-12-06 05:46:40 UTC, for $MODEL_DEVICE\$" "$T/out"
 has 'writing bank 1 (mtd6 kernel, mtd7 rootfs)' "$T/out"
 has "md5 $md5 (want $md5)" "$T/out"
 has 'armed: the next boot tries bank 1' "$T/out"
@@ -1912,7 +2028,7 @@ ODI_MANIFEST="$T/etc-manifest" run 0 version
 has '^image       v1.2-3-gabcdef0$' "$T/out"
 has '^commit      0123456789abcdef0123456789abcdef01234567$' "$T/out"
 has '^built       2025-12-06 05:46:40 UTC$' "$T/out"
-has '^device      dfp-34x-2iy3$' "$T/out"
+has "^device      $MODEL_DEVICE\$" "$T/out"
 ODI_MANIFEST="$T/none" run 1 version
 has '^image       no valid manifest' "$T/out"
 # commit: nothing to do on the committed bank; after the trial boot, commit it
@@ -1998,30 +2114,34 @@ has '^bind /etc/odi/passwd.safe on /etc/passwd$' "$T/log"
 has 'SAFE MODE: /etc/odi/passwd.safe mounted over /etc/passwd: SSH logins get BusyBox ash' "$T/out"
 # odi.toml is not used: the default host name
 has '^write /proc/sys/kernel/hostname ymod$' "$T/log"
-# safe mode loads the stock pf_rg.ko, and mounts no patched library
-lacks '^bind /lib/odi/pf_rg.ko ' "$T/log"
-lacks '^bind /lib/odi/libomci_mib.so \|^bind /lib/odi/mib_Dot1RateLimiter.so \|^bind /lib/odi/omci_app ' "$T/log"
-has '^insmod /lib/modules/pf_rg.ko$' "$T/log"
+# safe mode loads the stock module, and mounts no patched file
+lacks '^bind /lib/odi/' "$T/log"
+has "^insmod $MODULE\$" "$T/log"
 has 'taken from odi.toml' "$T/out"
 lacks 'omci_restart' "$T/log"
 # nor stock's laser tools, which a boot that keeps failing may hang on;
 # the host's EEPROM is still served
 lacks '^run_tool ' "$T/log"
 has "SAFE MODE: the laser driver's setup is left out" "$T/out"
-has '^write /proc/lan_sds/sfp_app 1$' "$T/log"
+if is_2iy3; then has '^write /proc/lan_sds/sfp_app 1$' "$T/log"; else lacks 'sfp_app' "$T/log"; fi
 laser_kept 'safe mode'
 has '^4$' "$T/cfg/odi.boots"
 has '3 boots in a row' "$T/run/safe-mode"
 has '<2>odi init:   SAFE MODE: 3 boots' "$T/run/dev-kmsg"
 lacks '10.9.9.9' "$T/run/applied.toml"
-has 'RG LAN interface 0: 192.168.1.1/24, vlan 4009, untagged' "$T/out"
-has '^rg rtk_rg_initParam_set @0=70000000 ' "$T/log"
+if rg; then
+	has 'RG LAN interface 0: 192.168.1.1/24, vlan 4009, untagged' "$T/out"
+	has '^rg rtk_rg_initParam_set @0=70000000 ' "$T/log"
+else
+	has 'switch ACL 2: LAN port, [0-9a-f:]*, to the CPU$' "$T/out"
+	has 'switch ACL 9: LAN port, ARP for 192.168.1.1, to the CPU$' "$T/out"
+fi
 has '192.0.2.7' "$T/run/applied.toml"
 lacks 'ABCD12345678' "$T/run/applied.toml"
 has '10.9.9.9' "$T/cfg/odi.toml"
 run 0 show system
 has '^mode        SAFE MODE: 3 boots' "$T/out"
-has '^model       DFP-34X-2IY3$' "$T/out"
+has "^model       $MODEL_NAME\$" "$T/out"
 has '^stock base  V2.0.0-odi$' "$T/out"
 lacks '^firmware ' "$T/out"
 run 0 show status
@@ -2169,7 +2289,11 @@ has 'odi.toml: unknown key switch.flush_on_link_down, ignored' "$T/out"
 has 'odi.toml: management.vlan 4001 is reserved (the CPU VLAN); management runs untagged this boot' "$T/out"
 lacks 'running on built-in defaults' "$T/out"
 has 'mgmt 10.1.1.1/24 vlan 0$' "$T/log"
-has 'RG LAN interface 0: 10.1.1.1/24, vlan 4009, untagged' "$T/out"
+if rg; then
+	has 'RG LAN interface 0: 10.1.1.1/24, vlan 4009, untagged' "$T/out"
+else
+	has 'switch ACL 9: LAN port, ARP for 10.1.1.1, to the CPU$' "$T/out"
+fi
 has 'learning limit 64 on lan, then drop' "$T/out"
 same "$T/stale" "$T/cfg/odi.toml"
 run 0 config show
@@ -2187,202 +2311,11 @@ run 1 config apply --confirm 5m
 has 'management.vlan 4001 is reserved (the CPU VLAN)' "$T/out"
 run 0 unset management.vlan
 
-# -- management.vlan: the interface on that VLAN, tagged on the host port;
-# each extra address an untagged subnet on 4009. RG answers the second
-# extra address with the first one's interface (the same MAC, ports and
-# VLAN: lanInterface_add adds it as another subnet), so 1 is recorded once
-reboot
-printf '[identity]\ngpon_sn = "ABCD12345678"\nmac = "02:00:00:00:00:01"\nmac_key = "%064d"\n[management]\naddress = "10.1.1.1/24"\nvlan = 100\nextra_addresses = ["192.168.100.1/24", "172.16.0.1/12"]\n' 0 >"$T/cfg/odi.toml"
-run 0 init
-has 'mgmt 10.1.1.1/24 vlan 100' "$T/log"
-order=$(grep '^rg rtk_rg_lanInterface_add' "$T/log" | tr '\n' ,)
-want="rg rtk_rg_lanInterface_add @0=00000002 @4=02000000 @8=00010000 @c=0a010101 @10=ffffff00 @28=00000019 @30=00000064 @38=ffffffff @3c=000005dc @48=ffffffff,"
-want="${want}rg rtk_rg_lanInterface_add @0=00000002 @4=02000000 @8=00010000 @c=c0a86401 @10=ffffff00 @28=00000019 @2c=00000009 @30=00000fa9 @38=ffffffff @3c=000005dc @48=ffffffff,"
-want="${want}rg rtk_rg_lanInterface_add @0=00000002 @4=02000000 @8=00010000 @c=ac100001 @10=fff00000 @28=00000019 @2c=00000009 @30=00000fa9 @38=ffffffff @3c=000005dc @48=ffffffff,"
-if [ "$order" = "$want" ]; then ok; else bad "RG LAN interfaces: $order"; fi
-has 'RG LAN interface 0: 10.1.1.1/24, vlan 100, tagged on the host port' "$T/out"
-has 'RG LAN interface 1: 192.168.100.1/24, vlan 4009, untagged' "$T/out"
-has 'RG LAN interface 1: 172.16.0.1/12, vlan 4009, untagged on the host port, another subnet' "$T/out"
-
-# -- a live management.* apply replaces the RG LAN interfaces: it deletes
-# the ones init recorded, adds the new set in init's order with br0's MAC,
-# and records it; the confirm deadline and a rollback put the old set back
-# rg_seq: the RG LAN calls in $T/log as "del <idx>" and "add <ip> <vlan>"
-rg_seq() {
-	sed -n -e 's/^rg rtk_rg_interface_del /del /p' \
-		-e 's/^rg rtk_rg_lanInterface_add .*@c=\([0-9a-f]*\) .*@30=\([0-9a-f]*\) .*/add \1 \2/p' \
-		"$T/log" | tr '\n' ,
-}
-rg_is() { if [ "$(rg_seq)" = "$1" ]; then ok; else bad "$2: $(rg_seq)"; fi; }
-recorded() { if [ "$(tr '\n' , <"$T/run/rg-lan")" = "$1" ]; then ok; else bad "rg-lan: $(tr '\n' , <"$T/run/rg-lan")"; fi; }
-old_set='add 0a010101 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,'
-recorded '0,1,'
-mkdir -p "$R/sys/class/net/br0"
-echo 02:00:00:00:00:01 >"$R/sys/class/net/br0/address"
-run 0 set management.address 10.1.2.1/24
-run 0 set management.extra_addresses 192.168.100.1/24
-: >"$T/log"
-run 0 config apply --confirm 5m
-rg_is 'del 0,del 1,add 0a010201 00000064,add c0a86401 00000fa9,' 'live apply'
-has '^rg rtk_rg_lanInterface_add @0=00000002 @4=02000000 @8=00010000 @c=0a010201 ' "$T/log"
-has 'RG LAN interface 1 deleted' "$T/out"
-has 'RG LAN interface 0: 10.1.2.1/24, vlan 100, tagged on the host port' "$T/out"
-lacks 'Todo' "$T/out"
-lacks 'rtk_rg_interface_del .* failed' "$T/out"
-recorded '0,1,'
-: >"$T/log"
-run 0 config rollback
-rg_is "del 0,del 1,$old_set" 'rollback'
-recorded '0,1,'
-# the deadline: the daemon's rollback goes the same way
-run 0 set management.address 10.1.2.1/24
-run 0 set management.extra_addresses 192.168.100.1/24
-run 0 config apply --confirm 1m
-sed 's/^deadline=.*/deadline=1/' "$T/run/confirm" >"$T/c" && mv "$T/c" "$T/run/confirm"
-: >"$T/log"
-run 0 daemon --passes 5
-has 'rolling back' "$T/out"
-rg_is "del 0,del 1,$old_set" 'deadline rollback'
-recorded '0,1,'
-# management.gateway alone leaves RG alone
-run 0 set management.gateway 10.1.1.254
-: >"$T/log"
-run 0 config apply
-rg_is '' 'gateway only'
-run 0 unset management.gateway
-run 0 config apply
-# an add that fails mid-way: the rest are still added and recorded, the
-# apply fails and rolls back at once, which deletes them and adds the
-# old set again
-run 0 set management.address 10.1.3.1/24
-: >"$T/log"
-FAKE_RG_FAIL=rtk_rg_lanInterface_add@2 run 1 config apply --confirm 5m
-has 'rtk_rg_lanInterface_add 192.168.100.1/24 vlan 4009 failed: RT_ERR' "$T/out"
-has 'rolling back' "$T/out"
-rg_is "del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,del 0,del 1,$old_set" 'failed add'
-recorded '0,1,'
-has 'address = "10.1.1.1/24"' "$T/run/applied.toml"
-absent "$T/run/confirm"
-# the management trap hangs on br0's MAC, not its address: the apply
-# and its rollback leave RG's ACLs and the switch as they were
-lacks '^l2 add \|^acl \|^rg rtk_rg_aclFilterAndQos_' "$T/log"
-# a delete that fails: that interface stays recorded, to be deleted next
-# time; the rollback deletes it and the ones added
-: >"$T/log"
-FAKE_RG_FAIL=rtk_rg_interface_del@1 run 1 config apply --confirm 5m
-has 'rtk_rg_interface_del 0 failed: RT_ERR' "$T/out"
-rg_is "del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,del 0,del 1,$old_set" 'failed delete'
-recorded '0,1,'
-
-# -- the OLT has provisioned the stick: pf_rg has written every VID, and RG
-# refuses a LAN interface on a VLAN so written ($FAKE_PROVISIONED). An
-# address still changes live: the delete takes its VLAN along
-export FAKE_PROVISIONED=1
-: >"$T/log"
-run 0 config apply --confirm 5m
-rg_is 'del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,' 'provisioned: address'
-lacks 'failed' "$T/out"
-run 0 config rollback
-lacks 'failed' "$T/out"
-# RG's delete and add move the LAN port's PVID to 4009 and leave the PON
-# port out of the interfaces' VLANs. Both are put back: here the PVID is
-# the OLT rule's VID 10. Last in the log is what the switch is left with
-pvid_is() { if [ "$(sed -n 's/^switch pvid port 0 //p' "$T/log" | tail -n 1)" = "$1" ]; then ok; else bad "$2: PVID $(sed -n 's/^switch pvid port 0 //p' "$T/log" | tr '\n' ,)"; fi; }
-# pon_in <vid, 8 hex digits> <members> <what>: no RG interface call after
-# the VLAN's last cvlan_add, and that one has the PON port
-pon_in() {
-	if sed -n '/^rg rtk_rg_\(interface_del\|lanInterface_add\)/h;/^rg rtk_rg_cvlan_add/H;${x;p;}' "$T/log" |
-		grep -q "^rg rtk_rg_cvlan_add @0=$1 @8=$2"; then ok; else bad "$3: PON port not in VLAN $1"; fi
-}
-export FAKE_LAN_PVID=10
-run 0 set management.address 10.1.4.1/24
-: >"$T/log"
-run 0 config apply --confirm 5m
-pvid_is 10 'address change'
-pon_in 00000064 0000001d 'address change'
-pon_in 00000fa9 0000001d 'address change'
-: >"$T/log"
-run 0 config rollback
-pvid_is 10 'rollback'
-pon_in 00000064 0000001d 'rollback'
-pon_in 00000fa9 0000001d 'rollback'
-# an add that fails, then the rollback at once
-run 0 set management.address 10.1.4.1/24
-: >"$T/log"
-FAKE_RG_FAIL=rtk_rg_lanInterface_add@1 run 1 config apply --confirm 5m
-pvid_is 10 'failed add'
-pon_in 00000064 0000001d 'failed add'
-pon_in 00000fa9 0000001d 'failed add'
-lacks 'PON port\|PVID' "$T/out"
-# a VLAN write that fails is said, and rolled back
-run 0 set management.address 10.1.4.1/24
-FAKE_RG_FAIL=rtk_rg_cvlan_add@1 run 1 config apply --confirm 5m
-has '^  PON port not added to VLAN 100: RT_ERR' "$T/out"
-has 'rolling back' "$T/out"
-unset FAKE_LAN_PVID
-# with no such rule the PVID is RG's own choice: left to RG
-run 0 set management.address 10.1.4.1/24
-: >"$T/log"
-run 0 config apply --confirm 5m
-pvid_is 4009 'no OLT PVID'
-pon_in 00000fa9 0000001d 'no OLT PVID'
-run 0 config rollback
-# management.vlan waits for a boot, where the interface comes before
-# pf_rg's rules: no RG call and nothing on br0 now, and an address changed
-# with it, or before the reboot, stays on the VLAN this boot runs
-run 0 set management.vlan 200
-: >"$T/log"
-run 0 config apply --confirm 5m
-has 'takes effect at the next boot' "$T/out"
-rg_is '' 'provisioned: management.vlan'
-lacks '^mgmt ' "$T/log"
-has 'vlan = 200' "$T/cfg/odi.toml"
-run 0 show status
-has '10.1.1.1/24 on br0.100$' "$T/out"
-has 'needed for: management.vlan' "$T/out"
-run 0 config confirm
-run 0 set management.address 10.1.3.1/24
-: >"$T/log"
-run 0 config apply --confirm 5m
-rg_is 'del 0,del 1,add 0a010301 00000064,add c0a86401 00000fa9,add ac100001 00000fa9,' 'address before the reboot'
-has 'mgmt 10.1.3.1/24 vlan 100$' "$T/log"
-run 0 config rollback
-has 'mgmt 10.1.1.1/24 vlan 100$' "$T/log"
-# the first extra address beside a VLAN: 4009 has no interface, so pf_rg's
-# goes first; also when a rollback puts the addresses back. A later one is
-# another subnet, with nothing to delete
-run 0 unset management.extra_addresses
-run 0 config apply --confirm 5m
-: >"$T/log"
-run 0 config rollback
-has '^rg rtk_rg_cvlan_del 4009$' "$T/log"
-lacks 'failed' "$T/out"
-pvid_is 4009 'first untagged interface'
-pon_in 00000fa9 0000001d 'first untagged interface'
-recorded '0,1,'
-if [ "$(grep -c rtk_rg_cvlan_del "$T/log")" = 1 ]; then ok; else bad 'one cvlan_del'; fi
-run 0 unset management.extra_addresses
-run 0 config apply --confirm 5m
-run 0 config confirm
-run 0 set management.extra_addresses 192.168.100.1/24
-FAKE_RG_FAIL=rtk_rg_cvlan_del run 1 config apply --confirm 5m
-has 'rtk_rg_cvlan_del 4009 failed: RT_ERR' "$T/out"
-# a LAN interface that would not go may be on 4009: its VLAN stays
-run 0 set management.extra_addresses 192.168.100.1/24
-: >"$T/log"
-FAKE_RG_FAIL=rtk_rg_interface_del@1 run 1 config apply --confirm 5m
-has 'rtk_rg_lanInterface_add 192.168.100.1/24 vlan 4009 failed: RT_ERR 0x1005e' "$T/out"
-lacks 'rtk_rg_cvlan_del' "$T/log"
-# every add fails, the rollback's too: there is no VLAN to put the PON
-# port in, and the OLT rule's PVID is still put back
-export FAKE_LAN_PVID=10
-run 0 set management.address 10.1.4.1/24
-: >"$T/log"
-FAKE_RG_FAIL=rtk_rg_lanInterface_add run 1 config apply --confirm 5m
-pvid_is 10 'every add failed'
-lacks 'PON port\|PVID' "$T/out"
-unset FAKE_LAN_PVID
-unset FAKE_PROVISIONED
+# -- management.vlan and management.extra_addresses in the forwarding
+# engine: at boot, on a live apply, a rollback and a deadline, and when its
+# calls fail. It leaves odi.toml with management.vlan 200
+# shellcheck source=/dev/null # each is checked by itself
+. "${0%/*}/boot_mgmt_$MODEL_DATAPATH.sh"
 # the boot runs the new VLAN; not confirmed in the trial boot, the old one
 # comes back
 run 0 set management.vlan 300
@@ -2399,15 +2332,32 @@ run 0 init
 has 'mgmt 10.1.1.1/24 vlan 200$' "$T/log"
 rm -rf "${R:?}/sys"
 
-# -- a failing RG call is reported, the rest still runs, init exits 1
-for call in rtk_rg_initParam_set rtk_rg_aclFilterAndQos_add rtk_rg_shareMeter_set rtk_rg_lanInterface_add rtk_rg_gatewayServicePortRegister_add; do
-	reboot
-	FAKE_RG_FAIL=$call run 1 init
-	has "$call.* failed: RT_ERR" "$T/out"
-	has 'insmod /lib/modules/pf_rg.ko' "$T/log"
-	has 'mgmt 10.1.1.1/24' "$T/log"
-	has 'omci_app started' "$T/out"
-done
+# -- a failing call for management is reported, the rest still runs, init
+# exits 1
+if rg; then
+	for call in rtk_rg_initParam_set rtk_rg_aclFilterAndQos_add rtk_rg_shareMeter_set rtk_rg_lanInterface_add rtk_rg_gatewayServicePortRegister_add; do
+		reboot
+		FAKE_RG_FAIL=$call run 1 init
+		has "$call.* failed: RT_ERR" "$T/out"
+		has 'insmod /lib/modules/pf_rg.ko' "$T/log"
+		has 'mgmt 10.1.1.1/24' "$T/log"
+		has 'omci_app started' "$T/out"
+	done
+else
+	# <option> <what odi init says>: a template, a field, an entry, IGMP trap
+	while read -r opt what; do
+		reboot
+		FAKE_SET_FAIL=$opt run 1 init
+		has "$what failed: RT_ERR" "$T/out"
+		has "^insmod $MODULE\$" "$T/log"
+		has 'mgmt 10.1.1.1/24' "$T/log"
+		has 'omci_app started' "$T/out"
+	done <<-EOF
+		10220 rtk_acl_template_set
+		10222 rtk_acl_igrRuleEntry_add 2 .*
+		10223 rtk_acl_igrRuleEntry_add 9 .*
+	EOF
+fi
 rm -f "$T/cfg/odi.toml"
 
 # -- a laser pin write that fails is critical: console, kernel log, exit 1

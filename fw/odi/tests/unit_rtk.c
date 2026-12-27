@@ -16,32 +16,18 @@
 #include "../src/ladder.h"
 #include "../src/util.h"
 #include "check.h"
+#include "rtk_switch.h"
 
 int fails, checks;
 
-#define ACLS 96
-#define LEARN_MAX 1088
-
 static const unsigned char mac[6] = { 0x02, 0, 0, 0, 0, 0x01 };
 
-struct entry {
-	uint8_t e[256];
-	uint8_t f[8][40];
-	unsigned nf;
-};
 static struct {
-	struct entry acl[ACLS];
-	struct entry add; /* the fields added so far, the list at list */
-	uint32_t list;
-	uint32_t tmpl[7][8];
-	uint32_t aclon[4];
 	uint32_t force;             /* the LAN port's MAC force, register 0x1b4 */
 	uint32_t ab[RT_MACAB_WORDS]; /* and what it forces */
 	uint32_t br0_port; /* br0's MAC in the L2 table */
-	uint32_t limit, limact;
 	uint32_t rate[16], mode[16];
 	uint32_t storm_on[4][4];
-	uint32_t miss[4][5], trap[2];
 	unsigned rg, nset;
 	int refuse; /* this set's number answers -1 */
 	int deaf;   /* every get answers -1 */
@@ -83,17 +69,6 @@ static void sds_mode(int mode)
 	sw.force = 0xfff;
 }
 
-/* pf_rtl96xx_InitPlatform and the kernel's rtk_switch_system_init. */
-static void pf_rtk_load(void)
-{
-	static const uint32_t t2[8] = { 2, 3, 4, 0x12, 0x13, 9, 0xa, 0x4d };
-	static const uint32_t t3[8] = { 6, 7, 8, 0x49, 0x4a, 0x4b, 0x4c, 0x4d };
-
-	memcpy(sw.tmpl[2], t2, sizeof(t2));
-	memcpy(sw.tmpl[3], t3, sizeof(t3));
-	sw.rate[15] = 5000;
-}
-
 /* pf_rtl96xx_ResetMib. */
 static void mib_reset(void)
 {
@@ -107,47 +82,11 @@ static void bad(const char *what)
 	fprintf(stderr, "unit-rtk: %s\n", what);
 }
 
-static int tmpl_has(uint32_t t, uint32_t type)
-{
-	int i;
-
-	for (i = 0; i < 8; i++)
-		if (sw.tmpl[t][i] == type)
-			return 1;
-	return 0;
-}
-
-static int acl_add(const uint8_t *e)
-{
-	uint32_t idx = rt_be32(e) >> 16, t = rt_be32(e + 0x48) >> 16, act = rt_be32(e + 0xd0);
-	struct entry *a = &sw.add;
-	unsigned i;
-
-	/* the kernel's fields are those of the list the entry points to */
-	if (rt_be32(e + 4) != sw.list)
-		a->nf = 0;
-	sw.list = 0;
-	if (idx >= ACLS || t > 6)
-		return 12;
-	for (i = 0; i < a->nf; i++) {
-		uint32_t type = rt_be32(a->f[i]);
-
-		if (type == 1 ? !tmpl_has(t, 2) || !tmpl_has(t, 3) || !tmpl_has(t, 4)
-			      : !tmpl_has(t, type))
-			return -1;
-	}
-	if (rt_be32(e + 0x98) && (act < 1 || act > 5))
-		return 13;
-	memcpy(a->e, e, 256);
-	sw.acl[idx] = *a;
-	return 0;
-}
-
 static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 {
 	const uint8_t *b = vbuf;
-	void *back;
 	uint32_t i;
+	int rc;
 
 	(void)ctx;
 	(void)len;
@@ -157,49 +96,15 @@ static int fk_set(void *ctx, int opt, const void *vbuf, unsigned len)
 	}
 	if (++sw.nset == (unsigned)sw.refuse || sw.refuse < 0)
 		return -1;
+	if (rtk_sw_set(opt, b, &rc))
+		return rc;
 	switch (opt) {
-	case 10220:
-		if (rt_be32(b) > 6)
-			return 12;
-		for (i = 0; i < 8; i++)
-			sw.tmpl[rt_be32(b)][i] = rt_be32(b + 4 + 4 * (size_t)i);
-		return 0;
-	case 10222:
-		if (rt_be32(b + 0x34) != sw.list || !sw.list) {
-			sw.add.nf = 0;
-			sw.list = 0x83000000u;
-		}
-		memcpy(sw.add.f[sw.add.nf++], b + 0x130, 40);
-		/* the kernel writes the list back through the set's pointer */
-		memcpy((void *)&back, (const void *)&vbuf, sizeof(back));
-		rt_put32((uint8_t *)back + 0x34, sw.list);
-		return 0;
-	case 10223: return acl_add(b + 0x30);
-	case 10224:
-		if (rt_be32(b + 0x158) >= ACLS)
-			return 12;
-		memset(&sw.acl[rt_be32(b + 0x158)], 0, sizeof(sw.acl[0]));
-		return 0;
-	case 10227: sw.aclon[rt_be32(b + 0x15c)] = rt_be32(b + 0x164); return 0;
 	case 11439: port_admin(rt_be32(b + 0x18) != 0); return 0;
 	case 11445:
 		for (i = 0; i < RT_MACAB_WORDS; i++)
 			sw.ab[i] = rt_be32(b + 0xcc + 4 * (size_t)i);
 		return 0;
 	case 11446: sw.force = rt_be32(b + 0x18) ? 0xfff : 0; return 0;
-	case 10827:
-		if (rt_be32(b + 0x34) || rt_be32(b + 0x2c) > LEARN_MAX)
-			return 1;
-		sw.limit = rt_be32(b + 0x2c);
-		return 0;
-	case 10828:
-		if (rt_be32(b + 0x34))
-			return 1;
-		sw.limact = rt_be32(b + 0x30);
-		return 0;
-	case 10832: sw.miss[rt_be32(b + 0x34)][rt_be32(b + 0x3c)] = rt_be32(b + 0x40); return 0;
-	case 12221:
-	case 12222: sw.trap[opt - 12221] = rt_be32(b + 8); return 0;
 	default: break;
 	}
 	if (opt == rt_calls[RT_METER_SET].opt) {
@@ -223,6 +128,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 {
 	uint8_t *b = vbuf;
 	uint32_t i;
+	int rc;
 
 	(void)ctx;
 	(void)len;
@@ -232,20 +138,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 	}
 	if (sw.deaf)
 		return -1;
-	if (opt == 10221) {
-		i = rt_be32(b + 0x30) >> 16;
-		if (i >= ACLS)
-			return 12;
-		memcpy(b + 0x30, sw.acl[i].e, 256);
-		rt_put32(b + 0x34, 0);
-	} else if (opt == 10223) {
-		rt_put32(b + 0x164, sw.aclon[rt_be32(b + 0x15c)]);
-	} else if (opt == 10828) {
-		rt_put32(b + 0x2c, sw.limit);
-	} else if (opt == 10829) {
-		rt_put32(b + 0x30, sw.limact);
-	} else if (opt == 12119) {
-		rt_put32(b + 0x160, LEARN_MAX);
+	if (rtk_sw_get(opt, b, &rc))
+		return rc;
+	if (opt == 12119) {
+		rt_put32(b + 0x160, RTK_SW_LEARN_MAX);
 		rt_put32(b + 0xb4, 16); /* share meters */
 	} else if (opt == 11442) {
 		rt_put32(b + 0x18, !port_off());
@@ -290,7 +186,7 @@ static int fk_insmod(void *ctx, const char *path)
 	if (sw.noko)
 		return -2;
 	if (strstr(path, "pf_rtk"))
-		pf_rtk_load();
+		sw.rate[15] = 5000; /* pf_rtl96xx_InitPlatform */
 	return 0;
 }
 
@@ -461,10 +357,10 @@ static int trapped_by(unsigned port, const unsigned char *to, int vid, uint32_t 
 	memcpy(f, to, 6);
 	/* the target address, 24 bytes into ARP */
 	rt_put32(f + (vid ? 18 : 14) + 24, ip);
-	if (!sw.aclon[port])
+	if (!rtk_sw.aclon[port])
 		return -1;
-	for (i = 0; i < ACLS; i++) {
-		const struct entry *a = &sw.acl[i];
+	for (i = 0; i < RTK_SW_ACLS; i++) {
+		const struct rtk_sw_entry *a = &rtk_sw.acl[i];
 
 		if (!rt_be32(a->e + 0xfc) || !(rt_be32(a->e + 0x84) & 1u << port) ||
 		    !rt_be32(a->e + 0x98) || rt_be32(a->e + 0xd0) != 3 || !tags_are(a->e, vid))
@@ -487,8 +383,8 @@ static unsigned acls(void)
 {
 	unsigned i, n = 0;
 
-	for (i = 0; i < ACLS; i++)
-		n += rt_be32(sw.acl[i].e + 0xfc) != 0;
+	for (i = 0; i < RTK_SW_ACLS; i++)
+		n += rt_be32(rtk_sw.acl[i].e + 0xfc) != 0;
 	return n;
 }
 
@@ -511,13 +407,9 @@ static FILE *open_out(void)
 
 static void reset(void)
 {
-	int i;
-
 	memset(&sw, 0, sizeof(sw));
-	for (i = 0; i < 4; i++)
-		sw.aclon[i] = 1;
-	sw.limit = LEARN_MAX;
-	pf_rtk_load();
+	rtk_sw_init();
+	sw.rate[15] = 5000;
 	unlink(odi_path(P_RGLAN));
 	cfg_init(&c);
 	br0_mac = "02:00:00:00:00:01";
@@ -599,7 +491,7 @@ static int storm(void)
 /* The internal priority an entry gives, or -1. */
 static int prio(unsigned i)
 {
-	const uint8_t *e = sw.acl[i].e;
+	const uint8_t *e = rtk_sw.acl[i].e;
 
 	return rt_be32(e + 0x90) && !rt_be32(e + 0xbc) ? e[0xc0] : -1;
 }
@@ -690,24 +582,24 @@ static void test_mgmt(void)
 	CHECK(trapped(0, bcast, 100, IP(10, 0, 2, 1)) == -1 && trapped(0, mac, 100, 0) == 2);
 	tag = CTAG;
 	/* and as the kernel's own rule for a tagged frame has it */
-	CHECK(rt_be32(sw.acl[9].e + 0x54) == 1 && rt_be32(sw.acl[9].e + 0x58) == 1);
-	CHECK(rt_be32(sw.acl[9].e + 0x5c) == 0 && rt_be32(sw.acl[9].e + 0x60) == 1);
-	CHECK(rt_be32(sw.acl[10].e + 0x58) == 0 && rt_be32(sw.acl[2].e + 0x58) == 0);
+	CHECK(rt_be32(rtk_sw.acl[9].e + 0x54) == 1 && rt_be32(rtk_sw.acl[9].e + 0x58) == 1);
+	CHECK(rt_be32(rtk_sw.acl[9].e + 0x5c) == 0 && rt_be32(rtk_sw.acl[9].e + 0x60) == 1);
+	CHECK(rt_be32(rtk_sw.acl[10].e + 0x58) == 0 && rt_be32(rtk_sw.acl[2].e + 0x58) == 0);
 	CHECK(check() == 0);
 
 	/* another rule in a slot: the next free one, and the check knows */
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
-	rt_put32(sw.acl[2].e + 0xfc, 1);
-	rt_put32(sw.acl[9].e + 0xfc, 1);
+	rt_put32(rtk_sw.acl[2].e + 0xfc, 1);
+	rt_put32(rtk_sw.acl[9].e + 0xfc, 1);
 	CHECK(start(100) == 0);
 	CHECK(trapped(0, mac, 100, 0) == 10 && trapped(0, bcast, 100, IP(10, 0, 2, 1)) == 11);
 	CHECK(check() == 0);
 
 	/* the port's ACL found off */
 	reset();
-	sw.aclon[0] = 0;
-	CHECK(start(0) == 0 && sw.aclon[0] == 1);
+	rtk_sw.aclon[0] = 0;
+	CHECK(start(0) == 0 && rtk_sw.aclon[0] == 1);
 	CHECK(sw.rg == 0);
 }
 
@@ -744,8 +636,8 @@ static void test_mgmt_change(void)
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
 	CHECK(start(0) == 0);
-	memset(&sw.acl[9], 0, sizeof(sw.acl[9]));
-	rt_put32(sw.acl[9].e + 0xfc, 1);
+	memset(&rtk_sw.acl[9], 0, sizeof(rtk_sw.acl[9]));
+	rt_put32(rtk_sw.acl[9].e + 0xfc, 1);
 	CHECK(change(0) == 0 && acls() == 3);
 	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 1)) == 10);
 
@@ -769,8 +661,8 @@ static void test_mgmt_check(void)
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
 	CHECK(start(100) == 0);
-	sw.aclon[0] = 0;
-	CHECK(check() == 1 && sw.aclon[0] == 1);
+	rtk_sw.aclon[0] = 0;
+	CHECK(check() == 1 && rtk_sw.aclon[0] == 1);
 	CHECK(strstr(out, "the LAN port's switch ACL was off: on again"));
 	CHECK(check() == 0 && !*out);
 #ifdef ODI_DEBUG
@@ -778,14 +670,14 @@ static void test_mgmt_check(void)
 #endif
 
 	/* a rule gone comes back */
-	memset(&sw.acl[9], 0, sizeof(sw.acl[9]));
+	memset(&rtk_sw.acl[9], 0, sizeof(rtk_sw.acl[9]));
 #ifdef ODI_DEBUG
 	CHECK(dp_mgmt_present(&hw) == 0);
 #endif
 	CHECK(check() == 1 && trapped(0, bcast, 100, IP(10, 0, 2, 1)) == 9);
 	/* elsewhere when its slot was taken, and it is known there */
-	memset(&sw.acl[2], 0, sizeof(sw.acl[2]));
-	rt_put32(sw.acl[2].e + 0xfc, 1);
+	memset(&rtk_sw.acl[2], 0, sizeof(rtk_sw.acl[2]));
+	rt_put32(rtk_sw.acl[2].e + 0xfc, 1);
 	CHECK(check() == 1 && trapped(0, mac, 100, 0) == 10);
 	CHECK(check() == 0);
 
@@ -801,7 +693,7 @@ static void test_mgmt_check(void)
 		CHECK(check() == 1);
 		CHECK(trapped(0, mac, 100, 0) == 2 && trapped(0, bcast, 100, IP(10, 0, 2, 1)) == 9);
 	}
-	sw.aclon[0] = 0;
+	rtk_sw.aclon[0] = 0;
 	sw.refuse = -1;
 	CHECK(check() == -1);
 	sw.refuse = 0;
@@ -1000,16 +892,16 @@ static void test_learn(void)
 	CHECK(dp_learn_drift(&c, &hw.rt.ro) == 0);
 	set(&c, "switch.learning_limit", "64");
 	CHECK(dp_learn_apply(NULL, &c, &hw.rt, o) == 0);
-	CHECK(sw.limit == 64 && sw.limact == RTK_LEARN_DROP);
+	CHECK(rtk_sw.limit == 64 && rtk_sw.limact == RTK_LEARN_DROP);
 	CHECK(dp_learn_apply(&c, &c, &hw.rt, o) == 0 && sw.nset == 2);
 	fclose(o);
 	CHECK_STR(out, "  learning limit 64 on lan, then drop\n");
 	/* OMCI's: another count, or another action */
 	CHECK(dp_learn_drift(&c, &hw.rt.ro) == 0);
-	sw.limit = 8;
+	rtk_sw.limit = 8;
 	CHECK(dp_learn_drift(&c, &hw.rt.ro) == 1);
-	sw.limit = 64;
-	sw.limact = RTK_LEARN_FORWARD;
+	rtk_sw.limit = 64;
+	rtk_sw.limact = RTK_LEARN_FORWARD;
 	CHECK(dp_learn_drift(&c, &hw.rt.ro) == 1);
 
 	/* more than the switch learns, which it refuses: its most, and said */
@@ -1017,7 +909,7 @@ static void test_learn(void)
 	o = open_out();
 	CHECK(dp_learn_apply(&c0, &c, &hw.rt, o) == 0);
 	fclose(o);
-	CHECK(sw.limit == LEARN_MAX && sw.limact == RTK_LEARN_DROP);
+	CHECK(rtk_sw.limit == RTK_SW_LEARN_MAX && rtk_sw.limact == RTK_LEARN_DROP);
 	CHECK_STR(
 	    out,
 	    "  learning limit 1088 on lan, then drop (2048 is more than this switch learns)\n");
@@ -1026,7 +918,7 @@ static void test_learn(void)
 	/* back to none */
 	o = open_out();
 	CHECK(dp_learn_apply(&c, &c0, &hw.rt, o) == 0);
-	CHECK(sw.limit == LEARN_MAX && sw.limact == RTK_LEARN_FORWARD);
+	CHECK(rtk_sw.limit == RTK_SW_LEARN_MAX && rtk_sw.limact == RTK_LEARN_FORWARD);
 	sw.refuse = -1;
 	CHECK(dp_learn_apply(&c0, &c, &hw.rt, o) == -1);
 	fclose(o);
@@ -1085,10 +977,10 @@ static void test_show(void)
 	ro = hw_readonly(&hw);
 	o = open_out();
 	dp_mac_table_line(&ro, o);
-	sw.limit = 64;
-	sw.limact = RTK_LEARN_DROP;
+	rtk_sw.limit = 64;
+	rtk_sw.limact = RTK_LEARN_DROP;
 	dp_mac_table_line(&ro, o);
-	sw.limact = RTK_LEARN_FORWARD;
+	rtk_sw.limact = RTK_LEARN_FORWARD;
 	dp_mac_table_line(&ro, o);
 	sw.deaf = 1;
 	dp_mac_table_line(&ro, o);
@@ -1133,9 +1025,9 @@ static void test_dbg(void)
 	CHECK(trapped(0, mac, 0, 0) == 0 && dp_dbg_rule_present(&hw, id, mac) == 1);
 	CHECK(dp_dbg_rule_del(&hw, id, err, sizeof(err)) == 0 && acls() == 0);
 	CHECK(dp_dbg_rule_present(&hw, id, mac) == 0);
-	rt_put32(sw.acl[0].e + 0xfc, 1);
+	rt_put32(rtk_sw.acl[0].e + 0xfc, 1);
 	CHECK(dp_dbg_rule_add(&hw, mac, &id, err, sizeof(err)) == -1 && strstr(err, "in use"));
-	memset(&sw.acl[0], 0, sizeof(sw.acl[0]));
+	memset(&rtk_sw.acl[0], 0, sizeof(rtk_sw.acl[0]));
 	sw.refuse = -1;
 	CHECK(dp_dbg_rule_add(&hw, mac, &id, err, sizeof(err)) == -1 && strstr(err, "Entry_add"));
 	CHECK(dp_dbg_rule_del(&hw, 0, err, sizeof(err)) == -1 && strstr(err, "Entry_del"));
@@ -1189,13 +1081,13 @@ static void test_flood(void)
 	FILE *o;
 
 	reset();
-	sw.miss[2][0] = sw.miss[2][1] = sw.miss[2][3] = sw.miss[2][4] = 1;
-	sw.trap[0] = sw.trap[1] = 1;
+	rtk_sw.miss[2][0] = rtk_sw.miss[2][1] = rtk_sw.miss[2][3] = rtk_sw.miss[2][4] = 1;
+	rtk_sw.trap[0] = rtk_sw.trap[1] = 1;
 	o = open_out();
 	CHECK(dp_flood_start(&hw, o) == 0);
 	/* IPv4, layer 2 and IPv6 multicast; unicast (1) is not odi's */
-	CHECK(sw.miss[2][0] == 0 && sw.miss[2][3] == 0 && sw.miss[2][4] == 0);
-	CHECK(sw.miss[2][1] == 1 && !sw.trap[0] && !sw.trap[1]);
+	CHECK(rtk_sw.miss[2][0] == 0 && rtk_sw.miss[2][3] == 0 && rtk_sw.miss[2][4] == 0);
+	CHECK(rtk_sw.miss[2][1] == 1 && !rtk_sw.trap[0] && !rtk_sw.trap[1]);
 	sw.refuse = -1;
 	CHECK(dp_flood_start(&hw, o) == 1);
 	fclose(o);

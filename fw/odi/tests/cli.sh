@@ -10,6 +10,10 @@ export ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_LOG="$T/log" ODI_NO
 export ODI_BAKED_KEYS="$T/baked_keys"
 mkdir -p "$T/cfg"
 fails=0 n=0
+# The model odi-host is built for (the Makefile sets them)
+: "${MODEL_DEVICE:?run by make}"
+rg() { [ "$MODEL_DATAPATH" = rg ]; }
+is_2iy3() { [ "$MODEL_BOARD" = 2iy3 ]; }
 
 ok() { n=$((n + 1)); }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL: $*" >&2; }
@@ -163,9 +167,21 @@ run 0 set switch.max_frame 2000
 run 0 config apply
 has 'no changes' "$T/out"
 
-# -- MAC table: the learning limit is RG's (the 12-byte
-# softwareSourceAddrLearningLimit_set: limit, drop, port 0) and needs
-# --confirm; odi leaves the switch's own learning, ageing and flush to RG
+# -- MAC table: the learning limit needs --confirm. With RG it is RG's (the
+# 12-byte softwareSourceAddrLearningLimit_set: limit, drop, port 0), which
+# has the switch's own learning, ageing and flush; pf_rtk has the switch's
+# limit on the LAN port, and 1088, all it learns, for none
+# limit_set <count> <action: 0 forward, 1 drop>: what the log says of the last apply
+limit_set() {
+	if rg; then
+		has 'set 13239 len 12' "$T/log"
+		lacks 'set 1082[0-9] len 516' "$T/log"
+	else
+		has "^learn limit $1\$" "$T/log"
+		has "^learn action $2\$" "$T/log"
+		lacks '^set 13' "$T/log"
+	fi
+}
 : >"$T/log"
 run 0 set switch.learning_limit 64
 run 1 config apply
@@ -173,15 +189,13 @@ has 'switch.learning_limit' "$T/out"
 : >"$T/log"
 run 0 config apply --confirm 5m
 has 'learning limit 64 on lan, then drop' "$T/out"
-has 'set 13239 len 12' "$T/log"
-lacks 'set 1082[0-9] len 516' "$T/log"
+limit_set 64 1
 run 0 config confirm
 run 0 unset switch.learning_limit
 : >"$T/log"
 run 0 config apply --confirm 5m
 has 'learning limit off on lan' "$T/out"
-has 'set 13239 len 12' "$T/log"
-lacks 'set 1082[0-9] len 516' "$T/log"
+limit_set 1088 0
 run 0 config confirm
 for k in switch.aging switch.learning_limit_action switch.flush_on_link_down; do
 	run 1 set "$k" 1
@@ -498,91 +512,24 @@ has '^pon link    signal yes, sync yes (pon mode 1)$' "$T/out"
 run 0 show optics
 has 'rx power      -20.00 dBm  (raw [0-9a-f]*)$' "$T/out"
 has '^optics-part   DFP-34X-2C2$' "$T/out"
-has '^part          (/proc/lan_sds/dump_eeprom not readable: ' "$T/out"
-# vendor and part: the host's A0 page as /proc/lan_sds/dump_eeprom prints
-# it (the layout a stick printed; the bytes made up); the optics' own (the
-# driver's transceiver) apart
-mkdir -p "$T/root/proc/lan_sds"
-eeprom() { # <rows to drop, as offsets: 0x20 ...>
-	python3 -I -c '
-import os, sys
-m = bytearray(512)
-m[0:2] = b"\x03\x04"
-m[20:36] = bytes.fromhex(os.environ["EE_VENDOR"]) if "EE_VENDOR" in os.environ else b"ODI".ljust(16)
-m[40:56] = bytes.fromhex(os.environ["EE_PART"]) if "EE_PART" in os.environ else b"DFP-34X-2IY3".ljust(16)
-m[68:84] = b"SN0123456789".ljust(16)
-m[0x160:0x162] = b"\x12\x34"                 # A2h, as DDM would
-assert len(m) == 512, "a field is not 16 bytes"
-drop = [int(a, 0) for a in sys.argv[1:]]
-print("EEPROM:")
-print("      " + " ".join("%02x" % c for c in range(16)))
-print()
-for o in range(0, 512, 16):
-    if o not in drop:
-        print("%04x  %s " % (o, " ".join("%02x" % b for b in m[o:o + 16])))
-' "$@" >"$T/root/proc/lan_sds/dump_eeprom"
-}
-export ODI_FAKE_ROOT="$T/root"
-eeprom
-run 0 show optics
-has '^vendor        ODI$' "$T/out"
-has '^part          DFP-34X-2IY3$' "$T/out"
-has '^optics-vendor VENDOR NAME$' "$T/out"
-has '^optics-part   DFP-34X-2C2$' "$T/out"
-# a field padded with NULs (and a space after them), as a DFP-34X-2C2 pads
-# its part number; each field judged on its own: a control or non-ASCII
-# byte, or a character after a NUL, makes that field alone unreadable
-# (made-up names: EXAMPLE CO, XP-100; hex of 16 bytes)
-good_v=4558414d504c4520434f202020202020   # "EXAMPLE CO" + spaces
-good_p=58502d3130300000000000000000  # "XP-100" + NULs ...
-good_p=${good_p}0020                 # ... and a space
-EE_VENDOR=$good_v EE_PART=$good_p eeprom
-run 0 show optics
-has '^vendor        EXAMPLE CO$' "$T/out"
-has '^part          XP-100$' "$T/out"
-for v in 4558414d504c4507434f202020202020 4558414d504c45ff434f202020202020; do
-	EE_VENDOR=$v EE_PART=$good_p eeprom # a BEL, then a 0xff in the vendor
-	run 0 show optics
-	has '^vendor        (/proc/lan_sds/dump_eeprom: not ASCII text)$' "$T/out"
-	has '^part          XP-100$' "$T/out"
-done
-EE_VENDOR=$good_v EE_PART=58502d00313030000000000000000020 eeprom # "XP-" NUL "100"
-run 0 show optics
-has '^vendor        EXAMPLE CO$' "$T/out"
-has '^part          (/proc/lan_sds/dump_eeprom: not ASCII text)$' "$T/out"
+# no field of its own without the host's EEPROM, which not every model has
+if is_2iy3; then
+	# shellcheck source=/dev/null # checked by itself
+	. "${0%/*}/host_eeprom.sh"
+else
+	lacks '^vendor \|^part ' "$T/out"
+fi
 FAKE_TRCV_BAD=1 "$ODI" show optics >"$T/out" 2>&1
 has '^optics-vendor (not ASCII text)' "$T/out"
 has '^optics-part   DFP-34X-2C2$' "$T/out"
-# A2h's rows only: not the page; a row of the part number missing
-eeprom 0x00 0x10 0x20 0x30 0x40 0x50 0x60 0x70 0x80 0x90 0xa0 0xb0 0xc0 0xd0 0xe0 0xf0
-run 0 show optics
-has '^part          (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
-eeprom 0x30
-run 0 show optics
-has '^vendor        (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
-# a word that is not a byte (three digits, a non-hex digit) ends its row:
-# row 0010 from its first byte (not one of the fields) on missing
-for w in 000 0g; do
-	eeprom
-	sed -i "s/^0010  00 /0010  $w /" "$T/root/proc/lan_sds/dump_eeprom"
-	grep -q "^0010  $w 00 " "$T/root/proc/lan_sds/dump_eeprom" || bad "no $w in row 0010"
-	run 0 show optics
-	has '^vendor        (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
-done
-printf 'garbage\n' >"$T/root/proc/lan_sds/dump_eeprom"
-run 0 show optics
-has '^part          (/proc/lan_sds/dump_eeprom: format not recognised)$' "$T/out"
-: >"$T/root/proc/lan_sds/dump_eeprom"
-run 0 show optics
-has '^part          (/proc/lan_sds/dump_eeprom empty)$' "$T/out"
-unset ODI_FAKE_ROOT
 run 0 show identity
 run 0 show status
-has "mac table   RG learning limit on lan none$" "$T/out"
+if rg; then lim='RG learning limit'; else lim='learning limit'; fi
+has "^mac table   $lim on lan none\$" "$T/out"
 # this fake has no banks (tests/banks.sh has)
 has '^banks       (/proc/mtd has no k0, r0, k1 and r1 partitions)$' "$T/out"
 FAKE_L2_LIMIT=64 "$ODI" show status >"$T/out" 2>&1
-has 'RG learning limit on lan 64, then drop' "$T/out"
+has "^mac table   $lim on lan 64, then drop" "$T/out"
 run 0 show counters lan
 # only counters the chip has (stock librtk's RTL9602C table)
 lacks 'RT_ERR' "$T/out"
@@ -681,47 +628,55 @@ run 0 show status
 lacks '^eqd' "$T/out"
 run 0 probe
 has 'value state=5' "$T/out"
-has 'pvid=1' "$T/out"
-has 'shared meters=16 (@0xb4) learning max=2048 (@0x160)' "$T/out"
+if rg; then max=2048; else max=1088; fi
+has "shared meters=16 (@0xb4) learning max=$max (@0x160)" "$T/out"
 has 'value aging=3000 (@0x38, 0.1 s)' "$T/out"
 has 'rtk_l2_portLimitLearningCnt_get(port 0)  get opt 10828 len 516: ok' "$T/out"
 has 'diag l2-table get link-down-flush state' "$T/out"
-has 'rtk_rg_softwareSourceAddrLearningLimit_get(port 0)  get opt 13275 len 12: ok' "$T/out"
-has 'value limit=-1 (@0x0, -1 none) action=2 (@0x4, 2 drop)' "$T/out"
 has 'single layout (crc), crc little-endian' "$T/out"
-has 'rtk_rg_initParam_get()  get opt 13218 len 156: ok' "$T/out"
-has 'rtk_rg_intfInfo_find(index 0 @0x188)  get opt 13235 len 396: ok' "$T/out"
 # the diag commands that read the same on yMod
-has '^    diag  diag rg get init$' "$T/out"
-has '^    diag  diag rg get intf entry 0$' "$T/out"
 has '^    diag  diag debug get version (the chip ID @0x0 only)$' "$T/out"
 # the 2IY3's diag has no mac-force command: the registers the calls read
 has '^    diag  diag register get 0x1b4 (state = word != 0; 2C3: diag port get mac-force port 0, Force)$' "$T/out"
 has '^    diag  diag register get 0x180 (speed bits 1:0, duplex 2, fiber 3, link 4, rxfc 5, txfc 6, nway 7; 2C3: diag port get mac-force port 0)$' "$T/out"
-has 'rtk_rg_portBasedCVlanId_get(port 3)  get opt 13301 len 8: ok' "$T/out"
-has 'rtk_rg_aclFilterAndQos_find(index 0 @0x1a0)  get opt 13251 len 424: ok' "$T/out"
 has '^bridge capture ' "$T/out"
-has '^vlan 66 member=9 ' "$T/out"
-has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
 # each storm meter's bucket beside its rate and mode, as diag meter get
 # entry prints it (fake: RG's init bucket 0x3fff)
 has '^    value meter 13 bucket=16383 (@0x2c)$' "$T/out"
-# the meter's unit (its mode) and bucket beside RG's rate (fake: packet
-# mode, RG's init bucket 0x3fff)
-has '^rg-meter 30 rate=2000 pps ifg=1 bucket=16383$' "$T/out"
-FAKE_METER_BITS=1 "$ODI" probe >"$T/out" 2>&1
-has '^rg-meter 30 rate=2000 kbps ifg=1 bucket=16383$' "$T/out"
-FAKE_METER_MODE_FAIL=1 "$ODI" probe >"$T/out" 2>&1
-has '^rg-meter 30 rate=2000 (unit ?) ifg=1 bucket=16383$' "$T/out"
-run 0 probe
-# RG decoded as odi init sets it (the fake answers stock's values)
-has '^    value igmp_snooping=1 mac_based_tag=1 wan_gpon_mode=1 ivl_multicast=0 (@0x0)$' "$T/out"
-has '^    value fwd_vlan cpu=4001 cpu_svlan=4002 proto_block=4000 bind_internet=4005 bind_other=4012 ' "$T/out"
-has '^    value index=0 as a LAN interface (@0x24..): ip_version=2 mac=00:e0:4c:86:70:01 ip=192.168.1.1 mask=255.255.255.0$' "$T/out"
-has '^    value ports=0x19 untagged=0x9 vlan=4009 pri_enable=0 pri=-1 mtu=1500 ivl=0$' "$T/out"
-# the walk asks for index 1 next and stops at its error
-has 'rtk_rg_intfInfo_find(index 1 @0x188)  get opt 13235 len 396: RT_ERR' "$T/out"
-lacks 'index 2 @0x188' "$T/out"
+if rg; then
+	has 'pvid=1' "$T/out"
+	has 'rtk_rg_softwareSourceAddrLearningLimit_get(port 0)  get opt 13275 len 12: ok' "$T/out"
+	has 'value limit=-1 (@0x0, -1 none) action=2 (@0x4, 2 drop)' "$T/out"
+	has 'rtk_rg_portBasedCVlanId_get(port 3)  get opt 13301 len 8: ok' "$T/out"
+	has 'rtk_rg_aclFilterAndQos_find(index 0 @0x1a0)  get opt 13251 len 424: ok' "$T/out"
+	has '^vlan 66 member=9 ' "$T/out"
+	has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
+	# RG decoded as odi init sets it (the fake answers stock's values), with
+	# the diag commands that read the same on yMod
+	has 'rtk_rg_initParam_get()  get opt 13218 len 156: ok' "$T/out"
+	has 'rtk_rg_intfInfo_find(index 0 @0x188)  get opt 13235 len 396: ok' "$T/out"
+	has '^    diag  diag rg get init$' "$T/out"
+	has '^    diag  diag rg get intf entry 0$' "$T/out"
+	has '^    value igmp_snooping=1 mac_based_tag=1 wan_gpon_mode=1 ivl_multicast=0 (@0x0)$' "$T/out"
+	has '^    value fwd_vlan cpu=4001 cpu_svlan=4002 proto_block=4000 bind_internet=4005 bind_other=4012 ' "$T/out"
+	has '^    value index=0 as a LAN interface (@0x24..): ip_version=2 mac=00:e0:4c:86:70:01 ip=192.168.1.1 mask=255.255.255.0$' "$T/out"
+	has '^    value ports=0x19 untagged=0x9 vlan=4009 pri_enable=0 pri=-1 mtu=1500 ivl=0$' "$T/out"
+	# the walk asks for index 1 next and stops at its error
+	has 'rtk_rg_intfInfo_find(index 1 @0x188)  get opt 13235 len 396: RT_ERR' "$T/out"
+	lacks 'index 2 @0x188' "$T/out"
+	# the meter's unit (its mode) and bucket beside RG's rate (fake: packet
+	# mode, RG's init bucket 0x3fff)
+	has '^rg-meter 30 rate=2000 pps ifg=1 bucket=16383$' "$T/out"
+	FAKE_METER_BITS=1 "$ODI" probe >"$T/out" 2>&1
+	has '^rg-meter 30 rate=2000 kbps ifg=1 bucket=16383$' "$T/out"
+	FAKE_METER_MODE_FAIL=1 "$ODI" probe >"$T/out" 2>&1
+	has '^rg-meter 30 rate=2000 (unit ?) ifg=1 bucket=16383$' "$T/out"
+else
+	# the bare switch: its PVID, and the kernel's own ACL entries
+	has 'value pvid=0 (@0x44)' "$T/out"
+	has '^acl entries in use: 7 of 96 read$' "$T/out"
+	lacks 'rtk_rg_\|^rg-' "$T/out"
+fi
 run 0 probe -v
 lacks '^set' "$T/log"
 run 0 show counters pon --clear
