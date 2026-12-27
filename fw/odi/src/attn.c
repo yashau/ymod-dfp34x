@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <string.h>
 
+#include "attnd.h"
 #include "ctl.h"
 #include "log.h"
 #include "safe.h"
@@ -362,14 +363,14 @@ static void item_text(int id, long long now, char *b, size_t cap)
 	snprintf(b, cap, "%s (for %s)", items[id].text, d);
 }
 
-void at_show(FILE *out)
+void at_show(const struct hw_ro *h, FILE *out)
 {
 	static const char *const names[L_N] = { "safe mode", "fault",  "reboot",
 						"trial",     "reboot", "reboot" };
 	long long now = mono_now();
-	struct at_head h;
+	struct at_head head;
 	char b[AT_TEXT + 40];
-	int l, id, r = at_load(&h, now);
+	int l, id, r = at_load(&head, now);
 	const char *p;
 
 	if (r) {
@@ -378,6 +379,7 @@ void at_show(FILE *out)
 			       : "odi daemon does not update its state: it hangs or is stopped");
 		return;
 	}
+	attnd_banks(h);
 	for (l = 0; l < L_N; l++)
 		for (id = 0; id < AT_N; id++) {
 			if (!items[id].on || at_tab[id].kind != l || id == AT_CONFIG)
@@ -447,7 +449,7 @@ static void rxtx(const struct at_head *h, char *b, size_t cap)
 			 h->tx_ok == 1 ? " dBm" : "");
 }
 
-void at_motd(FILE *out, int cols, const char *term, long long now)
+void at_motd(const struct hw_ro *hw, FILE *out, int cols, const char *term, long long now)
 {
 	char side[LOGO_N][AT_TEXT], b[AT_TEXT + 40], d[24];
 	struct at_head h;
@@ -513,6 +515,8 @@ void at_motd(FILE *out, int cols, const char *term, long long now)
 		}
 		return;
 	}
+	if (hw)
+		attnd_banks(hw);
 	k = 0;
 	for (l = 0; l < L_N; l++)
 		for (id = 0; id < AT_N; id++) {

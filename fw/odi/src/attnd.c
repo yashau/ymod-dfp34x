@@ -85,22 +85,21 @@ static int fw_seen;
 
 /* Running bank from /proc/cmdline, the others from the U-Boot
  * environment: 32 KB mapped only while it is read. */
-static void banks(const struct hw *h)
+static void banks(const struct hw_ro *h)
 {
-	struct hw_ro ro = hw_readonly(h);
 	struct banks b;
 	struct envpair *ep;
 	char err[128];
 	const char *v;
 
-	ev_stat.bank_running = fw_banks(&ro, &b, err, sizeof(err)) ? -1 : b.running;
+	ev_stat.bank_running = fw_banks(h, &b, err, sizeof(err)) ? -1 : b.running;
 	ev_stat.bank_committed = ev_stat.bank_try = -1;
 	/* fd -1: what MAP_ANONYMOUS asks for (cppcheck's posix model wants >= 0) */
 	/* cppcheck-suppress invalidFunctionArg */
 	ep = mmap(NULL, sizeof(*ep), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (ep == MAP_FAILED)
 		return;
-	if (!env_load(&ro, ep) && ep->pick >= 0) {
+	if (!env_load(h, ep) && ep->pick >= 0) {
 		if ((v = env_get(&ep->e[ep->pick], "sw_commit")) && (v[0] == '0' || v[0] == '1') &&
 		    !v[1])
 			ev_stat.bank_committed = v[0] - '0';
@@ -133,34 +132,18 @@ static int trial_marker(const struct trial *m)
 	return 0;
 }
 
-static void fw_items(const struct hw *h, int pass)
+/* The items of the banks, as banks() read them. */
+static void bank_items(void)
 {
+	int run = ev_stat.bank_running, com = ev_stat.bank_committed, armed = ev_stat.bank_try, k;
 	struct trial m, l;
-	int run, com,
-	try
-		, have, k, kept = 0;
+	int have = !trial_load(P_TRIALMARK, &m);
 
-	k = changed(P_TRIALMARK, &f_mark);
-	k += changed(P_TRIALLOST, &f_lost);
-	k += changed(P_BANKSET, &f_bankset);
-	if (fw_seen && !k && pass % 300)
-		return;
-	banks(h);
-	run = ev_stat.bank_running;
-	com = ev_stat.bank_committed;
-	try
-		= ev_stat.bank_try;
-	if (!(have = !trial_load(P_TRIALMARK, &m)))
-		memset(&m, 0, sizeof(m));
-	else
-		kept = trial_marker(&m);
-	if (com >= 0 && !kept)
-		fw_seen = 1;
-	at_set(AT_IMAGE, com < 0 ? -1 : try >= 0,
+	at_set(AT_IMAGE, com < 0 ? -1 : armed >= 0,
 	       "%s in bank %d is armed: the next boot tries it once; the boot after that goes back "
 	       "to bank %d unless it is committed",
-	       have && m.bank == try && m.version[0] ? m.version : "an image (version not recorded)",
-	       try, com);
+	       have && m.bank == armed && m.version[0] ? m.version : "an image (version not recorded)",
+	       armed, com);
 	at_set(AT_TRIAL, com < 0 || run < 0 ? -1 : run != com,
 	       "bank %d runs on trial, not committed: a reboot goes back to bank %d; keep it: "
 	       "odi system firmware install --commit",
@@ -172,6 +155,31 @@ static void fw_items(const struct hw *h, int pass)
 	       l.why[0] ? "its trial guard rebooted: "
 			: "its trial guard recorded no failure, and it was not committed",
 	       l.why);
+}
+
+void attnd_banks(const struct hw_ro *h)
+{
+	banks(h);
+	bank_items();
+}
+
+static void fw_items(const struct hw *h, int pass)
+{
+	struct hw_ro ro = hw_readonly(h);
+	struct trial m;
+	int k, kept = 0;
+
+	k = changed(P_TRIALMARK, &f_mark);
+	k += changed(P_TRIALLOST, &f_lost);
+	k += changed(P_BANKSET, &f_bankset);
+	if (fw_seen && !k && pass % 300)
+		return;
+	banks(&ro);
+	if (!trial_load(P_TRIALMARK, &m))
+		kept = trial_marker(&m);
+	if (ev_stat.bank_committed >= 0 && !kept)
+		fw_seen = 1;
+	bank_items();
 }
 
 /* ---- this boot ---- */

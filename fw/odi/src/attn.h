@@ -104,12 +104,14 @@ void at_publish(const struct at_head *h, long long now);
 int at_load(struct at_head *h, long long now);
 
 /* `odi show status`' lines, but for AT_CONFIG: show_reboot_line works it
- * out anew, right also in the second after an apply. When the list is not
- * there or not fresh, a line says so. */
-void at_show(FILE *out);
+ * out anew, right also in the second after an apply; the banks' items are
+ * read anew from h (attnd_banks). When the list is not there or not fresh, a
+ * line says so. */
+void at_show(const struct hw_ro *h, FILE *out);
 /* `odi __motd`, the SSH login message. cols: the terminal's width, 0 not
- * known. term: TERM when colours are wanted, else NULL. */
-void at_motd(FILE *out, int cols, const char *term, long long now);
+ * known. term: TERM when colours are wanted, else NULL. hw: where to read the
+ * banks' items anew, NULL: the list has them right. */
+void at_motd(const struct hw_ro *hw, FILE *out, int cols, const char *term, long long now);
 
 /* "45s", "12m", "3h 5m", "3d 4h". */
 void fmt_dur(long long s, char *b, size_t cap);

@@ -504,8 +504,10 @@ something says after how long (SD `after`, in seconds).
 `odi daemon` keeps one list of it. The events above, `ymodRebootState`,
 `ymodRebootReasons` and `ymodProblems`, `ymod_reboot` and `ymod_problem`, `odi
 show status` and the [login message](design/ssh.md#login-message) all read
-that list. It names config keys, never their values. odi never reboots by
-itself for anything on it. The metrics' label is the reason with
+that list; the last two take `image`, `trial` and `trialFailed` from the
+U-Boot environment after an install or a `--commit`, which `odi daemon` sees
+at its next pass. The list names config keys, never their values. odi never
+reboots by itself for anything on it. The metrics' label is the reason with
 underscores (`old_vlan`).
 
 | Reason (`ymodEventReason`) | Reboot | Holds while |

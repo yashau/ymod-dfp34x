@@ -100,7 +100,7 @@ static const char *motd(int cols, const char *term, long long now)
 
 	if (!f)
 		return "";
-	at_motd(f, cols, term, now);
+	at_motd(NULL, f, cols, term, now);
 	fclose(f);
 	return motd_b;
 }

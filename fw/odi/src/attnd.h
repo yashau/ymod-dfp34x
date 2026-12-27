@@ -25,6 +25,12 @@ void attnd_moved(int from, int to);
 /* VLAN v is in the OLT's rules (again). */
 void attnd_used(int v);
 
+/* The items about the banks (image, trial, trialFailed) as the U-Boot
+ * environment and the markers have them now. For a command that shows the
+ * daemon's list: after odi system firmware has changed a bank variable, the
+ * list is behind until the daemon's next passes. */
+void attnd_banks(const struct hw_ro *h);
+
 /* Two of attnd_pass's items, for the tests too. The clock at now
  * (monotonic s; the daemon runs since from), and the log's targets at ms
  * (monotonic ms). */
