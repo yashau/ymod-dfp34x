@@ -1118,7 +1118,7 @@ static void test_link_drop_pass(void)
 	const char *tmp = getenv("TMPDIR"), *old = getenv("ODI_RUN_DIR");
 	char dir[256], keep[256], e[320], m1[4], one[] = "1", zero[] = "0", yes[] = "true";
 	char *v1[] = { one }, *v0[] = { zero }, *vt[] = { yes };
-	struct hw *h = fake_hw();
+	const struct hw *h = fake_hw();
 	struct hw_ro ro = hw_readonly(h);
 	FILE *o = fopen("/dev/null", "w");
 	int i, stop, up, n;
