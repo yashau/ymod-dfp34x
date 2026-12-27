@@ -371,6 +371,35 @@ up
 unset FAKE_RG_ACL_GONE FAKE_ACL_GONE
 says 'rebootNeeded@1187710599 reason="mgmtTrap" need="required"'
 down
+# -- a management rule the switch refuses (pf_rtk's): on the list, and in the
+# log once, until a later check has it in
+if [ "$MODEL_DATAPATH" = rtk ]; then
+	reboot
+	export FAKE_SET_FAIL=10223
+	run 0 init
+	up
+	says 'problem@1187710599 reason="mgmtRule"'
+	has "^FAULT: the switch refuses a rule that takes frames for the stick's address to the CPU " "$T/d"
+	listed 'the switch refuses a rule'
+	run 0 show status
+	has '^fault       the switch refuses a rule' "$T/out"
+	run 0 __motd
+	has '^FAULT           the switch refuses a rule' "$T/out"
+	run 0 probe
+	has '^trap acl - .*: refused$' "$T/out"
+	sleep 1 # more checks
+	n_said=$(grep -c "the management trap is not in the switch's ACL" "$T/d")
+	if [ "$n_said" = 2 ]; then ok; else bad "2 refused rules logged $n_said times"; fi
+	lacks 'reason="mgmtTrap"' "$T/d"
+	down
+	unset FAKE_SET_FAIL
+	FAKE_ACL_ADD_FAILS=4 up
+	says 'problemCleared@1187710599 reason="mgmtRule"'
+	unlisted 'the switch refuses a rule'
+	run 0 probe
+	has '^trap acl 2 .*: there$' "$T/out"
+	down
+fi
 reboot
 run 0 init
 : >"$R/fake/brport-gone"

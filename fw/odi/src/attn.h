@@ -43,6 +43,7 @@ enum {
 	AT_SNMPPORT,   /* the agent's port does not open */
 	AT_METRICSPORT,
 	AT_NOID,       /* no identity.gpon_sn at boot: no omci_app */
+	AT_MGMTRULE,   /* the switch refuses a rule for management; tried again */
 	/* problems with an event of their own */
 	AT_RECEIVER,
 	AT_PON,

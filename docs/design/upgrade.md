@@ -89,7 +89,7 @@ partition, before the watchdog flag). The guard checks every 5 seconds:
 
 | Check | Healthy when |
 |---|---|
-| `odi init` | finished with no failures (`/var/run/odi/init-done` holds 0) |
+| `odi init` | finished with no failures (`/var/run/odi/init-done` holds 0); a management rule the 2C3's switch refuses [is none](../models/dfp-34x-2c3/management.md#rules-to-the-cpu) |
 | SSH | something listens on `ssh.port` (`/proc/net/tcp`, `tcp6`) |
 | `odi daemon` | its pid in `/var/run/odi/daemon.pid` is alive |
 | `omci_app` | running (`system.trial_omci`, default on: without it the stick does no PON) |

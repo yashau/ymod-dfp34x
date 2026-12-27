@@ -151,12 +151,14 @@ cat >"$T/cfg/lastgood.xml" <<'EOF'
 	<Value Name="VLAN_CFG_TYPE" Value="1"/>
 	<Value Name="VLAN_MANU_MODE" Value="1"/>
 	<Value Name="VLAN_MANU_TAG_VID" Value="100"/>
-	<Value Name="VLAN_MANU_TAG_PRI" Value="0"/>
+	<Value Name="VLAN_MANU_TAG_PRI" Value="255"/>
 </Dir>
 </Config_Information_File_8671>
 EOF
 run 0 init
-has 'imported 10 stock settings' "$T/out"
+has 'imported 9 stock settings' "$T/out"
+# 255 is stock's own "none", as runomci.sh passes it
+has 'import: vlan.priority not imported (stock VLAN_MANU_TAG_PRI=255 is none)$' "$T/out"
 has 'gpon_sn = "WXYZ00000001"' "$T/cfg/odi.toml"
 has 'mac = "02:aa:bb:cc:dd:01"' "$T/cfg/odi.toml"
 # stock omci_app reads GPON_PLOAM_PASSWD as hex: odi's 20 digits
@@ -608,7 +610,9 @@ has '^2$' "$T/rc"
 run 0 set identity.gpon_sn ABCD12345678
 run 0 config apply
 # (an omci key: written to odi.toml, the startup config, from here on)
+sed -i '/VLAN_MANU_TAG_PRI/s/255/5/' "$T/cfg/lastgood.xml"
 run 0 import
+has 'priority = 5' "$T/run/pending.toml"
 laser_kept 'odi import'
 has 'imported into the pending config' "$T/out"
 run 0 config diff
@@ -2206,6 +2210,15 @@ once_full "$T/cfg/odi.boots"
 ODI_SAFE_HEALTHY_S=0 run 0 daemon --passes 65
 has 'boot healthy: the boot-loop count is cleared' "$T/out"
 has '^0$' "$T/cfg/odi.boots"
+if ! rg; then
+	# a management rule the switch refuses takes no part in the count
+	echo 2 >"$T/cfg/odi.boots"
+	reboot
+	KEEP_BOOTS=1 FAKE_SET_FAIL=10223 run 0 init
+	has '^3$' "$T/cfg/odi.boots"
+	FAKE_SET_FAIL=10223 ODI_SAFE_HEALTHY_S=0 run 0 daemon --passes 6
+	has '^0$' "$T/cfg/odi.boots"
+fi
 # not healthy yet (nothing on the SSH port): the count stays
 reboot
 KEEP_BOOTS=1 run 0 init
@@ -2349,7 +2362,7 @@ has 'mgmt 10.1.1.1/24 vlan 200$' "$T/log"
 rm -rf "${R:?}/sys"
 
 # -- a failing call for management is reported, the rest still runs, init
-# exits 1
+# exits 1; a rule that pf_rtk's switch refuses is said and is no failure
 if rg; then
 	for call in rtk_rg_initParam_set rtk_rg_aclFilterAndQos_add rtk_rg_shareMeter_set rtk_rg_lanInterface_add rtk_rg_gatewayServicePortRegister_add; do
 		reboot
@@ -2363,8 +2376,11 @@ else
 	# <option> <what odi init says>: a template, a selector, a field, an entry
 	while read -r opt what; do
 		reboot
-		FAKE_SET_FAIL=$opt run 1 init
+		FAKE_SET_FAIL=$opt run 0 init
 		has "$what: RT_ERR" "$T/out"
+		has '^odi init:   NOT in the switch: [0-9] of 4 rules that take management frames to the CPU: ' "$T/out"
+		has '^<3>odi init:   NOT in the switch: ' "$T/run/dev-kmsg"
+		has '^0$' "$T/run/init-done"
 		has "^insmod $MODULE\$" "$T/log"
 		has 'mgmt 10.1.1.1/24' "$T/log"
 		has 'omci_app started' "$T/out"

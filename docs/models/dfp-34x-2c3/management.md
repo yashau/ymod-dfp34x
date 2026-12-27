@@ -51,8 +51,17 @@ otherwise:
   them back. The rule for a VLAN wants a C-tag and no S-tag.
 
 `odi probe` shows odi's rules by name (`trap acl 2 <br0's MAC>: there`, `there, but`
-what keeps it from matching, `gone`, `another rule`), and every entry in use as the
-switch has it (`acl 2 ...`).
+what keeps it from matching, `gone`, `another rule`; `trap acl - <rule>: refused`), and
+every entry in use as the switch has it (`acl 2 ...`).
+
+A rule the switch refuses is no `odi init` failure: management may work without it, by
+what the kernel left, so a [trial boot](../../design/upgrade.md) is kept or not by the
+host's traffic alone. `odi init` logs `NOT in the switch: ...`, and `odi daemon` tries
+again every 10 s and reports `mgmtRule`
+([What is not fine](../../monitoring.md#what-is-not-fine)) until the rule is in. **At risk
+meanwhile:** a MAC filter of the OLT's can cut the stick's address off, at any time and
+after a trial was found healthy. In a `config apply` a refused rule still fails the
+apply, which goes back.
 
 Three writers reach odi's entries only in cases that do not come up: the kernel
 writes 2 under a flag `pf_rtk` never passes, `switch_trap2cpu` in `/proc` writes

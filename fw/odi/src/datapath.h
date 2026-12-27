@@ -53,6 +53,13 @@ int dp_mgmt_change(const struct hw *h, const struct cfg *c, int vlan, const char
  * failed. dp_mgmt_present() (the debug build's ladder) only looks: 1
  * there, 0 not, -1 off or br0's MAC unknown. */
 int dp_mgmt_check(const struct hw *h, FILE *o);
+/* ODI_DP_MGMT_REFUSED (the Makefile): an engine that may refuse a rule to the
+ * CPU, and whose management may work without it. dp_mgmt_start then says so
+ * and counts no failure, and dp_mgmt_check, which tries again, returns this
+ * while nothing else is wrong. */
+#ifdef ODI_DP_MGMT_REFUSED
+#define DP_MGMT_REFUSED (-2)
+#endif
 #ifdef ODI_DEBUG
 int dp_mgmt_present(const struct hw *h);
 #endif

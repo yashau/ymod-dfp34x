@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612262052Z"
+    LAST-UPDATED "202612272116Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -29,7 +29,7 @@ ymodMIB MODULE-IDENTITY
 
         What proves each value read through the Realtek RTDRV interface
         is in docs/design/rtdrv.md."
-    REVISION "202612262052Z"
+    REVISION "202612272116Z"
     DESCRIPTION
         "First version."
     ::= { enterprises 1187710599 }
@@ -816,7 +816,7 @@ ymodEventReason OBJECT-TYPE
                     configPartition(19), configFile(20), nextConfig(21),
                     clock(22), logTarget(23), br0Port(24),
                     rulesUnread(25), snmpPort(26), metricsPort(27),
-                    noIdentity(35)
+                    noIdentity(35), mgmtRule(36)
                 }
     MAX-ACCESS  accessible-for-notify
     STATUS      current
@@ -836,7 +836,9 @@ ymodEventReason OBJECT-TYPE
         entry cannot be sent to; br0Port: eth0.2 is not in br0;
         rulesUnread: the OLT's VLAN rules cannot be read; snmpPort,
         metricsPort: the port could not be opened; noIdentity:
-        identity.gpon_sn was not set at boot, so omci_app does not run."
+        identity.gpon_sn was not set at boot, so omci_app does not run;
+        mgmtRule: the switch refuses a rule for management, and odi
+        tries again."
     ::= { ymodEvent 9 }
 
 ymodEventText OBJECT-TYPE

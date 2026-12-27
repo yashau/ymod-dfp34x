@@ -609,7 +609,9 @@ fi
 has '\] daemon: the management trap is gone; added again$' "$B"
 env "$fail" "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
 unset FAKE_TRAP_GONE FAKE_ACL_GONE
-has '\] daemon: the management trap is gone; not added again$' "$B"
+if rg; then has '\] daemon: the management trap is gone; not added again$' "$B"; else
+	has '\] daemon: check: the switch refuses a management rule' "$B"
+fi
 run 0 set switch.enforce_storm_control true
 run 0 config apply
 FAKE_STORM_OFF=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
@@ -766,12 +768,13 @@ for fix in $fixes; do
 	lacks 'no step restored management' "$T/out"
 	has "\] ladder: step $s restored management$" "$LB"
 done
-# step 1: the trap gone (OMCI) and the daemon's own 3 re-adds failed: the
-# ladder adds it again, which brings management back. (On pf_rtk that is
-# two rules, both gone with the fake switch ladder() clears)
-adds=6
-if rg; then adds=3; fi
-ladder 400 FAKE_MGMT=trap FAKE_TRAP_GONE=1 FAKE_ACL_ADD_FAILS=$adds FAKE_PON_AFTER=200
+# step 1: the trap gone (OMCI) and the daemon's own 3 re-adds without
+# effect: the ladder adds it again, which brings management back. (On pf_rtk
+# that is two rules, both gone with the fake switch ladder() clears; they are
+# not refused, which the daemon would go on trying)
+adds=FAKE_ACL_ADD_LOST=6
+if rg; then adds=FAKE_ACL_ADD_FAILS=3; fi
+ladder 400 FAKE_MGMT=trap FAKE_TRAP_GONE=1 $adds FAKE_PON_AFTER=200
 has 'the management trap did not stay after 3 tries' "$T/out"
 has 'ladder: step 1 rg-trap: before rg trap gone; after rg trap present$' "$T/out"
 has 'ladder: step 1 restored management$' "$T/out"
