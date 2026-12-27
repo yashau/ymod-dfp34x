@@ -68,8 +68,10 @@ DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAP
 # host port off (dp_port_check)
 DP_CHECKS = -DODI_DP_STORM_CHECK -DODI_DP_PORT_CHECK
 DP_DEF = $(if $(filter rtk,$(MODEL_DATAPATH)),$(DP_CHECKS))
+# boot.c maps the LAN port to its device; eth0 has it from the kernel's start
+LAN_MAP = $(if $(filter-out eth0,$(MODEL_LAN_DEV)),-DODI_LAN_MAP)
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
-	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"' -DODI_LAN_DEV='"$(MODEL_LAN_DEV)"'
+	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"' -DODI_LAN_DEV='"$(MODEL_LAN_DEV)"' $(LAN_MAP)
 
 # ---- warnings: every build (host, cross, tests, fuzzers) uses them ----
 #

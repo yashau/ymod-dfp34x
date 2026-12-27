@@ -464,15 +464,16 @@ static int init_steps(const struct hw *h, FILE *o)
 		init_fails++;
 	} else {
 		init_fails += init_wproc(h, o, "/sys/class/net/br0/bridge/forward_delay", "0");
+#ifdef ODI_LAN_MAP
 		/* the 2IY3's startup 4022a0..4022f8: "/bin/echo %d %s >" it with
 		 * RG_get_lan_phyPortId(0) (LAN port 0) and ELANVIF[0], libmib's
 		 * "eth0.2". libmib's "%d nas0" write is the WAN connection
 		 * start's (21dac), and odi makes no WAN interface. eth0 has the
 		 * LAN port from the kernel's start, and the 2C3's stock maps
 		 * nothing (docs/models/dfp-34x-2c3/management.md). */
-		if (strcmp(ODI_LAN_DEV, "eth0") != 0)
-			init_fails += init_wproc(h, o, "/proc/rtl8686gmac/dev_port_mapping",
-						 "0 " ODI_LAN_DEV);
+		init_fails += init_wproc(h, o, "/proc/rtl8686gmac/dev_port_mapping",
+					 "0 " ODI_LAN_DEV);
+#endif
 		init_fails += dp_mgmt_start(h, c, vlan, macp, o);
 		init_fails += apply_mgmt(cfg_defaults(), c, vlan, h, o) != 0;
 	}

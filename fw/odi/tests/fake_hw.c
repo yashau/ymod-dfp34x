@@ -710,6 +710,20 @@ static void iot_set(const char *v)
 	}
 }
 
+/* a netdev's address in sysfs: br0's, its port's, eth0's */
+static int netdev_address(const char *path)
+{
+	static const char *const ifn[] = { "br0", "eth0", ODI_LAN_DEV };
+	char p[64];
+
+	for (size_t i = 0; i < sizeof(ifn) / sizeof(ifn[0]); i++) {
+		snprintf(p, sizeof(p), "/sys/class/net/%s/address", ifn[i]);
+		if (!strcmp(path, p))
+			return 1;
+	}
+	return 0;
+}
+
 static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long cap)
 {
 	const char *s = NULL;
@@ -754,9 +768,7 @@ static long fk_read_file(void *ctx, const char *path, char *buf, unsigned long c
 		return r;
 	if (!strcmp(path, "/proc/lan_sds/lan_sds_cfg"))
 		s = "1\n";
-	else if (!strcmp(path, "/sys/class/net/br0/address") ||
-		 !strcmp(path, "/sys/class/net/eth0/address") ||
-		 !strcmp(path, "/sys/class/net/" ODI_LAN_DEV "/address")) /* the kernel's MAC */
+	else if (netdev_address(path)) /* the kernel's MAC */
 		s = "00:e0:4c:86:70:01\n";
 	else if (!strcmp(path, "/sys/class/net/br0/brif/" ODI_LAN_DEV "/port_no"))
 		s = brport_gone() ? NULL : "0x1\n";
