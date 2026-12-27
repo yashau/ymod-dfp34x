@@ -1122,12 +1122,13 @@ static int fk_run_tool(void *ctx, char *const argv[], int limit_ms, FILE *o)
 {
 	const char *root = getenv("ODI_FAKE_ROOT"), *ms = getenv("FAKE_TOOL_MS");
 	char p[512], line[256] = "", sh[] = "/bin/sh", *av[8];
-	int first = !strcmp(argv[0], sh), i, n = 0; /* its name in argv */
+	int first = !strcmp(argv[0], sh), i = 0, n = 0; /* its name in argv */
 	size_t l = 0;
 
 	(void)ctx;
-	for (i = 0; argv[i] && l < sizeof(line); i++)
+	do {
 		l += (size_t)snprintf(line + l, sizeof(line) - l, "%s ", argv[i]);
+	} while (argv[++i] && l < sizeof(line));
 	fake_log("run_tool %slimit %d ms", line, limit_ms);
 	snprintf(p, sizeof(p), "%s%s", root ? root : "", argv[first]);
 	if (!root || access(p, R_OK))
