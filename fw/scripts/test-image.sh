@@ -8,6 +8,15 @@ set -eu
 # shellcheck source=env.sh
 . "${FW:-/repo/fw}/scripts/env.sh"
 
+# What the model's dump has: its forwarding engine's module, and on the 2IY3
+# a rtkbosa linked against libmib with the script that asks the mib command.
+case $MODEL_DATAPATH in
+rg) MODULE=pf_rg ;;
+rtk) MODULE=pf_rtk ;;
+*) echo "test-image: no module known for MODEL_DATAPATH=$MODEL_DATAPATH" >&2; exit 1 ;;
+esac
+with_mib() { grep -qx etc/scripts/rtkbosa.sh "$MODEL_DIR/keep"; }
+
 D=$WORK/test-image
 F=$D/fake
 rm -rf "$D" && mkdir -p "$F/bin" "$F/lib/omci" "$F/lib/features/internal" \
@@ -53,20 +62,25 @@ exe "$F/bin/omci_app" -lomci_gos -lomci_fal -lomci_mib -lpr -lrtk -l:libpthread.
 	-l:libdl.so.0 -l:libc.so.0 -l:libgcc_s.so.1
 exe "$F/bin/omcicli" -lomci_gos -lomci_api -l:libc.so.0
 exe "$F/bin/nv" -l:libc.so.0
-# stock's libmib: never shipped, but rtkbosa needs one by its soname
+# stock's libmib: never shipped, but the 2IY3's rtkbosa needs one by its soname
 solib "$F/lib/libmib.so" libmib.so.0 -l:libc.so.0
-exe "$F/bin/rtkbosa" -lrtk -l:libmib.so -l:libc.so.0
+if with_mib; then
+	exe "$F/bin/rtkbosa" -lrtk -l:libmib.so -l:libc.so.0
+	echo "fake etc/scripts/rtkbosa.sh" > "$F/etc/scripts/rtkbosa.sh"
+else
+	exe "$F/bin/rtkbosa" -lrtk -l:libc.so.0
+fi
 exe "$F/bin/europacli" -lrtk -l:libpthread.so.0 -l:libc.so.0
 solib "$F/lib/omci/me_a.so" me_a.so -lomci_mib -lrtk -l:libc.so.0
 solib "$F/lib/omci/mib_ExtVlanTagOperCfgData.so" mib_ExtVlanTagOperCfgData.so -lomci_mib -l:libc.so.0
 solib "$F/lib/omci/mib_Dot1RateLimiter.so" mib_Dot1RateLimiter.so -lomci_mib -l:libc.so.0
 solib "$F/lib/features/internal/bdp_00000080.so" bdp_00000080.so -lomci_mib -l:libc.so.0
-# a kernel module as pf_rg.ko is: a relocatable object, a section per
+# a kernel module as pf_rg.ko and pf_rtk.ko are: a relocatable object, a section per
 # function, with relocations (the call and the global's address)
 printf 'extern int g; int h(int);\nint f(int x) { return h(x) + g; }\n' > "$D/ko.c"
-"$T-gcc" -c -O1 -fno-pic -mno-abicalls -ffunction-sections -o "$F/lib/modules/pf_rg.ko" "$D/ko.c"
+"$T-gcc" -c -O1 -fno-pic -mno-abicalls -ffunction-sections -o "$F/lib/modules/$MODULE.ko" "$D/ko.c"
 for f in lib/omci/me_b.so lib/modules/features/me_00100000.ko lib/modules/omcidrv.ko \
-	lib/modules/europa_drv.ko etc/scripts/rtkbosa.sh etc/scripts/insert_europa.sh \
+	lib/modules/europa_drv.ko etc/scripts/insert_europa.sh \
 	etc/omci_mib.cfg etc/omci_custom_opt.conf etc/version etc/buildtime; do
 	echo "fake $f" > "$F/$f"
 done
@@ -131,8 +145,8 @@ PY
 # it, as pf-rg-untag.patch does: a copy of .text.f, 8 bytes of code after
 # it ("jr ra; nop"), and the section header's sh_offset and sh_size.
 # rgbad.patch also overwrites a word a relocation writes.
-RG=lib/modules/pf_rg.ko
-python3 -I - "$F/$RG" "$D/patches/rg.patch" "$D/rgbad.patch" <<'PY'
+RG=lib/modules/$MODULE.ko
+python3 -I - "$F/$RG" "$D/patches/rg.patch" "$D/rgbad.patch" "$MODULE" <<'PY'
 import hashlib, struct, sys
 d = open(sys.argv[1], "rb").read()
 shoff, = struct.unpack_from(">I", d, 0x20)
@@ -147,9 +161,9 @@ to = (len(d) + 3) & ~3
 hdr = shoff + 40 * t + 16
 out = bytearray(d) + bytes(to - len(d)) + d[off:off + size] + bytes.fromhex("03e0000800000000")
 out[hdr:hdr + 8] = struct.pack(">II", to, size + 8)
-spec = ("in lib/modules/pf_rg.ko\nout lib/odi/pf_rg.ko\nmd5 %s\nsize %d\ncopy %d:%d:%d\n"
+spec = ("in lib/modules/%s.ko\nout lib/odi/%s.ko\nmd5 %s\nsize %d\ncopy %d:%d:%d\n"
         "offset %d\nold %s\nnew %s\noffset %d\nold 0000000000000000\nnew 03e0000800000000\n"
-        "proof_section .text.f\n" % (hashlib.md5(d).hexdigest(), len(out), off, size, to, hdr,
+        "proof_section .text.f\n" % (sys.argv[4], sys.argv[4], hashlib.md5(d).hexdigest(), len(out), off, size, to, hdr,
                                       d[hdr:hdr + 8].hex(), out[hdr:hdr + 8].hex(), to + size))
 open(sys.argv[2], "w").write(spec + "md5_out %s\n" % hashlib.md5(out).hexdigest())
 w = to + roff
@@ -177,22 +191,25 @@ else
 	cat "$D/ok.log" >&2; fail "assemble + check"
 fi
 tree=$D/rootfs.bin.tree
+# the shim and the stub for the 2IY3's rtkbosa
+if with_mib; then set -- "/etc/scripts/rtkbosa.sh" "/bin/mib -> odi" "/lib/libmib.so.0"; else set --; fi
 for want in "/bin/nv.real" "/bin/nv -> odi" "/etc/scripts/flash -> /bin/odi" \
 	"/.ssh/authorized_keys -> /var/run/odi/authorized_keys" "/etc/odi/authorized_keys" "/etc/odi/manifest" \
 	"/etc/passwd" "/bin/flash -> odi" "/dev/console" "/sbin -> bin" "/bin/sh -> busybox" \
 	"/bin/dropbear -> dropbearmulti" "/bin/scp -> dropbearmulti" "$SFTP_SERVER" "/etc/init.d/rcS" "/lib/omci/me_a.so" "/$EV" \
 	"/lib/odi/mib_ExtVlanTagOperCfgData.so" "/$RL" "/lib/odi/mib_Dot1RateLimiter.so" "/$RG" \
-	"/lib/odi/pf_rg.ko" "/bin/yash" "/usr/share/yash/completion/INIT" \
+	"/lib/odi/$MODULE.ko" "/bin/yash" "/usr/share/yash/completion/INIT" \
 	"/usr/share/yash/completion/odi" "/usr/share/yash/completion/cd" "/.yashrc" "/.yash_profile" \
-	"/etc/shells" "/etc/odi/passwd.safe" "/bin/rtkbosa" "/bin/europacli" "/etc/scripts/rtkbosa.sh" \
-	"/etc/scripts/insert_europa.sh" "/lib/modules/europa_drv.ko" "/bin/mib -> odi" "/lib/libmib.so.0"; do
+	"/etc/shells" "/etc/odi/passwd.safe" "/bin/rtkbosa" "/bin/europacli" \
+	"/etc/scripts/insert_europa.sh" "/lib/modules/europa_drv.ko" "$@"; do
 	if [ -f "$tree" ] && awk '{ $1 = ""; print substr($0, 2) }' "$tree" | grep -qxF "$want"; then
 		pass "has $want"
 	else
 		fail "has $want"
 	fi
 done
-for no in /bin/boa /bin/diag /bin/configd /home/httpd /lib/libmib.so; do
+if with_mib; then set --; else set -- /etc/scripts/rtkbosa.sh /bin/mib /lib/libmib.so.0; fi
+for no in /bin/boa /bin/diag /bin/configd /home/httpd /lib/libmib.so "$@"; do
 	if [ -f "$tree" ] && awk '{ print $2 }' "$tree" | grep -qx "$no"; then fail "lacks $no"; else pass "lacks $no"; fi
 done
 
@@ -230,23 +247,27 @@ else
 	fail "check-image ran the shells"
 fi
 
-# The laser tools are stock's to the byte, and rtkbosa.sh is run by odi
-# init with the shims it asks: mib gives the value alone, flash name=value.
+# The laser tools are stock's to the byte. The 2IY3's rtkbosa.sh is run by
+# odi init with the shims it asks: mib gives the value alone, flash
+# name=value.
 L=$D/l
 rm -rf "$L" && unsquashfs -n -d "$L" "$D/rootfs.bin" bin lib/modules lib/libmib.so.0 etc/scripts > /dev/null 2>&1 || true
-for f in bin/rtkbosa bin/europacli etc/scripts/rtkbosa.sh etc/scripts/insert_europa.sh lib/modules/europa_drv.ko; do
+if with_mib; then set -- etc/scripts/rtkbosa.sh; else set --; fi
+for f in bin/rtkbosa bin/europacli "$@" etc/scripts/insert_europa.sh lib/modules/europa_drv.ko; do
 	if cmp -s "$L/$f" "$F/$f"; then pass "$f is the dump's"; else fail "$f is the dump's"; fi
 done
-if [ "$(qemu-mips -0 mib "$L/bin/odi" get PON_MODE 2>&1)" = 1 ]; then pass "mib get PON_MODE"; else fail "mib get PON_MODE"; fi
 if [ "$(qemu-mips -0 flash "$L/bin/odi" get PON_MODE 2>&1)" = PON_MODE=1 ]; then
 	pass "flash get PON_MODE"
 else
 	fail "flash get PON_MODE"
 fi
-if [ "$(wc -c < "$L/lib/libmib.so.0")" -lt 2048 ] && ! cmp -s "$L/lib/libmib.so.0" "$F/lib/libmib.so"; then
-	pass "libmib.so.0 is the empty stub"
-else
-	fail "libmib.so.0 is the empty stub"
+if with_mib; then
+	if [ "$(qemu-mips -0 mib "$L/bin/odi" get PON_MODE 2>&1)" = 1 ]; then pass "mib get PON_MODE"; else fail "mib get PON_MODE"; fi
+	if [ "$(wc -c < "$L/lib/libmib.so.0")" -lt 2048 ] && ! cmp -s "$L/lib/libmib.so.0" "$F/lib/libmib.so"; then
+		pass "libmib.so.0 is the empty stub"
+	else
+		fail "libmib.so.0 is the empty stub"
+	fi
 fi
 
 # The patched copy has the new bytes; the stock library is untouched.
@@ -269,9 +290,9 @@ fi
 # and the stock module is untouched.
 secf() { "$T-readelf" -SW "$1" | sed -n 's/.* \.text\.f  *PROGBITS  *[0-9a-f]* \([0-9a-f]*\) \([0-9a-f]*\) .*/\1 \2/p'; }
 # shellcheck disable=SC2046 # two words (offset, size) each
-set -- $(secf "$F/$RG") $(secf "$P/lib/odi/pf_rg.ko")
+set -- $(secf "$F/$RG") $(secf "$P/lib/odi/$MODULE.ko")
 if [ $# -eq 4 ] && [ $((0x$4)) -eq $((0x$2 + 8)) ] && [ $((0x$3)) -gt $((0x$1)) ] &&
-	"$T-objdump" -d -j .text.f "$P/lib/odi/pf_rg.ko" | grep -q "^ *$(printf %x $((0x$2))):.*jr" &&
+	"$T-objdump" -d -j .text.f "$P/lib/odi/$MODULE.ko" | grep -q "^ *$(printf %x $((0x$2))):.*jr" &&
 	cmp -s "$P/$RG" "$F/$RG"; then
 	pass "a module's section moved and grown"
 else
@@ -357,24 +378,24 @@ done
 # A patch refuses a library that is not the one it is for: the real
 # patch on the fake library (md5), and one whose md5 matches but whose
 # bytes at the offset do not.
-if PATCHES=$MODEL_DIR/patches sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/md5.log" 2>&1; then
-	fail "patch on another build of the library rejected"
-elif grep -qF "$EV: md5 " "$D/md5.log" && grep -qF 'want 4476e9c85ba913fbdde74403dfff4c38' "$D/md5.log" &&
-	grep -qF 'patch ext-vlan-off.patch not applied' "$D/md5.log"; then
-	pass "patch on another build of the library rejected"
-else
-	cat "$D/md5.log" >&2; fail "patch on another build of the library rejected (for the right reason)"
-fi
+# otherlib <patch> <directory of patches>: the build stops at that patch,
+# with the library's name and the md5 the patch is for
+otherlib() {
+	lib=$(sed -n 's/^in  *//p' "$1") md5=$(sed -n 's/^md5  *//p' "$1") n=${1##*/}
+	if PATCHES=$2 sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/md5.log" 2>&1; then
+		fail "$n on another build of the library rejected"
+	elif [ -n "$md5" ] && grep -qF "$lib: md5 " "$D/md5.log" && grep -qF "want $md5" "$D/md5.log" &&
+		grep -qF "patch $n not applied" "$D/md5.log"; then
+		pass "$n on another build of the library rejected"
+	else
+		cat "$D/md5.log" >&2; fail "$n on another build of the library rejected (for the right reason)"
+	fi
+}
+for p in "$MODEL_DIR"/patches/*.patch; do break; done # the first one stops the build
+otherlib "$p" "$MODEL_DIR/patches"
 mkdir -p "$D/patches.rl"
 cp "$MODEL_DIR/patches/rate-limiter-pir.patch" "$D/patches.rl/"
-if PATCHES=$D/patches.rl sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/rl.log" 2>&1; then
-	fail "rate-limiter patch on another build of the library rejected"
-elif grep -qF "$RL: md5 " "$D/rl.log" && grep -qF 'want ecb4b0bcd979fa17d838f3323efa547b' "$D/rl.log" &&
-	grep -qF 'patch rate-limiter-pir.patch not applied' "$D/rl.log"; then
-	pass "rate-limiter patch on another build of the library rejected"
-else
-	cat "$D/rl.log" >&2; fail "rate-limiter patch on another build of the library rejected (for the right reason)"
-fi
+otherlib "$MODEL_DIR/patches/rate-limiter-pir.patch" "$D/patches.rl"
 mkdir -p "$D/patches.old"
 sed 's/^old .*/old 0000000000000000/' "$D/patches/ev.patch" > "$D/patches.old/ev.patch"
 if PATCHES=$D/patches.old sh "$A" "$D/dump.bin" "$D/keys" "$D/bad.bin" > "$D/old.log" 2>&1; then
@@ -538,19 +559,23 @@ done
 retree mib-stock cp "$F/lib/libmib.so" lib/libmib.so.0
 retree mib-fn cp "$D/mib-fn.so" lib/libmib.so.0
 retree mib-need cp "$D/mib-need.so" lib/libmib.so.0
-retree mib-name cp lib/libmib.so.0 lib/libmib.so
-retree mib-none rm lib/libmib.so.0
-retree mib-exe sh -c 'rm bin/mib; cp bin/omcicli bin/mib'
+retree mib-name cp "$D/mib-need.so" lib/libmib.so
+retree mib-exe sh -c 'rm -f bin/mib; cp bin/omcicli bin/mib'
 retree mib-link ln -sf nv.real bin/mib
-retree mib-gone rm bin/mib
 retree odd-elf cp bin/europacli bin/europa2
+if with_mib; then
+	retree mib-none rm lib/libmib.so.0
+	retree mib-gone rm bin/mib
+	set -- "mib-none:bin/rtkbosa: NEEDED libmib.so.0 missing" "mib-gone:/bin/mib: not a link to odi"
+else
+	set --
+fi
 for t in "mib-stock:must not ship: /lib/libmib.so.0 that is not the empty stub" \
 	"mib-fn:must not ship: /lib/libmib.so.0 that is not the empty stub" \
 	"mib-need:must not ship: /lib/libmib.so.0 that is not the empty stub" \
-	"mib-name:must not ship: /lib/libmib.so " "mib-none:bin/rtkbosa: NEEDED libmib.so.0 missing" \
+	"mib-name:must not ship: /lib/libmib.so " \
 	"mib-exe:must not ship: /bin/mib " "mib-link:must not ship: /bin/mib " \
-	"mib-gone:/bin/mib: not a link to odi" \
-	"odd-elf:bin/europa2: an ELF that is neither ours nor in the keep list"; do
+	"odd-elf:bin/europa2: an ELF that is neither ours nor in the keep list" "$@"; do
 	n=${t%%:*}; want=${t#*:}
 	if sh "$FW/scripts/check-image.sh" "$D/$n.bin" > "$D/$n.log" 2>&1; then
 		fail "image with a wrong mib or europa file ($n) rejected"
@@ -570,10 +595,10 @@ dumptamper() { # <out name> <command run in the dump tree>
 	(cd "$D/dt" && sh -c "$2")
 	mksquashfs "$D/dt" "$D/$1.bin" -comp lzma -b 262144 -all-root -noappend -quiet -no-progress
 }
-dumptamper changed 'echo tampered > etc/buildtime'
+dumptamper changed 'echo tampered > etc/omci_mib.cfg'
 if sh "$A" "$D/changed.bin" "$D/keys" "$D/bad.bin" > "$D/changed.log" 2>&1; then
 	fail "changed kept file rejected"
-elif grep -qF 'changed ./etc/buildtime' "$D/changed.log" &&
+elif grep -qF 'changed ./etc/omci_mib.cfg' "$D/changed.log" &&
 	grep -qF "the dump is not the recorded stock firmware for $MODEL: 1 file(s) differ" "$D/changed.log"; then
 	pass "changed kept file rejected"
 else

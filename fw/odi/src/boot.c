@@ -449,41 +449,48 @@ static int init_steps(const struct hw *h, FILE *o)
 	init_fails += dp_modules_start(h, safe, o);
 	init_fails += board_sfp_start(h, o);
 
-	/* Management, in stock startup's order: br0 with eth0.2 and its
-	 * MAC (402088..402294), dev_port_mapping (4022f8), the RG LAN
-	 * interface (402420), the gateway service ports (40243c), then the
-	 * address on br0 (4024a0). */
+	/* Management, in the order of the 2IY3's stock startup: br0 with
+	 * the LAN port's device (ODI_LAN_DEV, the model's) and its MAC
+	 * (402088..402294), dev_port_mapping (4022f8), the RG LAN interface
+	 * (402420), the gateway service ports (40243c), then the address on
+	 * br0 (4024a0). */
 	init_step_start(o, "management");
 	vlan = (int)cfg_int(c, K("management.vlan"));
-	/* br0's MAC onto eth0.2 first, before it joins br0. Linux 2.6.30's
+	/* br0's MAC onto its port first, before it joins br0. Linux 2.6.30's
 	 * bridge passes a unicast frame up to br0 only when its forwarding
 	 * database has a local entry for the destination, and local entries
 	 * come from the ports' own MACs alone (br_add_if); a MAC set on br0
-	 * itself gets none. eth0.2 otherwise keeps the driver's placeholder
+	 * itself gets none. The port otherwise keeps the driver's placeholder
 	 * MAC, so unicast to br0's MAC (ping, SSH) is flooded back out of
 	 * the bridge, never received; broadcasts still are. A failure is
 	 * counted and the bridge still made: broadcasts and the trap work. */
 	if (macp) {
-		if (h->set_mac(h->ctx, "eth0.2", macp, e, sizeof(e))) {
-			fprintf(o, "odi init:   eth0.2's MAC: %s; failed\n", e);
+		if (h->set_mac(h->ctx, ODI_LAN_DEV, macp, e, sizeof(e))) {
+			fprintf(o, "odi init:   " ODI_LAN_DEV "'s MAC: %s; failed\n", e);
 			init_fails++;
 		} else {
 			fprintf(o,
-				"odi init:   eth0.2's MAC %02x:%02x:%02x:%02x:%02x:%02x (br0's, so "
+				"odi init:   " ODI_LAN_DEV
+				"'s MAC %02x:%02x:%02x:%02x:%02x:%02x (br0's, so "
 				"the bridge receives unicast to it)\n",
 				macp[0], macp[1], macp[2], macp[3], macp[4], macp[5]);
 		}
 	}
-	if (h->bridge(h->ctx, "br0", "eth0.2", macp, e, sizeof(e))) {
+	if (h->bridge(h->ctx, "br0", ODI_LAN_DEV, macp, e, sizeof(e))) {
 		fprintf(o, "odi init:   br0: %s\n", e);
 		init_fails++;
 	} else {
 		init_fails += init_wproc(h, o, "/sys/class/net/br0/bridge/forward_delay", "0");
-		/* stock startup 4022a0..4022f8: "/bin/echo %d %s >" it with
+#ifdef ODI_LAN_MAP
+		/* the 2IY3's startup 4022a0..4022f8: "/bin/echo %d %s >" it with
 		 * RG_get_lan_phyPortId(0) (LAN port 0) and ELANVIF[0], libmib's
 		 * "eth0.2". libmib's "%d nas0" write is the WAN connection
-		 * start's (21dac), and odi makes no WAN interface. */
-		init_fails += init_wproc(h, o, "/proc/rtl8686gmac/dev_port_mapping", "0 eth0.2");
+		 * start's (21dac), and odi makes no WAN interface. eth0 has the
+		 * LAN port from the kernel's start, and the 2C3's stock maps
+		 * nothing (docs/models/dfp-34x-2c3/management.md). */
+		init_fails += init_wproc(h, o, "/proc/rtl8686gmac/dev_port_mapping",
+					 "0 " ODI_LAN_DEV);
+#endif
 		init_fails += dp_mgmt_start(h, c, vlan, macp, o);
 		init_fails += apply_mgmt(cfg_defaults(), c, vlan, h, o) != 0;
 	}

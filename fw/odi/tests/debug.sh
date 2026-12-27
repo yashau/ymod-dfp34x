@@ -27,6 +27,12 @@ trap "exit 1" HUP INT PIPE TERM # dash runs no EXIT trap for a signal
 export ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_LOG="$T/log" ODI_NO_TIMER=1
 export ODI_BAKED_KEYS="$T/baked_keys" ODI_FAKE_ROOT="$R" ODI_DEVLOG="$T/devlog" ODI_GUARD_TICK_MS=100
 fails=0 n=0
+# The model odi-host is built for (the Makefile sets them)
+: "${MODEL_DATAPATH:?run by make}"
+rg() { [ "$MODEL_DATAPATH" = rg ]; }
+# br0's port, the LAN port's device
+LAN=${MODEL_LAN_DEV:?run by make}
+if rg; then MODULE=/lib/modules/pf_rg.ko; else MODULE=/lib/modules/pf_rtk.ko; fi
 
 ok() { n=$((n + 1)); }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL: $*" >&2; }
@@ -63,8 +69,7 @@ wait_reboot() {
 }
 
 mkdir -p "$R/proc/net" "$R/etc" "$T/cfg"
-# the image's patched rate limiter, libomci_mib, pf_rg and omci_app
-# (board_2iy3.c): odi init mounts them
+# the image's patched files (board.h): odi init mounts those of its model
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" &&
 	echo patched >"$R/lib/odi/pf_rg.ko" && echo patched >"$R/lib/odi/libomci_mib.so" &&
 	echo patched >"$R/lib/odi/omci_app" &&
@@ -85,16 +90,21 @@ printf '[identity]\ngpon_sn = "ABCD12345678"\n' >"$T/cfg/odi.toml"
 : >"$T/cfg/dropbear_ed25519_host_key"
 
 if [ "${ODI_DEBUG_BUILD:-}" != 1 ]; then
-	# -- a normal build: no debug log, no debug command, RG as always
+	# -- a normal build: no debug log, no debug command, the forwarding
+	# engine as always
 	boot
 	mkdir -p "$D" && : >"$D/skip-rg" && echo off >"$D/trap-action"
 	run 0 init
-	has 'management trap: LAN port -> .* to the CPU (action 4)$' "$T/out"
+	if rg; then
+		has 'management trap: LAN port -> .* to the CPU (action 4)$' "$T/out"
+		has 'write /proc/rg/proc_to_pipe 1' "$T/log"
+	else
+		has 'switch ACL 2: LAN port, [0-9a-f:]*, to the CPU$' "$T/out"
+	fi
 	absent "$D/seq"
 	absent "$T/run/debug-boot"
 	lacks 'debug' "$T/out"
-	has 'insmod /lib/modules/pf_rg.ko' "$T/log"
-	has 'write /proc/rg/proc_to_pipe 1' "$T/log"
+	has "insmod $MODULE\$" "$T/log"
 	run 2 debug-log boot hello
 	run 2 debug-probe state
 	# nor the management ladder
@@ -137,7 +147,7 @@ has 'debug: odi init finished: init-done 0 (0 failures)' "$B1"
 wd=$(grep -n 'write /proc/watchdog/watchdog_flag 1' "$T/log" | head -n 1 | cut -d: -f1)
 mt=$(grep -n '^mount ' "$T/log" | head -n 1 | cut -d: -f1)
 if [ -n "$wd" ] && [ -n "$mt" ] && [ "$wd" -lt "$mt" ]; then ok; else bad "watchdog flag not before the mount ($wd, $mt)"; fi
-has 'insmod /lib/modules/pf_rg.ko' "$T/log"
+has "insmod $MODULE\$" "$T/log"
 
 # -- odi debug-log: text and stdin into boot-<n>.log (stamped), snapshots raw
 run 0 debug-log boot "rcS: odi init exit 0"
@@ -232,63 +242,95 @@ has '^storm lan uc=1/m13 umc=1/m13 mc=1/m13 bc=1/m13$' "$T/out"
 has '^storm cpu ' "$T/out"
 has '^meter 13 rate=1000 ifg=0 mode=pps$' "$T/out"
 has '^mib lan inU=1 inM=2 inB=3 outU=7 outM=8 outB=9 outD=6 drop=26 tpD=11$' "$T/out"
-# the bridge capture (report section D): PVIDs, VLANs 4009, 4001, 66 and
-# the LAN PVID, br0's MAC in the L2 table, RG storm control, its meters
-# (each once), the RG ACLs and interfaces, each walk stopping at the end
-has '^pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1 vlan-function=1$' "$T/out"
-has '^vlan 4009 member=9 untag=0 fid=1 rg ivl=1 member=9 untag=0$' "$T/out"
-has '^vlan 4001 ' "$T/out"
-has '^vlan 66 ' "$T/out"
-has '^vlan 1 member=9 untag=9 fid=1 rg ivl=1 member=9 untag=9$' "$T/out"
-# (br0's MAC: RG's static SVL entry on the CPU port, looked up in each
-# VLAN's FID, the one FID both share; odi adds no L2 entry)
-has '^l2 br0 vid 1 fid 1: port=3 flags=0x4 index=37$' "$T/out"
-has '^l2 br0 vid 4009 fid 1: port=3 flags=0x4 index=37$' "$T/out"
-lacks '^pin l2 \|^pin arp' "$T/out"
-FAKE_L2_GONE=1 run 0 debug-probe switch
-has '^l2 br0 vid 1 fid 1: miss (' "$T/out"
-has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$T/out"
-has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
-lacks '^rg-storm 2 ' "$T/out"
-c=$(grep -c '^rg-meter 30 rate=2000 pps ifg=1 bucket=16383$' "$T/out")
-if [ "$c" = 1 ]; then ok; else bad "rg-meter 30 printed $c times, want 1"; fi
-has '^rg-acl 0 weight=500 fields=0x0/0x81 ports=0x1 ethertype=0x0 dmac=00:e0:4c:86:70:01 action=4 qos=0x0 meter=0 sum=[0-9a-f]\{8\}$' "$T/out"
-lacks '^rg-acl [12] ' "$T/out"
-has '^rg-intf 0 vlan=4009 ports=0x19 untag=0x9 ivl=0 ip=192.168.1.1/255.255.255.0 mtu=1500$' "$T/out"
-lacks '^rg-intf 1 ' "$T/out"
+if rg; then
+	# the bridge capture (report section D): PVIDs, VLANs 4009, 4001, 66 and
+	# the LAN PVID, br0's MAC in the L2 table, RG storm control, its meters
+	# (each once), the RG ACLs and interfaces, each walk stopping at the end
+	has '^pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1 vlan-function=1$' "$T/out"
+	has '^vlan 4009 member=9 untag=0 fid=1 rg ivl=1 member=9 untag=0$' "$T/out"
+	has '^vlan 4001 ' "$T/out"
+	has '^vlan 66 ' "$T/out"
+	has '^vlan 1 member=9 untag=9 fid=1 rg ivl=1 member=9 untag=9$' "$T/out"
+	# (br0's MAC: RG's static SVL entry on the CPU port, looked up in each
+	# VLAN's FID, the one FID both share; odi adds no L2 entry)
+	has '^l2 br0 vid 1 fid 1: port=3 flags=0x4 index=37$' "$T/out"
+	has '^l2 br0 vid 4009 fid 1: port=3 flags=0x4 index=37$' "$T/out"
+	lacks '^pin l2 \|^pin arp' "$T/out"
+	FAKE_L2_GONE=1 run 0 debug-probe switch
+	has '^l2 br0 vid 1 fid 1: miss (' "$T/out"
+	has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$T/out"
+	has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
+	lacks '^rg-storm 2 ' "$T/out"
+	c=$(grep -c '^rg-meter 30 rate=2000 pps ifg=1 bucket=16383$' "$T/out")
+	if [ "$c" = 1 ]; then ok; else bad "rg-meter 30 printed $c times, want 1"; fi
+	has '^rg-acl 0 weight=500 fields=0x0/0x81 ports=0x1 ethertype=0x0 dmac=00:e0:4c:86:70:01 action=4 qos=0x0 meter=0 sum=[0-9a-f]\{8\}$' "$T/out"
+	lacks '^rg-acl [12] ' "$T/out"
+	has '^rg-intf 0 vlan=4009 ports=0x19 untag=0x9 ivl=0 ip=192.168.1.1/255.255.255.0 mtu=1500$' "$T/out"
+	lacks '^rg-intf 1 ' "$T/out"
+else
+	# the bridge capture: PVIDs and br0's MAC in the L2 table, from the
+	# switch alone
+	has '^pvid lan=0 cpu=0 vlan-function=0$' "$T/out"
+	has '^l2 br0: port=3 ' "$T/out"
+	has '^trap acl 2 [0-9a-f:]*: there$' "$T/out"
+	has '^trap acl 9 ARP for 192.168.1.1: there$' "$T/out"
+	FAKE_ACL_GONE=1 run 0 debug-probe switch
+	has '^trap acl 2 [0-9a-f:]*: gone$' "$T/out"
+	has '^trap acl 9 ARP for 192.168.1.1: gone$' "$T/out"
+	lacks '^rg-' "$T/out"
+	FAKE_L2_GONE=1 run 0 debug-probe switch
+	has '^l2 br0: miss (' "$T/out"
+fi
 has '^mib pon inU=' "$T/out"
 has '^mib cpu inU=' "$T/out"
 # the O5 capture's dump: the above, plus each port's VLAN ingress and ACL
 # state, both VLAN tables and every meter as runs, the switch ACLs in use
 run 0 debug-probe pon
 has '^storm lan uc=1/m13 ' "$T/out"
-has '^pvid lan=1 cpu=1 ' "$T/out"
-has '^rg-acl 0 weight=500 ' "$T/out"
-has '^port lan accept=0 igr-filter=1 acl=1$' "$T/out"
-has '^port cpu accept=0 igr-filter=1 acl=1$' "$T/out"
-has '^vlan 0: member=0x9 untag=0x0 fid=1$' "$T/out"
-has '^vlan 1: member=0x9 untag=0x9 fid=1$' "$T/out"
-has '^vlan 2-4095: member=0x9 untag=0x0 fid=1$' "$T/out"
-has '^rg-vlan 2-4095: ivl=1 member=0x9 untag=0x0$' "$T/out"
+if rg; then
+	has '^pvid lan=1 cpu=1 ' "$T/out"
+	has '^rg-acl 0 weight=500 ' "$T/out"
+	has '^port lan accept=0 igr-filter=1 acl=1$' "$T/out"
+	has '^port cpu accept=0 igr-filter=1 acl=1$' "$T/out"
+	has '^vlan 0: member=0x9 untag=0x0 fid=1$' "$T/out"
+	has '^vlan 1: member=0x9 untag=0x9 fid=1$' "$T/out"
+	has '^vlan 2-4095: member=0x9 untag=0x0 fid=1$' "$T/out"
+	has '^rg-vlan 2-4095: ivl=1 member=0x9 untag=0x0$' "$T/out"
+else
+	has '^pvid lan=0 cpu=0 ' "$T/out"
+	has '^port lan accept=0 igr-filter=0 acl=1$' "$T/out"
+	has '^port cpu accept=0 igr-filter=0 acl=1$' "$T/out"
+	has '^vlan 0-4095: member=0x0 untag=0x0 fid=0$' "$T/out"
+	# the kernel's entries and odi's two (the MAC, ARP)
+	has '^acl 1 template=0 ' "$T/out"
+	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 to=0x0$' "$T/out"
+	has '^acl 9 template=3 ports=0x1 fwd=1 act=3 to=0x0$' "$T/out"
+	has '^acl entries in use: 9 of 96 read$' "$T/out"
+	lacks '^rg-' "$T/out"
+fi
 has '^meter 0-15: rate=1000 ifg=0 mode=pps$' "$T/out"
-# RG's share meters only as far as the switch has them (each failed read
-# is a kernel log line on the stick), and none after one fails
-has '^rg-meter 0-15: rate=2000 ifg=1$' "$T/out"
-lacks '^rg-meter .*?(' "$T/out"
+if rg; then
+	# RG's share meters only as far as the switch has them (each failed read
+	# is a kernel log line on the stick), and none after one fails
+	has '^rg-meter 0-15: rate=2000 ifg=1$' "$T/out"
+	lacks '^rg-meter .*?(' "$T/out"
+fi
 export FAKE_METERS=40
 run 0 debug-probe pon
 unset FAKE_METERS
 has '^meter 0-39: rate=1000 ifg=0 mode=pps$' "$T/out"
-has '^rg-meter 0-31: rate=2000 ifg=1$' "$T/out"
-has '^rg-meter 32: ?(RT_ERR 0x1003); the rest not read$' "$T/out"
-lacks '^rg-meter 3[3-9]' "$T/out"
-has '^acl 0 template=0 ports=0x4 fwd=0 act=0 to=0x0$' "$T/out"
-has '^acl 95 template=0 ports=0x4 fwd=0 act=0 to=0x0$' "$T/out"
-lacks '^acl [0-9]* template=0 ports=0x1 ' "$T/out"
-has '^acl entries in use: 6 of 96 read$' "$T/out"
+if rg; then
+	has '^rg-meter 0-31: rate=2000 ifg=1$' "$T/out"
+	has '^rg-meter 32: ?(RT_ERR 0x1003); the rest not read$' "$T/out"
+	lacks '^rg-meter 3[3-9]' "$T/out"
+	has '^acl 0 template=0 ports=0x4 fwd=0 act=0 to=0x0$' "$T/out"
+	has '^acl 95 template=0 ports=0x4 fwd=0 act=0 to=0x0$' "$T/out"
+	lacks '^acl [0-9]* template=0 ports=0x1 ' "$T/out"
+	has '^acl entries in use: 6 of 96 read$' "$T/out"
+fi
 # the 1 s counters: one line; what is missing is "?"
 run 0 debug-probe counters
-has '^eth0.2 rx=? tx=? br0 rx=? tx=? lan in=6 out=24 drop=26 tpD=11 cpu in=[0-9]* out=[0-9]* icmp ?$' "$T/out"
+has '^'"$LAN"' rx=? tx=? br0 rx=? tx=? lan in=6 out=24 drop=26 tpD=11 cpu in=[0-9]* out=[0-9]* icmp ?$' "$T/out"
 mkdir -p "$R/sys/class/net/br0/statistics"
 echo 12 >"$R/sys/class/net/br0/statistics/rx_packets"
 echo 3 >"$R/sys/class/net/br0/statistics/tx_packets"
@@ -300,35 +342,46 @@ rm -rf "${R:?}/sys" "$R/proc/net/snmp"
 run 2 debug-probe
 run 2 debug-probe other
 
-# -- skip-rg: no /proc/rg writes, no RG calls (initParam_set, the ACLs and
-# their share meter, the LAN interface, the gateway service ports) and no
-# pf_rg.ko; omcidrv still loaded, br0 still up
-boot
-: >"$D/skip-rg"
-run 0 init
-has 'debug: skip-rg: no /proc/rg writes, no RG calls, no pf_rg.ko' "$D/boot-2.log"
-lacks 'pf_rg.ko' "$T/log"
-lacks '/proc/rg/' "$T/log"
-lacks '^rg ' "$T/log"
-lacks '^set 13253 ' "$T/log"
-has '^bridge br0 eth0.2' "$T/log"
-has 'insmod /lib/modules/omcidrv.ko' "$T/log"
-lacks 'management trap' "$T/out"
-# nor does the daemon look for the trap
-: >"$T/log"
-FAKE_RG_ACL_GONE=1 "$ODI" daemon --passes 30 >"$T/out" 2>&1 </dev/null
-lacks '^rg ' "$T/log"
-lacks 'management trap' "$T/out"
-# nor a live management.* apply, or its rollback
-run 0 set management.address 10.0.5.1/24
-: >"$T/log"
-run 0 config apply --confirm 5m
-has 'debug: skip-rg: the RG LAN interfaces left alone' "$T/out"
-has 'mgmt 10.0.5.1/24' "$T/log"
-run 0 config rollback
-lacks '^rg ' "$T/log"
-rm -f "$D/skip-rg"
+if rg; then
+	# -- skip-rg: no /proc/rg writes, no RG calls (initParam_set, the ACLs and
+	# their share meter, the LAN interface, the gateway service ports) and no
+	# pf_rg.ko; omcidrv still loaded, br0 still up
+	boot
+	: >"$D/skip-rg"
+	run 0 init
+	has 'debug: skip-rg: no /proc/rg writes, no RG calls, no pf_rg.ko' "$D/boot-2.log"
+	lacks 'pf_rg.ko' "$T/log"
+	lacks '/proc/rg/' "$T/log"
+	lacks '^rg ' "$T/log"
+	lacks '^set 13253 ' "$T/log"
+	has '^bridge br0 '"$LAN" "$T/log"
+	has 'insmod /lib/modules/omcidrv.ko' "$T/log"
+	lacks 'management trap' "$T/out"
+	# nor does the daemon look for the trap
+	: >"$T/log"
+	FAKE_RG_ACL_GONE=1 "$ODI" daemon --passes 30 >"$T/out" 2>&1 </dev/null
+	lacks '^rg ' "$T/log"
+	lacks 'management trap' "$T/out"
+	# nor a live management.* apply, or its rollback
+	run 0 set management.address 10.0.5.1/24
+	: >"$T/log"
+	run 0 config apply --confirm 5m
+	has 'debug: skip-rg: the RG LAN interfaces left alone' "$T/out"
+	has 'mgmt 10.0.5.1/24' "$T/log"
+	run 0 config rollback
+	lacks '^rg ' "$T/log"
+	rm -f "$D/skip-rg"
 
+else
+	# -- skip-rg is RG's: pf_rtk is loaded, and set up, whatever is there
+	boot
+	: >"$D/skip-rg"
+	run 0 init
+	has "insmod $MODULE\$" "$T/log"
+	has 'switch ACL 2: LAN port, [0-9a-f:]*, to the CPU$' "$T/out"
+	lacks 'skip-rg' "$T/out"
+	rm -f "$D/skip-rg"
+fi
 # -- the ring: boots 1..6, only the last four stay; the total cap holds
 i=3
 while [ $i -le 6 ]; do
@@ -496,21 +549,23 @@ wait_reboot
 has 'reboot: trial guard: odi init died before finishing at up' "$D/boot-9.log"
 lacks 'odi init finished' "$D/boot-9.log"
 
-# -- trap-action: the management trap's action, 2 or 4, or off
-boot
-echo 2 >"$D/trap-action"
-run 0 init
-has 'management trap: LAN port -> .* to the CPU (action 2)$' "$T/out"
-has "@4=00000081 @c=000001f4 .*@154=00000002" "$T/log"
-boot
-echo off >"$D/trap-action"
-: >"$T/log"
-run 0 init
-has 'management trap: off (odi-debug/trap-action)' "$T/out"
-has 'rtk_rg_aclFilterAndQos_add' "$T/log"
-lacks '@4=00000081 @c=000001f4' "$T/log"
-rm -f "$D/trap-action"
+if rg; then
+	# -- trap-action: the management trap's action, 2 or 4, or off
+	boot
+	echo 2 >"$D/trap-action"
+	run 0 init
+	has 'management trap: LAN port -> .* to the CPU (action 2)$' "$T/out"
+	has "@4=00000081 @c=000001f4 .*@154=00000002" "$T/log"
+	boot
+	echo off >"$D/trap-action"
+	: >"$T/log"
+	run 0 init
+	has 'management trap: off (odi-debug/trap-action)' "$T/out"
+	has 'rtk_rg_aclFilterAndQos_add' "$T/log"
+	lacks '@4=00000081 @c=000001f4' "$T/log"
+	rm -f "$D/trap-action"
 
+fi
 # -- after O5 the daemon notes each check's result in boot-<n>.log, the
 # same result at most every 300 s (an action every 60 s)
 boot
@@ -529,14 +584,28 @@ if [ "$c" = 1 ]; then ok; else bad "trap check noted $c times in 30 passes, want
 ODI_DNOTE_QUIET_S=2 ODI_DAEMON_TICK_MS=100 "$ODI" daemon --passes 55 >"$T/out" 2>&1 </dev/null
 has '\] daemon: check: the management trap is there (or off) ([2-9] checks in [2-9] s since the last line)$' "$B"
 # what the daemon did
-FAKE_TRAP_GONE=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
+export FAKE_TRAP_GONE=1
+if rg; then fail=FAKE_RG_FAIL=rtk_rg_aclFilterAndQos_add; else
+	export FAKE_ACL_GONE=1 fail=FAKE_SET_FAIL=10223 # rtk_acl_igrRuleEntry_add
+fi
+"$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
 has '\] daemon: the management trap is gone; added again$' "$B"
-FAKE_TRAP_GONE=1 FAKE_RG_FAIL=rtk_rg_aclFilterAndQos_add "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
+env "$fail" "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
+unset FAKE_TRAP_GONE FAKE_ACL_GONE
 has '\] daemon: the management trap is gone; not added again$' "$B"
 run 0 set switch.enforce_storm_control true
 run 0 config apply
 FAKE_STORM_OFF=1 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
 has '\] daemon: storm control: [0-9]* settings\{0,1\} changed; re-asserted$' "$B"
+if ! rg; then
+	# what pf_rtk lets the OLT undo: the storm meters and the host port
+	FAKE_METER_RATE=0 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
+	has '\] daemon: storm control: the engine cleared share meters; written again$' "$B"
+	# (locked after the daemon's own read as it starts)
+	FAKE_PORT_LOCKED=2 "$ODI" daemon --passes 10 >"$T/out" 2>&1 </dev/null
+	has '^odi daemon: the LAN port was off (the OLT locked the UNI): set again$' "$T/out"
+	has '\] daemon: the LAN port was off (the OLT locked the UNI): set again$' "$B"
+fi
 # before O5, nothing
 boot
 mkdir -p "$R/fake" && echo 3 >"$R/fake/pon_state"
@@ -596,33 +665,51 @@ has '\] ladder: not armed at O5+15 s: ' "$LB"
 # (with a VLAN 0, so that step 3 can be put in place)
 ladder 150 FAKE_MGMT=none FAKE_PON_AFTER=0 FAKE_RG_METER_ZERO=30 FAKE_VLAN0=1
 has 'ladder: step 1 rg-trap: rg trap present, nothing to change$' "$T/out"
-# (step 2: an RG ACL, LAN port and DMAC br0's MAC, weight 1000, trap
-# (2); RG answers index 2, after the trap (index 0; the fake's 1 is
-# empty). Its undo deletes that one alone: the trap stays. No raw switch
-# ACL: RG owns that table)
-has 'ladder: step 2 acl-trap: before rg acl none; after rg acl 2 present$' "$T/out"
-has '^rg rtk_rg_aclFilterAndQos_add @4=00000081 @c=000003e8 @10=00000001 @68=000000e0 @6c=4c867001 @118=0000ffff @11c=ffffffff @154=00000002$' "$T/log"
-has '^rg rtk_rg_aclFilterAndQos_del 2$' "$T/log"
-c=$(grep -c '^rg rtk_rg_aclFilterAndQos_del ' "$T/log")
-if [ "$c" = 1 ]; then ok; else bad "$c RG ACL deletes, want the ladder's one"; fi
-lacks '^acl ' "$T/log"
-has 'ladder: step 2 acl-trap undone: before rg acl 2 present; after rg acl 2 gone$' "$T/out"
-has 'ladder: step 3 vlan-off: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=0 pvid lan=0 cpu=0$' "$T/out"
-has 'ladder: step 3 vlan-off undone: before vlan-function=0 pvid lan=0 cpu=0; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
-has 'ladder: step 4 vlan-4009: before vlan 4009 member=0x9 untag=0x0; after vlan 4009 member=0x9 untag=0x1$' "$T/out"
-has 'ladder: step 4 vlan-4009 undone: before vlan 4009 member=0x9 untag=0x1; after vlan 4009 member=0x9 untag=0x0$' "$T/out"
-has 'ladder: step 5 pvid-4009: before pvid lan=1; after pvid lan=4009$' "$T/out"
-has 'ladder: step 5 pvid-4009 undone: before pvid lan=4009; after pvid lan=1$' "$T/out"
-has 'ladder: step 6 meters: before storm lan uc=1 umc=1 mc=1 bc=1; rg meters at 0: 30; after storm lan uc=0 umc=0 mc=0 bc=0; rg meters at 0: none$' "$T/out"
-has 'ladder: step 6 meters undone: before storm lan uc=0 umc=0 mc=0 bc=0; rg meters at 0: none; after storm lan uc=1 umc=1 mc=1 bc=1; rg meters at 0: 30$' "$T/out"
-has 'ladder: step 6 meters: 0 unicast to br0 in 15 s (none); icmp InEchos ?->? OutEchoReps ?->?; eth0.2 rx ?->? tx ?->?$' "$T/out"
+if rg; then
+	# (step 2: an RG ACL, LAN port and DMAC br0's MAC, weight 1000, trap
+	# (2); RG answers index 2, after the trap (index 0; the fake's 1 is
+	# empty). Its undo deletes that one alone: the trap stays. No raw switch
+	# ACL: RG owns that table)
+	has 'ladder: step 2 acl-trap: before rg acl none; after rg acl 2 present$' "$T/out"
+	has '^rg rtk_rg_aclFilterAndQos_add @4=00000081 @c=000003e8 @10=00000001 @68=000000e0 @6c=4c867001 @118=0000ffff @11c=ffffffff @154=00000002$' "$T/log"
+	has '^rg rtk_rg_aclFilterAndQos_del 2$' "$T/log"
+	c=$(grep -c '^rg rtk_rg_aclFilterAndQos_del ' "$T/log")
+	if [ "$c" = 1 ]; then ok; else bad "$c RG ACL deletes, want the ladder's one"; fi
+	lacks '^acl ' "$T/log"
+	has 'ladder: step 2 acl-trap undone: before rg acl 2 present; after rg acl 2 gone$' "$T/out"
+	has 'ladder: step 3 vlan-off: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=0 pvid lan=0 cpu=0$' "$T/out"
+	has 'ladder: step 3 vlan-off undone: before vlan-function=0 pvid lan=0 cpu=0; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
+	has 'ladder: step 4 vlan-4009: before vlan 4009 member=0x9 untag=0x0; after vlan 4009 member=0x9 untag=0x1$' "$T/out"
+	has 'ladder: step 4 vlan-4009 undone: before vlan 4009 member=0x9 untag=0x1; after vlan 4009 member=0x9 untag=0x0$' "$T/out"
+	has 'ladder: step 5 pvid-4009: before pvid lan=1; after pvid lan=4009$' "$T/out"
+	has 'ladder: step 5 pvid-4009 undone: before pvid lan=4009; after pvid lan=1$' "$T/out"
+	has 'ladder: step 6 meters: before storm lan uc=1 umc=1 mc=1 bc=1; rg meters at 0: 30; after storm lan uc=0 umc=0 mc=0 bc=0; rg meters at 0: none$' "$T/out"
+	has 'ladder: step 6 meters undone: before storm lan uc=0 umc=0 mc=0 bc=0; rg meters at 0: none; after storm lan uc=1 umc=1 mc=1 bc=1; rg meters at 0: 30$' "$T/out"
+else
+	# (step 2: switch ACL 0, LAN port and br0's MAC, ahead of the kernel's
+	# and odi's; its undo deletes that one alone. The bare switch has no
+	# VLAN for management: steps 3 to 5 change nothing)
+	has 'ladder: step 2 acl-trap: before rg acl none; after rg acl 0 present$' "$T/out"
+	has '^acl add 0 template 2 ports 0x1 act 3$' "$T/log"
+	has 'ladder: step 2 acl-trap undone: before rg acl 0 present; after rg acl 0 gone$' "$T/out"
+	if [ "$(grep '^acl del ' "$T/log")" = 'acl del 0' ]; then ok; else bad "ACL deletes: $(grep '^acl del ' "$T/log")"; fi
+	has 'ladder: step 3 vlan-off: vlan-function=0 pvid lan=0 cpu=0, nothing to change$' "$T/out"
+	has 'ladder: step 4 vlan-4009: does not apply to this engine, which has no LAN VLAN, nothing to change$' "$T/out"
+	has 'ladder: step 5 pvid-4009: does not apply to this engine, which has no LAN VLAN, nothing to change$' "$T/out"
+	lacks '^switch vlan\|^switch pvid' "$T/log"
+	has 'ladder: step 6 meters: before storm lan uc=1 umc=1 mc=1 bc=1; .*; after storm lan uc=0 umc=0 mc=0 bc=0; ' "$T/out"
+	has 'ladder: step 6 meters undone: before storm lan uc=0 umc=0 mc=0 bc=0; .*; after storm lan uc=1 umc=1 mc=1 bc=1; ' "$T/out"
+fi
+has 'ladder: step 6 meters: 0 unicast to br0 in 15 s (none); icmp InEchos ?->? OutEchoReps ?->?; '"$LAN"' rx ?->? tx ?->?$' "$T/out"
 has 'ladder: no step restored management; each was undone$' "$T/out"
 lacks 'restored management$' "$T/out"
-# step 3 turns the VLAN function off last, once both PVIDs took 0, and its
-# undo restores the PVIDs before turning it on
-grep '^switch vlan-function\|^switch pvid port [03] ' "$T/log" >"$T/order"
-if [ "$(tr '\n' '|' <"$T/order")" = "switch pvid port 0 0|switch pvid port 3 0|switch vlan-function 0|switch pvid port 0 1|switch pvid port 3 1|switch vlan-function 1|switch pvid port 0 4009|switch pvid port 0 1|" ]; then ok; else
-	bad "step 3's and 5's order: $(tr '\n' '|' <"$T/order")"
+if rg; then
+	# step 3 turns the VLAN function off last, once both PVIDs took 0, and its
+	# undo restores the PVIDs before turning it on
+	grep '^switch vlan-function\|^switch pvid port [03] ' "$T/log" >"$T/order"
+	if [ "$(tr '\n' '|' <"$T/order")" = "switch pvid port 0 0|switch pvid port 3 0|switch vlan-function 0|switch pvid port 0 1|switch pvid port 3 1|switch vlan-function 1|switch pvid port 0 4009|switch pvid port 0 1|" ]; then ok; else
+		bad "step 3's and 5's order: $(tr '\n' '|' <"$T/order")"
+	fi
 fi
 # the boot log has the lines too
 has '\] ladder: management lost at O5+15 s' "$LB"
@@ -630,17 +717,24 @@ has '\] ladder: step 6 meters undone: ' "$LB"
 has '\] ladder: no step restored management; each was undone$' "$LB"
 # every step undone, the management trap is still there
 run 0 debug-probe switch
-has '^rg-acl 0 weight=500 fields=0x0/0x81 ' "$T/out"
-# with the counters there: 1 s pings answered by the stack, eth0.2 moving
-mkdir -p "$R/proc/net" "$R/sys/class/net/eth0.2/statistics"
+if rg; then
+	has '^rg-acl 0 weight=500 fields=0x0/0x81 ' "$T/out"
+else
+	run 0 debug-probe pon
+	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 ' "$T/out"
+	lacks '^acl 0 ' "$T/out"
+fi
+# with the counters there: 1 s pings answered by the stack, br0's port moving
+mkdir -p "$R/proc/net" "$R/sys/class/net/$LAN/statistics"
 printf 'Icmp: InMsgs InEchos OutMsgs OutEchoReps\nIcmp: 5 3 5 3\n' >"$R/proc/net/snmp"
-echo 100 >"$R/sys/class/net/eth0.2/statistics/rx_packets"
-echo 50 >"$R/sys/class/net/eth0.2/statistics/tx_packets"
+echo 100 >"$R/sys/class/net/$LAN/statistics/rx_packets"
+echo 50 >"$R/sys/class/net/$LAN/statistics/tx_packets"
 ladder 40 FAKE_MGMT=none FAKE_PON_AFTER=0
-has 'ladder: step 2 acl-trap: 0 unicast to br0 in 15 s (none); icmp InEchos 3->3 OutEchoReps 3->3; eth0.2 rx 100->100 tx 50->50$' "$T/out"
+has 'ladder: step 2 acl-trap: 0 unicast to br0 in 15 s (none); icmp InEchos 3->3 OutEchoReps 3->3; '"$LAN"' rx 100->100 tx 50->50$' "$T/out"
 rm -rf "${R:?}/proc/net/snmp" "${R:?}/sys"
 # each step that brings management back stays, and ends the ladder
-for fix in acl:2 vlan-off:3 vlan-4009:4 pvid-4009:5 meters:6; do
+if rg; then fixes='acl:2 vlan-off:3 vlan-4009:4 pvid-4009:5 meters:6'; else fixes='acl:2 meters:6'; fi
+for fix in $fixes; do
 	s=${fix#*:} fix=${fix%:*}
 	# a boot each: the daemon's notes after O5 would fill one boot log
 	boot
@@ -655,25 +749,30 @@ for fix in acl:2 vlan-off:3 vlan-4009:4 pvid-4009:5 meters:6; do
 	lacks 'no step restored management' "$T/out"
 	has "\] ladder: step $s restored management$" "$LB"
 done
-# step 1: the RG trap gone (OMCI) and the daemon's own 3 re-adds failed:
-# the ladder adds it again, which brings management back
-ladder 400 FAKE_MGMT=trap FAKE_TRAP_GONE=1 FAKE_ACL_ADD_FAILS=3 FAKE_PON_AFTER=200
+# step 1: the trap gone (OMCI) and the daemon's own 3 re-adds failed: the
+# ladder adds it again, which brings management back. (On pf_rtk that is
+# two rules, both gone with the fake switch ladder() clears)
+adds=6
+if rg; then adds=3; fi
+ladder 400 FAKE_MGMT=trap FAKE_TRAP_GONE=1 FAKE_ACL_ADD_FAILS=$adds FAKE_PON_AFTER=200
 has 'the management trap did not stay after 3 tries' "$T/out"
 has 'ladder: step 1 rg-trap: before rg trap gone; after rg trap present$' "$T/out"
 has 'ladder: step 1 restored management$' "$T/out"
 has 'ladder: step 1 rg-trap: [1-9][0-9]* unicast to br0 in 15 s (resumed); ' "$T/out"
 lacks 'ladder: step 2 ' "$T/out"
-# a step that cannot be put in place says so, and the next one follows
-# (no VLAN 0, as RG's init leaves the switch: PVID 0 is refused, and the
-# VLAN function was never touched)
-ladder 160 FAKE_MGMT=vlan-4009 FAKE_PON_AFTER=0
-has 'ladder: step 3 vlan-off failed: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
-lacks '^switch vlan-function' "$T/log"
-has 'ladder: step 4 restored management$' "$T/out"
-# (the VLAN function's own set fails: the PVIDs go back)
-ladder 160 FAKE_MGMT=vlan-4009 FAKE_PON_AFTER=0 FAKE_SET_FAIL=12433 FAKE_VLAN0=1
-has 'ladder: step 3 vlan-off failed: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
-has 'ladder: step 4 restored management$' "$T/out"
+if rg; then
+	# a step that cannot be put in place says so, and the next one follows
+	# (no VLAN 0, as RG's init leaves the switch: PVID 0 is refused, and the
+	# VLAN function was never touched)
+	ladder 160 FAKE_MGMT=vlan-4009 FAKE_PON_AFTER=0
+	has 'ladder: step 3 vlan-off failed: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
+	lacks '^switch vlan-function' "$T/log"
+	has 'ladder: step 4 restored management$' "$T/out"
+	# (the VLAN function's own set fails: the PVIDs go back)
+	ladder 160 FAKE_MGMT=vlan-4009 FAKE_PON_AFTER=0 FAKE_SET_FAIL=12433 FAKE_VLAN0=1
+	has 'ladder: step 3 vlan-off failed: before vlan-function=1 pvid lan=1 cpu=1; after vlan-function=1 pvid lan=1 cpu=1$' "$T/out"
+	has 'ladder: step 4 restored management$' "$T/out"
+fi
 # pon-<n>.log: no ladder line makes one; once the O5 capture started it,
 # every ladder line goes there too, stamped (the boot log's rate limit
 # does not apply)
@@ -683,7 +782,7 @@ printf '== [250.00] pon dump +0 s\n' | "$ODI" debug-log pon >/dev/null 2>&1
 ladder 160 FAKE_MGMT=none FAKE_PON_AFTER=0 FAKE_VLAN0=1
 has '^== \[250.00\] pon dump +0 s$' "$LP"
 has '^\[ *[0-9.]*\] ladder: management lost at O5+15 s: ' "$LP"
-has '^\[ *[0-9.]*\] ladder: step 3 vlan-off undone: ' "$LP"
+has '^\[ *[0-9.]*\] ladder: step 6 meters undone: ' "$LP"
 has '^\[ *[0-9.]*\] ladder: no step restored management; each was undone$' "$LP"
 c=$(grep -c 'odi daemon: ladder: ' "$T/out")
 p=$(grep -c '\] ladder: ' "$LP")
@@ -697,7 +796,7 @@ has 'ladder: off (no odi-debug/ladder)$' "$T/out"
 c=$(grep -c 'ladder: ' "$T/out")
 if [ "$c" = 1 ]; then ok; else bad "$c ladder lines without odi-debug/ladder, want 1"; fi
 lacks '^switch ' "$T/log"
-lacks '^rg rtk_rg_aclFilterAndQos_add .*@c=000003e8 ' "$T/log"
+lacks '^rg rtk_rg_aclFilterAndQos_add .*@c=000003e8 \|^acl add 0 ' "$T/log"
 
 echo "debug.sh: $n checks, $fails failed"
 [ $fails -eq 0 ]

@@ -9,6 +9,10 @@ set -u
 [ $# -eq 1 ] && [ -x "$1" ] || { echo "usage: $0 path/to/odi-host" >&2; exit 2; }
 
 ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+# the model odi-host was built for: MODEL, or the default (fw/models/model.sh)
+FW=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=../../models/model.sh
+. "$FW/models/model.sh"
 IMAGE=prom/prometheus@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996 # v3.5.0
 PORT=${METRICS_PORT:-39191} PPORT=${PROM_PORT:-39193}
 T=$(mktemp -d "${TMPDIR:-.}/odi-metrics.XXXXXX") || exit 1
@@ -34,7 +38,7 @@ code() { # expected-status curl-args...
 start() { # toml-extra
 	[ -n "$dpid" ] && kill "$dpid" 2>/dev/null && wait "$dpid" 2>/dev/null
 	mkdir -p "$T/cfg" "$T/run" "$T/root/etc"
-	echo "V1.1.4-250620 --  Fri Jun 20 04:58:34 PM CST 2025" >"$T/root/etc/version"
+	echo "$MODEL_STOCK_VERSION --  Fri Jun 20 04:58:34 PM CST 2025" >"$T/root/etc/version"
 	printf '[identity]\ngpon_sn = "ABCD00000001"\n[metrics]\nenable = true\nport = %s\n%s' \
 		"$PORT" "$1" >"$T/cfg/odi.toml"
 	ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" ODI_DEVLOG="$T/devlog" \
@@ -69,7 +73,7 @@ has '^ymod_process_cpu_seconds_total{process="omci_app"} 33.45$' "$T/scrape"
 has '^ymod_process_open_fds{process="odi"} 12$' "$T/scrape"
 has '^ymod_reasserts_total{what="' "$T/scrape"
 if grep -q '^ymod_vlan_\(vid\|olt_vid\|fault\)' "$T/scrape"; then bad "a VLAN value before any was read"; else ok; fi
-has '^ymod_info{version="dev",stock_base="V1.1.4-250620",model="DFP-34X-2IY3"} 1$' "$T/scrape"
+has "^ymod_info{version=\"dev\",stock_base=\"$MODEL_STOCK_VERSION\",model=\"$MODEL_NAME\"} 1\$" "$T/scrape"
 # pull first: on a cold cache docker's "Unable to find image" and pull
 # progress go to stderr, which the capture below would read as warnings
 docker pull -q "$IMAGE" >/dev/null || bad "docker pull $IMAGE"

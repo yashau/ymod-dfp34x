@@ -419,7 +419,7 @@ both	proc	/proc/watchdog/watchdog_flag	a	system.watchdog	-	-	-	-	-	-	-
 both	proc	/proc/watchdog/kick_wdg_time	d	-	-	-	-	-	-	-	kernel default, stock never writes it; a wrong value reboot-loops the stick
 both	proc	/proc/watchdog/wdg_timeout	d	-	-	-	-	-	-	-	as kick_wdg_time
 both	proc	/proc/watchdog/registers	c	-	-	-	-	-	-	-	watchdog state
-both	proc	/proc/rtl8686gmac/dev_port_mapping	d	-	-	-	-	-	-	-	fixed: odi init writes "0 eth0.2"
+both	proc	/proc/rtl8686gmac/dev_port_mapping	d	-	-	-	-	-	-	-	fixed: odi init writes "0 eth0.2" on the 2IY3, nothing on the 2C3
 both	proc	/proc/power_flag	d	-	-	-	-	-	-	-	fixed: odi init writes 0 as startup does; LEDs only (2IY3 kernel 80007efc: 2 and 3 are the firmware upgrade's)
 both	proc	/proc/fiber_mode	d	-	-	-	-	-	-	-	PON_MODE 3 (fibre ethernet) only
 both	proc	/proc/load_default	d	-	-	-	-	-	-	-	factory reset trigger: gone deliberately

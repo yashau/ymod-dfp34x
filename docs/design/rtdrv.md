@@ -92,7 +92,8 @@ read](models.md#the-2c3-against-the-2iy3); the ones the design needs:
 | `rtusr_reg_address_set(addr, v)` | set | 12819 | 8 | address @0, value @4 |
 
 Ports on the switch: 0 = LAN (the SFP host side), 2 = PON, 3 = CPU. The CPU
-sees port 0 as `eth0.2` once it's mapped through `dev_port_mapping`.
+sees port 0 as `eth0`, or as `eth0.2` once it's mapped through
+`dev_port_mapping`.
 
 Enumerations read from `diag`'s parser:
 

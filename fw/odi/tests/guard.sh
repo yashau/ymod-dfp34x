@@ -98,8 +98,7 @@ frames() {
 }
 
 mkdir -p "$R/proc/net" "$R/etc" "$T/cfg"
-# the image's patched rate limiter, libomci_mib, pf_rg, omci_app and the
-# OLT-shell-hardening plugins (board_2iy3.c): odi init mounts them
+# the image's patched files (board.h): odi init mounts those of its model
 mkdir -p "$R/lib/odi" && echo patched >"$R/lib/odi/mib_Dot1RateLimiter.so" &&
 	echo patched >"$R/lib/odi/pf_rg.ko" && echo patched >"$R/lib/odi/libomci_mib.so" &&
 	echo patched >"$R/lib/odi/omci_app" &&
@@ -273,7 +272,7 @@ gedit 's/^armed=.*/armed=-1000/'
 wait_state rebooting
 has '^why=not healthy after 180 s: no unicast to br0 (link up, 3 other frames)$' "$T/run/trial-guard"
 has '^reboot' "$T/log"
-# unicast, but to another MAC (a bridge port's, as when eth0.2 and br0
+# unicast, but to another MAC (a bridge port's, as when the port and br0
 # differ): it doesn't count either
 boot
 daemon_up
@@ -401,7 +400,7 @@ for m in 4 6; do head -c 16384 /dev/zero >"$R/dev/mtd$m"; done
 for m in 5 7; do head -c 65536 /dev/zero >"$R/dev/mtd$m"; done
 head -c 65536 /dev/urandom >"$T/img"
 cat >"$T/img.manifest" <<EOF
-device = "dfp-34x-2iy3"
+device = "${MODEL_DEVICE:?run by make}"
 version = "v1"
 commit = "0123456789abcdef0123456789abcdef01234567"
 build_time = 1765000000

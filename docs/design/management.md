@@ -1,9 +1,12 @@
 # Management: br0
 
-The stick's own addresses are on `br0`, whose one port is `eth0.2`, the LAN
-port as the CPU sees it ([boot step 9](boot.md#new-boot-sequence)). How frames
-for them get from the switch to the CPU is the model's
-([2IY3](../models/dfp-34x-2iy3/management.md)).
+The stick's own addresses are on `br0`, whose one port is the LAN port as the
+CPU sees it ([boot step 9](boot.md#new-boot-sequence)), the device stock has
+there: `eth0.2` on the 2IY3 and below, [`eth0`](../models/dfp-34x-2c3/management.md#br0s-port)
+on the 2C3 (`MODEL_LAN_DEV` in `model.conf`). How frames for them get from
+the switch to the CPU is the model's
+([2IY3](../models/dfp-34x-2iy3/management.md),
+[2C3](../models/dfp-34x-2c3/management.md)).
 
 ## br0's port
 

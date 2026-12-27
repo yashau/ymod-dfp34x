@@ -1,6 +1,6 @@
 # Patched stock binaries (2C3)
 
-The 2C3 is not supported: no image can be built for it
+The 2C3 is not supported: its image is untested on hardware
 ([What differs between models](../../design/models.md)). These are the
 patches for its stock files (`V1.0-220923`), proven against them by the same
 checks as [the 2IY3's](../dfp-34x-2iy3/patches.md)

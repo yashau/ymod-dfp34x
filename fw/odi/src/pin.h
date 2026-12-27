@@ -1,10 +1,11 @@
-/* br0's port (docs/design/management.md, "br0's port"): eth0.2 kept in
- * br0. Stock omci_app's PPTP Ethernet UNI handler
- * (lib/omci/mib_EthUni.so, pptp_eth_uni_set_briIpInd) runs `brctl delif
- * br0 eth0.2` when the OLT sets the UNI's "Bridged or IP ind" to 0
- * (bridged), and `addif` only for 1 (IP router). br0 then has no port:
- * the stack still receives on eth0.2, but its replies go out of br0
- * into nothing. odi daemon adds it back within a pass (1 s).
+/* br0's port (docs/design/management.md, "br0's port"): the LAN port's
+ * device (ODI_LAN_DEV, the model's MODEL_LAN_DEV) kept in br0. Stock
+ * omci_app's PPTP Ethernet UNI handler (lib/omci/mib_EthUni.so,
+ * pptp_eth_uni_set_briIpInd) runs `brctl delif br0 eth0.2` when the OLT
+ * sets the UNI's "Bridged or IP ind" to 0 (bridged), and `addif` only
+ * for 1 (IP router). Where eth0.2 is the port, br0 then has none: the
+ * stack still receives on it, but its replies go out of br0 into
+ * nothing. odi daemon adds it back within a pass (1 s).
  *
  * odi adds nothing to the switch's L2 table and no ARP rule to RG for
  * management: RG already keeps br0's MAC as a static SVL entry in the
@@ -20,14 +21,11 @@
 
 #include "hw.h"
 
-/* br0's one port. */
-#define PIN_PORT "eth0.2"
-
-/* 1 when eth0.2 is a port of br0 (/sys/class/net/br0/brif/eth0.2). */
+/* 1 when it is a port of br0 (/sys/class/net/br0/brif/<port>). */
 int pin_port_present(long (*read_file)(void *, const char *, char *, unsigned long), void *ctx);
-/* One check of br0's port (odi daemon, every pass). When eth0.2 is not
- * a port of br0: br0's MAC goes back on eth0.2 if it differs (boot.c:
- * the bridge receives unicast only to its ports' MACs), eth0.2 is
+/* One check of br0's port (odi daemon, every pass). When it is not
+ * a port of br0: br0's MAC goes back on it if it differs (boot.c:
+ * the bridge receives unicast only to its ports' MACs), it is
  * added back with the bridge op, and it must then be promiscuous (the
  * kernel's br_add_if makes it so). 0 it was there, 1 added back (said
  * with the uptime at the 1st, 2nd, 4th... time, counted in the run
@@ -35,7 +33,7 @@ int pin_port_present(long (*read_file)(void *, const char *, char *, unsigned lo
  * failed: *fails goes up and the line is printed at the 1st, 2nd,
  * 4th... failure in a row. */
 int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails);
-/* eth0.2's re-adds since boot. */
+/* Its re-adds since boot. */
 int pin_port_readds(void);
 /* `odi probe`: br0's port ("pin br0 port eth0.2: ok (brport=yes
  * promisc=yes flags=0x1103, re-added 0 times)"). The debug

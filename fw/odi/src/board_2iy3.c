@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "board_patches.h"
 #include "boot.h"
 #include "rtdrv.h"
 #include "show.h"
@@ -122,29 +123,6 @@ void board_host_eeprom_lines(const struct hw_ro *h, int w, FILE *out)
  * The image carries patched copies (the model's patches/) under /lib/odi;
  * odi bind-mounts each over its stock file. /proc/mounts says which are. */
 
-/* Whether a file is bind-mounted over dir (/proc/mounts). */
-static int lib_mounted(const struct hw_ro *h, const char *dir)
-{
-	size_t len = strlen(dir);
-	char m[4096], *line, *next;
-	const char *f;
-	long n = h->read_file(h->ctx, "/proc/mounts", m, sizeof(m) - 1);
-
-	if (n <= 0)
-		return 0;
-	m[n] = 0;
-	/* "<device> <dir> <type> ...": the second field, whole */
-	for (line = m; *line; line = next) {
-		if ((next = strchr(line, '\n')))
-			*next++ = 0;
-		else
-			next = line + strlen(line);
-		if ((f = strchr(line, ' ')) && !strncmp(f + 1, dir, len) && f[1 + len] == ' ')
-			return 1;
-	}
-	return 0;
-}
-
 /* vlan.mode = pvid: the 2C3's handling of the OLT's Extended VLAN tagging
  * ME (171) on the 2IY3.
  *
@@ -225,60 +203,6 @@ static void ev_state(const struct hw_ro *h, const struct cfg *c, FILE *out)
 	fprintf(out, "\n");
 }
 
-/* Mount a patched copy over the stock file unless it is, logging it on o
- * after pfx as "<what>: ...". 0, or -1 when that failed. */
-static int patch_sync(const struct hw *h, const char *stock, const char *patched, const char *what,
-		      const char *stock_effect, const char *effect, const char *pfx, FILE *o)
-{
-	struct hw_ro r = hw_readonly(h);
-	char b[4];
-	int rc;
-
-	if (lib_mounted(&r, stock))
-		return 0;
-	if (h->read_file(h->ctx, patched, b, sizeof(b)) <= 0) {
-		fprintf(o, "%s%s: %s is not in the image: %s\n", pfx, what, patched, stock_effect);
-		return -1;
-	}
-	if ((rc = h->bind_mount(h->ctx, patched, stock))) {
-		fprintf(o, "%s%s: mounting %s over %s: %s\n", pfx, what, patched, stock,
-			strerror(-rc));
-		return -1;
-	}
-	fprintf(o, "%s%s: %s mounted over %s: %s\n", pfx, what, patched, stock, effect);
-	return 0;
-}
-
-/* Every vlan.mode: the OLT's Dot1RateLimiter (ME 298) as the OLT asks.
- *
- * Stock mib_Dot1RateLimiter.so passes each Traffic Descriptor's (ME 280)
- * CIR as the meter rate and its CBS as the bucket, and never reads PIR
- * or PBS; pf_rg makes CIR * 8 / 1024 kbps share meters of them and binds
- * the LAN port's unknown-unicast, broadcast and multicast storm control
- * to them. An OLT that sets only PIR (Calix: PIR 3000 bytes/s) gets
- * 0 kbps meters that drop every broadcast from the router (PPPoE PADI,
- * DHCP, ARP). G.988 takes a PIR below the CIR as the CIR, so the limit
- * the OLT asks for is max(CIR, PIR). The image carries a copy patched to
- * pass max(CIR,PIR) and max(CBS,PBS), or RG's default bucket 0x3fff
- * when the OLT gives no burst (fw/models/dfp-34x-2iy3/patches/rate-limiter-pir.patch);
- * odi bind-mounts it over the stock library before omci_app starts. */
-#define RL_STOCK "/lib/omci/mib_Dot1RateLimiter.so"
-#define RL_PATCHED "/lib/odi/mib_Dot1RateLimiter.so"
-
-static int rl_sync(const struct hw *h, const char *pfx, FILE *o)
-{
-	return patch_sync(h, RL_STOCK, RL_PATCHED, "omci rate limiter",
-			  "the OLT's rate limits use CIR alone (0 kbps when it sets only PIR)",
-			  "the OLT's rate limits use max(CIR,PIR)", pfx, o);
-}
-
-static void rl_state(const struct hw_ro *h, FILE *out)
-{
-	fprintf(out, "%s\n",
-		lib_mounted(h, RL_STOCK) ? "max(CIR,PIR) (patched)"
-					 : "CIR (stock; 0 kbps when the OLT sets only PIR)");
-}
-
 /* Every vlan.mode: VLAN untag sets as the OLT's rules ask.
  *
  * pf_rg's omci_MaintainVlanTable works out, per VID, the ports that are
@@ -339,61 +263,6 @@ static void lm_state(const struct hw_ro *h, FILE *out)
 		lib_mounted(h, LM_STOCK)
 		    ? "patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)"
 		    : "stock (UNI join sets CIR alone; pvid downstream keeps the tag)");
-}
-
-/* Every vlan.mode: omci_app without its clock write
- * (fw/models/dfp-34x-2iy3/patches/omci-no-settime.patch). Its handler of G.988's
- * Synchronize time (message type 24, OMCI_OnSync) takes the OLT's year,
- * month, day, hour, minute and second, which carry no time zone, as UTC
- * (mktime with no TZ) and sets the system clock with them: an OLT that
- * sends its local time moves the clock by its UTC offset. The copy skips
- * the clock_settime call and still answers as stock does after a set (PM
- * interval sync, "synchronized" flag); the clock stays odi's (odi.clock,
- * NTP). odi bind-mounts it over the stock binary before omci_app starts
- * (not in safe mode, which starts no omci_app). */
-#define OA_STOCK "/bin/omci_app"
-#define OA_PATCHED "/lib/odi/omci_app"
-
-static int oa_sync(const struct hw *h, const char *pfx, FILE *o)
-{
-	return patch_sync(h, OA_STOCK, OA_PATCHED, "omci_app",
-			  "the OLT's Synchronize time sets the clock, taken as UTC",
-			  "the OLT's Synchronize time never sets the clock", pfx, o);
-}
-
-static void oa_state(const struct hw_ro *h, FILE *out)
-{
-	fprintf(out, "%s\n",
-		lib_mounted(h, OA_STOCK)
-		    ? "ignored (patched: the OLT's Synchronize time never sets the clock)"
-		    : "stock (the OLT's Synchronize time sets the clock, taken as UTC)");
-}
-
-/* Every vlan.mode: the OLT cannot run a shell command as root through the
- * ONU Remote Debug ME, class 158
- * (fw/models/dfp-34x-2iy3/patches/olt-no-remote-cmd.patch). Stock
- * mib_OnuRemoteDbg.so hands the Command attribute the OLT sets straight to
- * popen and runs it as root. The copy turns that Set into a no-op that
- * answers the OLT (success) without running anything; the ME stays in the
- * MIB, so an OLT MIB audit still finds class 158. odi bind-mounts it over
- * the stock plugin before omci_app starts (not in safe mode, which starts
- * no omci_app). */
-#define ORD_STOCK "/lib/omci/mib_OnuRemoteDbg.so"
-#define ORD_PATCHED "/lib/odi/mib_OnuRemoteDbg.so"
-
-static int ord_sync(const struct hw *h, const char *pfx, FILE *o)
-{
-	return patch_sync(h, ORD_STOCK, ORD_PATCHED, "omci remote-dbg",
-			  "the OLT can run a shell command through the ONU Remote Debug ME",
-			  "the OLT's ONU Remote Debug command runs nothing", pfx, o);
-}
-
-static void ord_state(const struct hw_ro *h, FILE *out)
-{
-	fprintf(out, "%s\n",
-		lib_mounted(h, ORD_STOCK)
-		    ? "no shell (patched: the OLT's ONU Remote Debug command runs nothing)"
-		    : "stock (the OLT can run a shell command through the ONU Remote Debug ME)");
 }
 
 /* Every vlan.mode: the OLT cannot write flash through the HSQ Default ME's
@@ -493,67 +362,4 @@ void board_laser_driver(const struct hw *h, enum laser_point at, FILE *o)
 
 /* ---- stock startup's writes after omci_app ---- */
 
-/* Stock startup's PON LED spec, the step just before the laser pins on
- * both sticks: main calls startPON (2IY3 402c98, 2C3 402f70) right
- * after startDaemon, and startPON (2IY3 4019bc, 2C3 402b00) does
- * mib_get(PON_LED_SPEC) and rtk_pon_led_SpecType_set(value) (2IY3
- * 401a44, 2C3 402bc0). PON_LED_SPEC (MIB id 806) defaults to 0 in both
- * sticks' configd key table, and neither image's default XML overrides
- * it, so 0 is stock's value; odi offers no key for it. The chip's PON
- * LED outputs may be wired to SFP pins (LOS), so the write is made as
- * stock makes it. Stock prints a failure and carries on; odi logs it
- * and counts it for the trial guard, as for any step. */
-#define PON_LED_SPEC_STOCK 0
-
-int board_pon_led(const struct hw *h, FILE *o)
-{
-	uint8_t buf[RT_BUF_MAX];
-	char e[48];
-	int rc;
-
-	init_step_start(o, "PON LED");
-	rt_enc_pon_led_set(buf, PON_LED_SPEC_STOCK);
-	if (!(rc = rt_do_set(&h->rt, RT_PON_LED_SET, buf)))
-		return 0;
-	fprintf(o, "odi init:   rtk_pon_led_SpecType_set %d failed: %s\n", PON_LED_SPEC_STOCK,
-		rt_strerr(rc, e, sizeof(e)));
-	return 1;
-}
-
-/* Stock startup's two laser pin writes, made the same way, at the same
- * point, on both sticks (docs/design/decisions.md, decision 17). After
- * startELan succeeds, /bin/startup (run from rc32, once omci_app is up)
- * does system("diag debug gpio set pin %d databit 0") for pin 0, then
- * pin 13: 2IY3 402cb8 (a2 = 0) and 402cdc (a2 = 13), 2C3 402fa0 and
- * 402fe8, format string at 0x3a54 / 0x3cb8. That diag command (2C3
- * handler 539d9c) checks pin < 72 and value < 2 and makes one call,
- * rtk_gpio_databit_set(pin, value). Pins 13 and 0 are the laser's TX
- * disable and TX power (insert_europa.sh: TXDIS_PIN=13 TXPWR_PIN=0).
- * The 2IY3's kernel drives pin 13 to 0 itself when pf_rg.ko loads
- * (8018a9a8..8018a9d0) but never touches pin 0, so a failed write may
- * leave the laser off and the PON short of O5: loud on the console,
- * the kernel log at KERN_CRIT, and a failure for the trial guard. */
-int board_laser_pins(const struct hw *h, FILE *o)
-{
-	static const int pins[] = { 0, 13 };
-	uint8_t buf[RT_BUF_MAX];
-	char e[48], line[160], kmsg[176];
-	unsigned k;
-	int rc, fails = 0;
-
-	init_step_start(o, "laser pins");
-	for (k = 0; k < sizeof(pins) / sizeof(pins[0]); k++) {
-		rt_enc_gpio_data_set(buf, pins[k], 0);
-		if (!(rc = rt_do_set(&h->rt, RT_GPIO_DATA_SET, buf)))
-			continue;
-		snprintf(line, sizeof(line),
-			 "rtk_gpio_databit_set pin %d databit 0 failed: %s; the laser may stay "
-			 "off and the PON short of O5",
-			 pins[k], rt_strerr(rc, e, sizeof(e)));
-		fprintf(o, "odi init:   CRIT: %s\n", line);
-		snprintf(kmsg, sizeof(kmsg), "<2>odi: %s\n", line);
-		(void)h->write_proc(h->ctx, "/dev/kmsg", kmsg);
-		fails++;
-	}
-	return fails != 0;
-}
+#include "board_startup.h"

@@ -8,6 +8,8 @@ set -u
 ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 T=$(mktemp -d "${TMPDIR:-.}/odi-attn.XXXXXX") || exit 1
 R=$T/root
+# br0's port, the LAN port's device
+LAN=${MODEL_LAN_DEV:?run by make}
 dpid=
 trap '[ -z "$dpid" ] || kill "$dpid" 2>/dev/null; rm -rf "$T"' EXIT
 trap "exit 1" HUP INT PIPE TERM # dash runs no EXIT trap for a signal
@@ -71,6 +73,7 @@ reboot() { rm -rf "${T:?}/run" "$R/fake/clock" "$R/proc/mounts"; : >"$T/log"; }
 bank() { echo "console=ttyS0,57600 root=31:$1 rootfstype=squashfs" >"$R/proc/cmdline"; }
 
 mkdir -p "$R/proc" "$R/etc" "$R/dev" "$R/lib/odi" "$R/fake" "$T/cfg"
+# the patched files of every model (board.h)
 for f in mib_ExtVlanTagOperCfgData.so mib_Dot1RateLimiter.so pf_rg.ko libomci_mib.so omci_app \
 	mib_OnuRemoteDbg.so mib_hsq_default.so; do
 	echo patched >"$R/lib/odi/$f"
@@ -206,7 +209,7 @@ down
 head -c 40000 /dev/urandom >"$T/img"
 cat >"$T/img.manifest" <<EOF
 # odi image manifest
-device = "dfp-34x-2iy3"
+device = "${MODEL_DEVICE:?run by make}"
 version = "v1.2-3-gabcdef0"
 commit = "0123456789abcdef0123456789abcdef01234567"
 build_time = 1765000000
@@ -320,7 +323,7 @@ rm "$R/fake/sw_tryactive"
 
 # -- a step of odi init that failed: named, needs a reboot
 reboot
-mv "$R/lib/odi/pf_rg.ko" "$T/pf_rg.ko"
+mv "$R/lib/odi/omci_app" "$T/omci_app"
 run 1 init
 up
 says 'rebootNeeded@1187710599 reason="init" need="required"'
@@ -330,7 +333,7 @@ has "^REBOOT REQUIRED: odi init failed at: $(cat "$T/steps");" "$T/d"
 run 0 show status
 has '^reboot      required: odi init failed at: ' "$T/out"
 down
-mv "$T/pf_rg.ko" "$R/lib/odi/pf_rg.ko"
+mv "$T/omci_app" "$R/lib/odi/omci_app"
 
 # -- no serial: not a failure that a reboot mends
 reboot
@@ -363,7 +366,9 @@ down
 # -- what the daemon cannot put back
 reboot
 run 0 init
-FAKE_RG_ACL_GONE=1 up
+export FAKE_RG_ACL_GONE=1 FAKE_ACL_GONE=1 # RG's, pf_rtk's
+up
+unset FAKE_RG_ACL_GONE FAKE_ACL_GONE
 says 'rebootNeeded@1187710599 reason="mgmtTrap" need="required"'
 down
 reboot
@@ -371,7 +376,7 @@ run 0 init
 : >"$R/fake/brport-gone"
 FAKE_ADDIF_FAIL=1 up
 says 'problem@1187710599 reason="br0Port"'
-has '^FAULT: eth0.2 is not a port of br0 and cannot be added back: ' "$T/d"
+has '^FAULT: '"$LAN"' is not a port of br0 and cannot be added back: ' "$T/d"
 down
 rm -f "$R/fake/brport-gone"
 

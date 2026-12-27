@@ -85,10 +85,10 @@ In order:
    `runlansds.sh` does: the kernel copies the laser chip's EEPROM for the host
    and goes on reading the chip, so not before the laser step; don't start
    `sfpapp` ([SFP emulation](../models/dfp-34x-2iy3/serdes.md#sfp-emulation)).
-9. **Management.** `br0` with `eth0.2`, MAC from `identity.mac` (`auto`: the
-   stock XML's `ELAN_MAC_ADDR`, else the kernel's), set on `eth0.2` too before
-   it joins `br0` (down and up around the change), forward delay 0. The port's
-   MAC is what matters: the 2.6.30 kernel's bridge (2IY3 addresses) passes a
+9. **Management.** `br0` with the LAN port (`eth0.2`; the 2C3: `eth0`), MAC
+   from `identity.mac` (`auto`: the stock XML's `ELAN_MAC_ADDR`, else the
+   kernel's), set on the port too before it joins `br0` (down and up around the
+   change), forward delay 0. The port's MAC is what matters: the 2.6.30 kernel's bridge (2IY3 addresses) passes a
    unicast frame up to `br0` only when its forwarding table has a local entry
    for the destination (80340e60..80340e80), and it makes local entries from
    its ports' MACs alone (803401ac, 8033ea40), not from a MAC set on `br0`
@@ -99,9 +99,9 @@ In order:
    the bridge is still made. How stock avoids this is not known (its `startup`
    sets the MAC on `br0` only, before `addif`, and nothing in the kernel copies
    it to the port): `ifconfig eth0.2` on the stock bank would show which MAC
-   the port has. Then `0 eth0.2` into `/proc/rtl8686gmac/dev_port_mapping`; on
-   the 2IY3 an RG LAN interface for each management address, the gateway
-   service ports and the management trap ([RG
+   the port has. Then, on the 2IY3, `0 eth0.2` into
+   `/proc/rtl8686gmac/dev_port_mapping`, an RG LAN interface for each
+   management address, the gateway service ports and the management trap ([RG
    init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface));
    `management.address` on `br0`, or on `br0.<vid>` if `management.vlan` is
    set, and each of `management.extra_addresses` on the untagged alias

@@ -5,6 +5,7 @@
 #include "apply.h"
 #include "boot.h"
 #include "datapath.h"
+#include "dp_rtk.h"
 #include "dp_rtk_calls.h"
 #include "events.h"
 #include "pin.h"
@@ -180,7 +181,11 @@ static int lan_acl_on(const struct hw *h, const char *pfx, FILE *o)
 			return 0;
 		rtk_enc_acl_state_set(buf, RT_PORT_LAN, 1);
 		if (!(rc = rtk_do_set(&h->rt, RTK_ACL_STATE_SET, buf))) {
-			fprintf(o, "%sthe LAN port's switch ACL was off: on again\n", pfx);
+			fprintf(
+			    o,
+			    "%sthe LAN port's switch ACL was off, and the management trap with it: "
+			    "on again\n",
+			    pfx);
 			return 1;
 		}
 	}
@@ -310,6 +315,7 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 	static const char pfx[] = "odi daemon: ";
 	int r = lan_acl_on(h, pfx, o), saved = 0, bad = r < 0, valid;
 	struct slots s;
+	char what[64];
 	unsigned x;
 
 	slots_load(&s);
@@ -318,6 +324,12 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 
 		if (there > 0)
 			continue;
+		if (!there)
+			fprintf(
+			    o,
+			    "%sthe management trap is gone from the switch's ACL (%s); adding it "
+			    "again\n",
+			    pfx, rule_str(&s.s[x].rule, what, sizeof(what)));
 		if (there < 0 || slot_put(h, &s.s[x], pfx, o))
 			bad = 1;
 		else
@@ -326,6 +338,26 @@ int dp_mgmt_check(const struct hw *h, FILE *o)
 	if (saved)
 		bad |= slots_save(&s, pfx, o);
 	return bad ? -1 : r > 0 || saved;
+}
+
+void rtk_traps(const struct hw_ro *h, FILE *out)
+{
+	struct slots s;
+	char what[64];
+	unsigned x;
+	int valid;
+
+	slots_load(&s);
+	for (x = 0; x < s.n; x++) {
+		int there = slot_look(&h->rt, &s.s[x], &valid);
+
+		fprintf(out, "trap acl %u %s: %s\n", s.s[x].index,
+			rule_str(&s.s[x].rule, what, sizeof(what)),
+			there > 0   ? "there"
+			: there < 0 ? "?"
+			: valid     ? "another rule"
+				    : "gone");
+	}
 }
 
 #ifdef ODI_DEBUG

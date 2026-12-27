@@ -45,7 +45,7 @@ cp "$T/erased" "$R/dev/mtd5"
 manifest() { # <version>
 	cat <<EOF
 # odi image manifest (fw/scripts/assemble-rootfs.sh)
-device = "dfp-34x-2iy3"
+device = "${MODEL_DEVICE:?run by make}"
 version = "$1"
 commit = "0123456789abcdef0123456789abcdef01234567"
 build_time = 1765000000
@@ -54,7 +54,7 @@ EOF
 }
 manifest 0.1.0+g0123456789ab >"$T/own"
 manifest 0.1.0-debug+gba9876543210 >"$T/other"
-STOCK='V1.1.4-250620 --  Fri Jun 20 04:58:34 PM CST 2025'
+STOCK="$MODEL_STOCK_VERSION --  Fri Jun 20 04:58:34 PM CST 2025"
 mkbank() { out=$1; shift; python3 -I "$HERE/mkbank.py" "$out" size=$SIZE "$@" || bad "mkbank $*"; }
 OWN='0: yMod 0.1.0+g0123456789ab (running, committed)'
 
@@ -74,7 +74,7 @@ for how in "" raw=1 nofrag=1 ext=1 noend=1 fill=600 "fill=600 ext=1 nofrag=1"; d
 	# shellcheck disable=SC2086 # options, split on purpose
 	holds 'yMod 0.1.0-debug+gba9876543210' manifest="$T/other" version="$STOCK" $how
 	# shellcheck disable=SC2086
-	holds 'stock V1.1.4-250620' version="$STOCK" $how
+	holds "stock $MODEL_STOCK_VERSION" version="$STOCK" $how
 done
 holds 'unknown firmware'
 # an odi image whose manifest is missing or broken is not stock
@@ -133,8 +133,8 @@ has '^olt version V1$' "$T/out" # U-Boot's sw_version0
 cp "$T/old" "$R/dev/mtd5"
 echo "console=ttyS0 root=31:7" >"$R/proc/cmdline"
 run 0 show
-has '^banks       0: stock V1.1.4-250620 (committed); 1: yMod 0.1.0+g0123456789ab (running)$' "$T/out"
-has '^olt version V1.1.4-250620$' "$T/out" # sw_version1 is unset: stock's
+has "^banks       0: stock $MODEL_STOCK_VERSION (committed); 1: yMod 0.1.0+g0123456789ab (running)\$" "$T/out"
+has "^olt version $MODEL_STOCK_VERSION\$" "$T/out" # sw_version1 is unset: stock's
 FAKE_COMMIT=x run 0 show
 has '1: yMod 0.1.0+g0123456789ab (running); no bank committed$' "$T/out"
 printf '[omci]\nolt_mode = "huawei"\n' >"$T/cfg/odi.toml"

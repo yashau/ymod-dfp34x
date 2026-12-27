@@ -60,15 +60,15 @@ int pin_port_present(long (*read_file)(void *, const char *, char *, unsigned lo
 {
 	char b[16];
 
-	return read_file(ctx, "/sys/class/net/br0/brif/" PIN_PORT "/port_no", b, sizeof(b)) > 0;
+	return read_file(ctx, "/sys/class/net/br0/brif/" ODI_LAN_DEV "/port_no", b, sizeof(b)) > 0;
 }
 
-/* eth0.2's interface flags (sysfs, "0x1103"): 0 and *fl, or -1. */
+/* The port's interface flags (sysfs, "0x1103"): 0 and *fl, or -1. */
 static int port_flags(long (*read_file)(void *, const char *, char *, unsigned long), void *ctx,
 		      unsigned long *fl)
 {
 	char b[24], *end;
-	long n = read_file(ctx, "/sys/class/net/" PIN_PORT "/flags", b, sizeof(b) - 1);
+	long n = read_file(ctx, "/sys/class/net/" ODI_LAN_DEV "/flags", b, sizeof(b) - 1);
 
 	if (n <= 0)
 		return -1;
@@ -77,8 +77,8 @@ static int port_flags(long (*read_file)(void *, const char *, char *, unsigned l
 	return end == b ? -1 : 0;
 }
 
-/* eth0.2's part in br0 in the debug image's field names (debug.sh's
- * 1 s lines: "br0 ports=N eth0.2 brport=yes promisc=yes"): "brport=yes
+/* The port's part in br0 in the debug image's field names (debug.sh's
+ * 1 s lines: "br0 ports=N <port> brport=yes promisc=yes"): "brport=yes
  * promisc=yes", each no, or ? when the flags are unreadable. */
 static void port_fields(long (*read_file)(void *, const char *, char *, unsigned long), void *ctx,
 			char *s, size_t cap)
@@ -106,12 +106,12 @@ static void fmt_uptime(char *s, size_t cap)
 	snprintf(s, cap, "%lld.%02lld", ms / 1000, ms % 1000 / 10);
 }
 
-/* br0's MAC back on eth0.2 when it differs (a line either way). */
+/* br0's MAC back on its port when it differs (a line either way). */
 static void port_mac(const struct hw *h, const unsigned char br[6], const char *pfx, FILE *o)
 {
 	unsigned char m[6];
 	char s[32], a[24], b[24], e[96];
-	long n = h->read_file(h->ctx, "/sys/class/net/" PIN_PORT "/address", s, sizeof(s) - 1);
+	long n = h->read_file(h->ctx, "/sys/class/net/" ODI_LAN_DEV "/address", s, sizeof(s) - 1);
 
 	if (n < 17)
 		return;
@@ -120,11 +120,11 @@ static void port_mac(const struct hw *h, const unsigned char br[6], const char *
 		return;
 	fmt_mac(m, a, sizeof(a));
 	fmt_mac(br, b, sizeof(b));
-	if (h->set_mac(h->ctx, PIN_PORT, br, e, sizeof(e)))
-		fprintf(o, "%s" PIN_PORT "'s MAC %s is not br0's (%s): setting it failed: %s\n",
+	if (h->set_mac(h->ctx, ODI_LAN_DEV, br, e, sizeof(e)))
+		fprintf(o, "%s" ODI_LAN_DEV "'s MAC %s is not br0's (%s): setting it failed: %s\n",
 			pfx, a, b, e);
 	else
-		fprintf(o, "%s" PIN_PORT "'s MAC %s is not br0's (%s): set to br0's\n", pfx, a, b);
+		fprintf(o, "%s" ODI_LAN_DEV "'s MAC %s is not br0's (%s): set to br0's\n", pfx, a, b);
 }
 
 int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails)
@@ -140,15 +140,17 @@ int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails)
 	if ((have = !pin_br0_mac(h->read_file, h->ctx, br)))
 		port_mac(h, br, pfx, o);
 	/* br0's MAC again too: a 2.6.30 bridge may take a port's */
-	if (h->bridge(h->ctx, "br0", PIN_PORT, have ? br : NULL, e, sizeof(e))) {
+	if (h->bridge(h->ctx, "br0", ODI_LAN_DEV, have ? br : NULL, e, sizeof(e))) {
 		n = ++*fails;
 		if (!(n & (n - 1)))
 			fprintf(o,
-				"%suptime %s s: " PIN_PORT " is not a port of br0 and could not be "
+				"%suptime %s s: " ODI_LAN_DEV
+				" is not a port of br0 and could not be "
 				"added back: %s (%d failed tr%s)\n",
 				pfx, up, e, n, n == 1 ? "y" : "ies");
 #ifdef ODI_DEBUG
-		dbg_note("daemon: " PIN_PORT " is not a port of br0; adding it back failed: %s", e);
+		dbg_note("daemon: " ODI_LAN_DEV " is not a port of br0; adding it back failed: %s",
+			 e);
 #endif
 		return -1;
 	}
@@ -161,18 +163,19 @@ int pin_port(const struct hw *h, const char *pfx, FILE *o, int *fails)
 		snprintf(c, sizeof(c), "%d", n);
 		log_sd(sd, sizeof(sd), "reassert", "what", "br0Port", "count", c, LOG_SD_END);
 		odi_log(LS_WARNING, "reassert", sd,
-			"%suptime %s s: " PIN_PORT " had left br0, so the stick's address did not "
-			"answer; added it back (time %d since boot): " PIN_PORT " %s",
+			"%suptime %s s: " ODI_LAN_DEV
+			" had left br0, so the stick's address did not "
+			"answer; added it back (time %d since boot): " ODI_LAN_DEV " %s",
 			pfx, up, n, st);
 	}
 #ifdef ODI_DEBUG
-	dbg_note("daemon: " PIN_PORT " had left br0; added it back (%d since boot): " PIN_PORT
+	dbg_note("daemon: " ODI_LAN_DEV " had left br0; added it back (%d since boot): " ODI_LAN_DEV
 		 " %s",
 		 n, st);
 #endif
 	if (!port_flags(h->read_file, h->ctx, &fl) && !(fl & 0x100)) /* IFF_PROMISC */
-		fprintf(o, "%s" PIN_PORT " is back in br0 but not promiscuous (flags 0x%lx)\n", pfx,
-			fl);
+		fprintf(o, "%s" ODI_LAN_DEV " is back in br0 but not promiscuous (flags 0x%lx)\n",
+			pfx, fl);
 	return 1;
 }
 
@@ -182,7 +185,7 @@ void pin_port_status(const struct hw_ro *h, FILE *out)
 	char st[40];
 
 	port_fields(h->read_file, h->ctx, st, sizeof(st));
-	fprintf(out, "pin br0 port " PIN_PORT ": %s (%s",
+	fprintf(out, "pin br0 port " ODI_LAN_DEV ": %s (%s",
 		pin_port_present(h->read_file, h->ctx) ? "ok" : "missing", st);
 	if (!port_flags(h->read_file, h->ctx, &fl))
 		fprintf(out, " flags=0x%lx", fl);
@@ -193,7 +196,7 @@ void pin_summary(const struct hw_ro *h, FILE *out)
 {
 	int n = pin_port_readds();
 
-	fprintf(out, "%-12s" PIN_PORT " %s", "br0 port",
+	fprintf(out, "%-12s" ODI_LAN_DEV " %s", "br0 port",
 		pin_port_present(h->read_file, h->ctx) ? "ok" : "missing");
 	if (n > 0)
 		fprintf(out, " (re-added %d time%s)", n, n == 1 ? "" : "s");

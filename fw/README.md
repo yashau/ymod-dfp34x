@@ -155,9 +155,9 @@ directory's name is its device id:
 
 `MODEL=<model>` selects it for `fw/build.sh`, `fw/build-image.sh`,
 `fw/lint.sh` and `make -C fw/odi`; without it `fw/models/default` names the
-model. An unknown name fails with the list of known ones. A directory without
-`model.conf` is not a model: it holds parts of one that can't be built yet,
-as `dfp-34x-2c3/` does, its [patches](../docs/models/dfp-34x-2c3/patches.md).
+model. An unknown name fails with the list of known ones.
+
+`dfp-34x-2c3` builds, but is not supported: its image is untested on hardware.
 
 A new model needs:
 
@@ -176,12 +176,15 @@ A new model needs:
 - its docs, `docs/models/<model>/`, with a `README.md`: status, stock base, how to
   tell the stick, what is its own; and its line in the index
   ([docs/README.md](../docs/README.md)) and in the top README's hardware table;
-- tests for it: `tests/fake_hw.c`, `tests/unit.c` and the boot suites expect the
-  2IY3's. `tests/unit_rtk.c` tests `dp_rtk.c` in every model's `make test`.
+- tests for it: the suites in `fw/odi/tests` run for every model. A new datapath needs
+  its fake (`fake_rg.c`, `fake_rtk.c`: `fake_dp.h`), its unit tests and its
+  `boot_mgmt_<MODEL_DATAPATH>.sh`; a new board, its part of `boot.sh`.
 
-`tools/flash-inactive-bank.sh` runs alone on the stick, so it carries its own
-copy of the kernel build and stock version;
-`tools/test-flash-inactive-bank.sh` compares them with `model.conf`, and
+`tools/flash-inactive-bank.sh` runs alone on the stick, so the build makes a
+copy of it for each image (`fw/scripts/flash-script.sh`) with the kernel build
+and stock version of the image's model and the image's MD5s: it writes no other
+image, and nothing on another model's stick or on other stock firmware.
+`tools/test-flash-inactive-bank.sh` tests that with every pair of models, and
 `tools/test-models.sh` tests the selection, and that the code that checks a
 config includes no board or datapath header. CI finds the models by their
 `model.conf` ([Checking odi](#checking-odi)).
@@ -279,8 +282,9 @@ stock firmware — the stock `/etc/version` and the sha256 of every kept file
 against `stock.sha256` — and fails on a wrong or altered dump
 ([The dump is verified](../docs/design/image.md#the-dump-is-verified)).
 It fails if the image doesn't fit the model's rootfs partition with 64 KiB
-to spare (`MIN_FREE`), and prints a size breakdown and the padded MD5 for
-`tools/flash-inactive-bank.sh`.
+to spare (`MIN_FREE`), and prints a size breakdown and the padded MD5. The
+script that writes the image from stock is `<rootfs.bin>.flash.sh`
+(`tools/flash-inactive-bank.sh`).
 
 Builds are reproducible: the binaries, and the image for a given dump and
 keys file, are byte-identical for the same commit. Embedded timestamps

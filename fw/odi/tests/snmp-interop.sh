@@ -10,6 +10,10 @@ set -u
 
 ODI=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 HERE=$(cd "$(dirname "$0")" && pwd)
+# the model odi-host was built for: MODEL, or the default (fw/models/model.sh)
+FW=$(cd "$HERE/../.." && pwd)
+# shellcheck source=../../models/model.sh
+. "$FW/models/model.sh"
 MIB=$(cd "$HERE/../mib" && pwd)
 IMAGE=odi-snmp-tools:$(sha256sum "$HERE/snmp/Dockerfile" | cut -c1-16)
 PORT=${SNMP_PORT:-39161} TPORT=${SNMP_TRAP_PORT:-39162}
@@ -58,7 +62,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 mkdir -p "$T/cfg" "$T/run" "$T/root/etc" "$T/root/proc"
-echo "V1.1.4-250620 --  Fri Jun 20 04:58:34 PM CST 2025" >"$T/root/etc/version"
+echo "$MODEL_STOCK_VERSION --  Fri Jun 20 04:58:34 PM CST 2025" >"$T/root/etc/version"
 echo "console=ttyS0,57600 root=31:5 rootfstype=squashfs" >"$T/root/proc/cmdline"
 cat >"$T/root/proc/mtd" <<'EOF'
 dev:    size   erasesize  name
@@ -100,7 +104,7 @@ S="-v2c -c c0mm -m +YMOD-MIB -M +/mib -r1 -t2 127.0.0.1:$PORT"
 tools snmpwalk $S .1.3.6.1 >"$T/walk" 2>&1
 # shellcheck disable=SC2086
 tools snmpbulkwalk -Cr7 $S .1.3.6.1 >"$T/bulk" 2>&1
-has '^SNMPv2-MIB::sysDescr.0 = STRING: DFP-34X-2IY3 GPON ONU stick, yMod [^ ]*, stock base V1.1.4-250620$' "$T/walk"
+has "^SNMPv2-MIB::sysDescr.0 = STRING: $MODEL_NAME GPON ONU stick, yMod [^ ]*, stock base $MODEL_STOCK_VERSION\$" "$T/walk"
 has '^SNMPv2-MIB::sysObjectID.0 = OID: YMOD-MIB::ymodMIB$' "$T/walk"
 has '^SNMPv2-MIB::sysName.0 = STRING: stick$' "$T/walk"
 has '^YMOD-MIB::ymodGponState.0 = INTEGER: o5Operation(5)$' "$T/walk"
@@ -110,7 +114,7 @@ has '^YMOD-MIB::ymodGponAlarmLos.0 = INTEGER: false(2)$' "$T/walk"
 has '^YMOD-MIB::ymodGponInOctets.0 = Counter64: ' "$T/walk"
 has '^YMOD-MIB::ymodOpticsRxPower.0 = INTEGER: -2000 0.01 dBm$' "$T/walk"
 has '^YMOD-MIB::ymodOpticsTemperature.0 = INTEGER: 455 0.1 degrees Celsius$' "$T/walk"
-has '^YMOD-MIB::ymodStockBase.0 = STRING: V1.1.4-250620$' "$T/walk"
+has "^YMOD-MIB::ymodStockBase.0 = STRING: $MODEL_STOCK_VERSION\$" "$T/walk"
 has '^YMOD-MIB::ymodHostLinkDropped.0 = INTEGER: false(2)$' "$T/walk"
 has '^YMOD-MIB::ymodSafeModeActive.0 = INTEGER: false(2)$' "$T/walk"
 has '^YMOD-MIB::ymodRebootState.0 = INTEGER: no(0)$' "$T/walk"

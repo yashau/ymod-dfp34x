@@ -840,14 +840,14 @@ static long long snmp_icmp(const struct hw_ro *h, const char *name)
 }
 
 /* One line, the O5 capture's 1 s counters:
- * "eth0.2 rx=.. tx=.. br0 rx=.. tx=.. lan in=.. out=.. drop=.. tpD=.. cpu in=.. out=.. icmp echo=.. reply=.." */
+ * "<br0's port> rx=.. tx=.. br0 rx=.. tx=.. lan in=.. out=.. drop=.. tpD=.. cpu in=.. out=.. icmp echo=.. reply=.." */
 static void probe_counters(const struct hw_ro *h)
 {
 	const struct rtio *rt = &h->rt;
 	/* ifInUcastPkts + ifInMulticastPkts + ifInBroadcastPkts, the same
 	 * out, etherStatsDropEvents, dot1dTpPortInDiscards */
 	static const int in[] = { 1, 2, 3 }, out[] = { 7, 8, 9 };
-	static const char *const ifn[] = { "eth0.2", "br0" };
+	static const char *const ifn[] = { ODI_LAN_DEV, "br0" };
 	unsigned i, k, p;
 	char rx[24], tx[24];
 	uint64_t v, sum;

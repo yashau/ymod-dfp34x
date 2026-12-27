@@ -527,7 +527,7 @@ underscores (`old_vlan`).
 | `nextConfig` (21) | | `odi.toml` as it is now could not be used at the next boot |
 | `clock` (22) | | `ntp.servers` set, and no sync 300 s after the daemon's start, or none for two `ntp.interval` and 15 min |
 | `logTarget` (23) | | a `log.targets` entry has not resolved, or could not be sent to, for 60 s |
-| `br0Port` (24) | | `eth0.2` is not in `br0` and could not be added back |
+| `br0Port` (24) | | the LAN port is not in `br0` and could not be added back |
 | `rulesUnread` (25) | | 3 reads in a row of the OLT's VLAN rules were not whole |
 | `snmpPort` (26), `metricsPort` (27) | | the port could not be opened |
 | `noIdentity` (35) | | `identity.gpon_sn` was not set at boot: `omci_app` was not started |

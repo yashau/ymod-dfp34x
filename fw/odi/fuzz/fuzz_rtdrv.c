@@ -1,7 +1,7 @@
 /* Fuzz everything that decodes what the kernel hands back: the RTDRV
  * struct decoders (rtdrv.c) through their users (`odi show`, `odi probe`,
- * show.c), /proc/mtd, the host-facing EEPROM (/proc/lan_sds/dump_eeprom,
- * sfp_eeprom_parse(), also on the whole input) and the U-Boot environment
+ * show.c), /proc/mtd, the 2IY3's host-facing EEPROM
+ * (/proc/lan_sds/dump_eeprom, sfp_eeprom_parse(), also on the whole input) and the U-Boot environment
  * partitions behind the bank lines (show.c env_load(), fw.c
  * fw_banks()). The input is the kernel's side of the conversation,
  * consumed in call order: per RTDRV get one byte choosing the result
@@ -11,7 +11,9 @@
 
 #include <errno.h>
 
+#ifdef ODI_FAKE_BOARD_2iy3
 #include "../src/board_2iy3.h"
+#endif
 #include "../src/cfg.h"
 #include "../src/fw.h"
 #include "../src/hw.h"
@@ -75,12 +77,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	FILE *out = fuzz_devnull();
 	char err[160];
 
+#ifdef ODI_FAKE_BOARD_2iy3
 	{
 		uint8_t mem[SFP_EEPROM_MAX];
 		size_t got = sfp_eeprom_parse((const char *)data, size, mem, sizeof(mem));
 
 		FUZZ_ASSERT(got <= sizeof(mem));
 	}
+#endif
 	in.p = data;
 	in.n = size;
 	memset(&h, 0, sizeof(h));

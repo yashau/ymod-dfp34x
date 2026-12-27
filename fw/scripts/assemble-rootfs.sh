@@ -141,11 +141,11 @@ ln -s dropbearmulti "$R/bin/scp"    # the server side of "scp -O"
 install -D -m 755 "$OUT/sftp-server" "$R$SFTP_SERVER"
 ln -s odi "$R/bin/nv"               # nv shim; the vendor nv is /bin/nv.real
 ln -s odi "$R/bin/flash"            # flash shim (omci_app runs "flash get ...")
-if [ -e "$R/bin/rtkbosa" ]; then
-	ln -s odi "$R/bin/mib"      # mib shim (rtkbosa.sh runs "mib get PON_MODE")
-	# rtkbosa is linked against libmib, the client of the vendor's settings
-	# daemon, and uses nothing in it. The loader still wants the file: an
-	# empty library, without symbols or code.
+[ ! -e "$R/etc/scripts/rtkbosa.sh" ] || ln -s odi "$R/bin/mib"   # mib shim (it runs "mib get PON_MODE")
+if [ -e "$R/bin/rtkbosa" ] && "$T-readelf" -dW "$R/bin/rtkbosa" | grep -qF '[libmib.so.0]'; then
+	# The 2IY3's rtkbosa is linked against libmib, the client of the vendor's
+	# settings daemon, and uses nothing in it. The loader still wants the
+	# file: an empty library, without symbols or code.
 	"$T-gcc" -shared -nostdlib -s -Wl,-soname,libmib.so.0 -Wl,--build-id=none \
 		-o "$R/lib/libmib.so.0" -x c /dev/null || fail "the empty libmib.so.0 did not build"
 	chmod 755 "$R/lib/libmib.so.0"
@@ -158,6 +158,7 @@ cp -R "$FW/image/root/." "$R/"
 chmod 755 "$R/etc/init.d/rcS" "$R/etc/scripts/fwu_starter.sh"
 if [ "${ODI_DEBUG:-}" = 1 ]; then
 	cp -R "$FW/image/debug/." "$R/"
+	model_debug_sh > "$R/etc/odi/debug.sh"
 	(cd "$FW/image/debug" && find . -type f) | while read -r f; do chmod 644 "$R/$f"; done
 	chmod 755 "$R/etc/init.d/rcS" "$R/etc/odi/debug.sh"
 fi
@@ -197,10 +198,10 @@ sq "$R" "$IMG" $SQ -p "dev/console c 600 0 0 5 1" -p "dev/null c 666 0 0 1 3"
 size=$(wc -c < "$IMG")
 
 # Size of each part on its own, packed the same way.
-part_size() { # <name> <path>...
+part_size() { # <name> <path>...; the paths this model has
 	name=$1; shift
 	rm -rf "$WORK/part" && mkdir -p "$WORK/part"
-	for p in "$@"; do (cd "$R" && cp -a --parents "$p" "$WORK/part/"); done
+	for p in "$@"; do [ ! -e "$R/$p" ] || (cd "$R" && cp -a --parents "$p" "$WORK/part/"); done
 	# shellcheck disable=SC2086
 	sq "$WORK/part" "$WORK/part.sq" $SQ
 	printf '  %-34s %8d\n' "$name" "$(wc -c < "$WORK/part.sq")"

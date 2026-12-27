@@ -59,6 +59,8 @@ ifeq ($(filter $(MODEL),$(KNOWN_MODELS)),)
 $(error unknown MODEL '$(MODEL)'; known models: $(KNOWN_MODELS))
 endif
 include $(MODELS)/$(MODEL)/model.conf
+# the tests' shell suites expect this model's
+export MODEL_DEVICE MODEL_NAME MODEL_STOCK_VERSION MODEL_BOARD MODEL_DATAPATH MODEL_LAN_DEV
 # src/board.h and src/datapath.h (dp_<name>.c and dp_<name>_*.c) for this model
 BOARD_SRC = src/board_$(MODEL_BOARD).c
 DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAPATH)_*.c))
@@ -66,8 +68,10 @@ DATAPATH_SRC = src/dp_$(MODEL_DATAPATH).c $(sort $(wildcard src/dp_$(MODEL_DATAP
 # host port off (dp_port_check)
 DP_CHECKS = -DODI_DP_STORM_CHECK -DODI_DP_PORT_CHECK
 DP_DEF = $(if $(filter rtk,$(MODEL_DATAPATH)),$(DP_CHECKS))
+# boot.c maps the LAN port to its device; eth0 has it from the kernel's start
+LAN_MAP = $(if $(filter-out eth0,$(MODEL_LAN_DEV)),-DODI_LAN_MAP)
 MODEL_DEF = -DODI_DEVICE='"$(MODEL_DEVICE)"' -DODI_MODEL_NAME='"$(MODEL_NAME)"' \
-	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"'
+	-DOMCI_STOCK_SW_VERSION='"$(MODEL_STOCK_VERSION)"' -DODI_LAN_DEV='"$(MODEL_LAN_DEV)"' $(LAN_MAP)
 
 # ---- warnings: every build (host, cross, tests, fuzzers) uses them ----
 #
@@ -104,7 +108,7 @@ warn = $(WARN_COMMON) $(if $(call is_clang,$(1)),$(WARN_CLANG),$(WARN_GCC)) $(DB
 DEBUG ?=
 DBG_DEF = $(if $(filter 1,$(DEBUG)),-DODI_DEBUG)
 DBG_SRC = $(if $(filter 1,$(DEBUG)),src/dbg.c src/ladder.c)
-FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD) $(MODEL_DATAPATH)
+FLAVOUR = $(if $(filter 1,$(DEBUG)),debug,normal) $(MODEL_DEVICE) $(MODEL_NAME) $(MODEL_STOCK_VERSION) $(MODEL_BOARD) $(MODEL_DATAPATH) $(MODEL_LAN_DEV)
 FLAVOUR_STAMP ?= build/flavour
 ifneq ($(FLAVOUR_STAMP),)
 $(shell mkdir -p $(dir $(FLAVOUR_STAMP)) && { [ "$$(cat $(FLAVOUR_STAMP) 2>/dev/null)" = "$(FLAVOUR)" ] || \
@@ -126,7 +130,12 @@ COV = -O0 -g -fprofile-instr-generate -fcoverage-mapping
 # builds never touch the host's /dev/log, /proc/kmsg or /dev/kmsg:
 # sys_path() defaults to files in the run directory there (ODI_DEVLOG and
 # friends point elsewhere).
-FAKE = -DODI_FAKE_HW
+FAKE = -DODI_FAKE_HW -DODI_FAKE_DP_$(MODEL_DATAPATH) -DODI_FAKE_BOARD_$(MODEL_BOARD)
+# its forwarding engine (tests/fake_dp.h), and what this model alone tests in unit
+FAKE_DP_rg = tests/fake_rg.c
+FAKE_DP_rtk = tests/fake_rtk.c tests/rtk_switch.c
+FAKE_DP = $(FAKE_DP_$(MODEL_DATAPATH))
+FAKE_SRC = tests/fake_hw.c $(FAKE_DP)
 
 LIB = src/toml.c src/reg.c src/cfg.c src/rtdrv.c src/omci.c src/ubootenv.c src/ctl.c \
       src/confirm.c src/apply.c src/util.c src/show.c src/import.c src/flash.c \
@@ -136,15 +145,15 @@ LIB = src/toml.c src/reg.c src/cfg.c src/rtdrv.c src/omci.c src/ubootenv.c src/c
       src/attn.c src/attnd.c src/l2hint.c src/pvid.c src/sds.c src/cli.c src/res.c src/tool.c $(BOARD_SRC) $(DATAPATH_SRC) $(DBG_SRC)
 HDR = $(wildcard src/*.h)
 ODI_SRC = $(LIB) src/main.c src/hw_linux.c
-HOST_SRC = $(ODI_SRC) tests/fake_hw.c
-UNIT_SRC = $(LIB) src/hw_linux.c tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c
-# unit.c #includes unit_snmp.c, unit_health.c, unit_attn.c, unit_res.c
-# and unit_sds.c.
-TEST_HDR = $(HDR) tests/fake_hw.h tests/check.h tests/unit_snmp.c tests/unit_health.c tests/unit_attn.c \
-	tests/unit_res.c tests/unit_sds.c
+HOST_SRC = $(ODI_SRC) $(FAKE_SRC)
+UNIT_SRC = $(LIB) src/hw_linux.c tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC)
+# unit.c #includes unit_snmp.c, unit_health.c, unit_attn.c, unit_res.c,
+# unit_sds.c and, for a model with RG, unit_rg.c.
+TEST_HDR = $(HDR) $(wildcard tests/*.h) tests/unit_snmp.c tests/unit_health.c tests/unit_attn.c \
+	tests/unit_res.c tests/unit_sds.c tests/unit_rg.c
 FUZZERS = toml xml env rtdrv cli snmp manifest image apply metrics syslog dns sntp res
 # Every C file the analysers look at.
-ALL_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/fuzz.h \
+ALL_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC) $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/fuzz.h \
 	fuzz/replay.c $(HDR) tests/fake_hw.h tests/check.h
 B = build
 
@@ -175,17 +184,17 @@ unit: $(UNIT_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 # dp_rtk.c with a fake switch and pf_rtk.ko of its own (tests/unit_rtk.c), and
 # the shared code with it in this model's datapath's place.
 RTK_SRC = src/dp_rtk.c $(sort $(wildcard src/dp_rtk_*.c))
-UNIT_RTK_SRC = $(filter-out $(DATAPATH_SRC),$(LIB)) $(RTK_SRC) src/hw_linux.c tests/unit_rtk.c
+UNIT_RTK_SRC = $(filter-out $(DATAPATH_SRC),$(LIB)) $(RTK_SRC) src/hw_linux.c tests/unit_rtk.c tests/rtk_switch.c
 RTK_DEF = $(filter-out $(DP_DEF),$(DP_CHECKS))
 # what the analysers do not see in this model's build
-RTK_C = $(RTK_SRC) src/apply.c src/daemon.c tests/unit_rtk.c
+RTK_C = $(RTK_SRC) src/apply.c src/daemon.c tests/unit_rtk.c $(filter-out $(FAKE_DP),tests/rtk_switch.c)
 unit-rtk: $(UNIT_RTK_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
 	$(HOSTCC) $(ASAN) $(call warn,$(HOSTCC)) $(RTK_DEF) -o $@ $(UNIT_RTK_SRC) -lm
 
 # The fuzz harnesses built with fuzz/replay.c instead of libFuzzer, to
 # replay the seed corpora (reproducers of fixed bugs included).
-FUZZ_DEPS = fuzz/fuzz.h $(LIB) src/hw_linux.c src/main.c tests/fake_hw.c $(TEST_HDR) $(FLAVOUR_STAMP)
-FUZZ_LIB = $(LIB) src/hw_linux.c tests/fake_hw.c
+FUZZ_DEPS = fuzz/fuzz.h $(LIB) src/hw_linux.c src/main.c $(FAKE_SRC) $(TEST_HDR) $(FLAVOUR_STAMP)
+FUZZ_LIB = $(LIB) src/hw_linux.c $(FAKE_SRC)
 $(B)/replay/fuzz_%: fuzz/fuzz_%.c fuzz/replay.c $(FUZZ_DEPS)
 	@mkdir -p $(B)/replay
 	$(HOSTCC) $(ASAN) $(call warn,$(HOSTCC)) $(FAKE) -o $@ $< fuzz/replay.c $(FUZZ_LIB) -lm
@@ -306,13 +315,13 @@ analyze:
 	@set -e; for f in $(ODI_SRC); do echo "gcc -fanalyzer $$f"; \
 		$(HOSTCC) $(ANALYZE_FLAGS) -c -o $(B)/analyzer/x.o $$f; \
 		$(HOSTCC) $(ANALYZE_FLAGS) $(FAKE) -c -o $(B)/analyzer/x.o $$f; done
-	@set -e; for f in tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c; do \
+	@set -e; for f in tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC) $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c; do \
 		echo "gcc -fanalyzer $$f"; \
 		$(HOSTCC) $(ANALYZE_FLAGS) $(FAKE) -c -o $(B)/analyzer/x.o $$f; done
 	@set -e; for f in $(RTK_C); do echo "gcc -fanalyzer $$f"; \
 		$(HOSTCC) $(ANALYZE_FLAGS) $(RTK_DEF) -c -o $(B)/analyzer/x.o $$f; done
 
-TIDY_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
+TIDY_C = $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC) $(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
 tidy:
 	$(CLANG_TIDY) --quiet --warnings-as-errors='*' $(TIDY_C) -- $(call warn,$(CLANG)) $(FAKE)
 	$(CLANG_TIDY) --quiet --warnings-as-errors='*' src/hw_linux.c src/main.c -- $(call warn,$(CLANG))
@@ -329,12 +338,16 @@ scan-objs:
 	@mkdir -p $(B)/scan-obj
 	@set -e; for f in $(ODI_SRC); do echo "scan-build $$f"; \
 		$(CC) $(call warn,$(CC)) -c -o $(B)/scan-obj/x.o $$f; done
-	@set -e; for f in $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c $(FUZZERS:%=fuzz/fuzz_%.c) \
+	@set -e; for f in $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC) $(FUZZERS:%=fuzz/fuzz_%.c) \
 		fuzz/replay.c; do echo "scan-build -DODI_FAKE_HW $$f"; \
 		$(CC) $(call warn,$(CC)) $(FAKE) -c -o $(B)/scan-obj/x.o $$f; done
 	@set -e; for f in $(RTK_C); do echo "scan-build $$f"; \
 		$(CC) $(call warn,$(CC)) $(RTK_DEF) -c -o $(B)/scan-obj/x.o $$f; done
 
+# pf_rtk's release build calls no rt_pvid_get and rt_pvid_set (rtdrv.c): RG's
+# init and the debug ladder do, and their builds' runs still find what no one
+# calls.
+RTDRV_UNUSED = $(if $(DEBUG),,$(if $(filter rtk,$(MODEL_DATAPATH)),--suppress=unusedFunction:src/rtdrv.c))
 CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-exitcode=1 \
 	--std=c99 --platform=unix64 --library=posix --inline-suppr --quiet \
 	--suppressions-list=cppcheck.supp -D_GNU_SOURCE $(DBG_DEF) $(MODEL_DEF) $(DP_DEF) -I src -I tests
@@ -343,11 +356,11 @@ CPPCHECK_FLAGS = --enable=all --inconclusive --check-level=exhaustive --error-ex
 # that file's suppressions unmatched, and cppcheck reports those.
 cppcheck:
 	@rm -rf $(B)/cppcheck; mkdir -p $(B)/cppcheck/real $(B)/cppcheck/fake $(B)/cppcheck/rtk
-	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/real $(ODI_SRC)
+	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/real $(RTDRV_UNUSED) $(ODI_SRC)
 	@# The fake's callbacks take what struct hw's function pointers declare, so their
 	@# parameters cannot be made const alone.
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/fake \
-		--suppress=constParameterCallback:tests/fake_hw.c $(FAKE) $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c tests/fake_hw.c \
+		--suppress=constParameterCallback:tests/fake_hw.c $(RTDRV_UNUSED) $(FAKE) $(ODI_SRC) tests/unit.c tests/unit_net.c tests/unit_cli.c $(FAKE_SRC) \
 		$(FUZZERS:%=fuzz/fuzz_%.c) fuzz/replay.c
 	@# Without the rest of odi, so nothing about what is unused.
 	$(CPPCHECK) $(CPPCHECK_FLAGS) --cppcheck-build-dir=$(B)/cppcheck/rtk --suppress=unusedFunction \

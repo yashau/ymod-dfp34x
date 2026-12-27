@@ -6,7 +6,7 @@ One process, one thread, a `poll()` loop with a 1-second pass:
 |---|---|
 | always | log lines in from `/dev/log`, `/proc/kmsg` and `omci_app`'s FIFO, out to `log.targets`; DNS and NTP replies |
 | 1 s | an NTP query that is due, DNS timeouts |
-| 1 s | eth0.2 not a port of br0 (OMCI's `brctl delif`) → added back, with br0's MAC ([br0's port](management.md#br0s-port)) |
+| 1 s | the LAN port not a port of br0 (OMCI's `brctl delif`) → added back, with br0's MAC ([br0's port](management.md#br0s-port)) |
 | 1 s | the host's commands to user app 5 (stock `sfpapp`'s, [boot step 6](boot.md#new-boot-sequence)) read and dropped, counted for `show status`; if app 5 cannot be taken, retried every 60 s |
 | 2 s | PON link: signal without sync → reset the SerDes CDR (`pon.cdr_reset`; stock `pondetect`), logged once per episode; a PON state change is logged with `[gpon@1187710599 state=... prev=...]` |
 | 2 s | `host.sds_mode = "auto"`: the host SerDes search, below |

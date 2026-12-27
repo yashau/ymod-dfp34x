@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "datapath.h"
+#include "dp_rtk.h"
 #include "dp_rtk_calls.h"
 #include "events.h"
 #include "pin.h"
@@ -49,8 +50,8 @@ void dp_probe(const struct hw_ro *h, enum dp_probe_at at, int verbose, FILE *out
 }
 
 /* PVIDs, the VLAN function and the LAN PVID's VLAN; br0's MAC in the L2
- * table (pf_rtk's static entry, FID 0); whether the LAN port is on; each
- * port's ingress. The rules are in the switch's ACLs (switch_acls). */
+ * table (pf_rtk's static entry, FID 0); odi's rules to the CPU; whether the
+ * LAN port is on; each port's ingress. The raw ACLs are switch_acls's. */
 void dp_state(const struct hw_ro *h, FILE *out)
 {
 	uint8_t b[RT_BUF_MAX], mac[6];
@@ -87,6 +88,7 @@ void dp_state(const struct hw_ro *h, FILE *out)
 				rt_be32(b + RT_L2_UCAST + 0x14), rt_be32(b + RT_L2_UCAST + 0x1c),
 				rt_be32(b + RT_L2_UCAST + 0x2c));
 	}
+	rtk_traps(h, out);
 	rc = ev_port_admin_get(h, &en);
 	fprintf(out, "lan port enabled=%s\n", probe_num(rc, en, s[0], sizeof(s[0])));
 	probe_ingress(h, out);
