@@ -120,7 +120,8 @@ struct dstate {
 	long long tick_ms; /* 0 under --passes: no real waits */
 	int port_fails;    /* failed adds of eth0.2 to br0 in a row */
 #ifdef ODI_DP_PORT_CHECK
-	int port_bad; /* pass_port: checks in a row not in order */
+	int port_bad;    /* pass_port: tries in a row that did not help */
+	int port_unread; /* its last check could not read */
 #endif
 	/* the scan of the OLT's VLAN rules (l2hint.h) */
 	int o5_at;   /* the pass the PON entered O5, 0 not in O5 */
@@ -674,30 +675,30 @@ static FILE *quiet(FILE *o)
 #define PORT_TRIES 3
 
 /* The host port on, whatever the OLT did, and its MAC's force as it was. The
- * saved state may be gone or hold no link, or a call may fail: after
- * PORT_TRIES checks in a row the force is left alone, for one without a link
- * takes the port down, and nothing more is said until a check is in order. */
+ * saved state may be gone or hold no link, which takes the port down: after
+ * PORT_TRIES in a row that did not help, the port is still turned on, but
+ * the force left alone until the port is in order or the config changes. */
 static void pass_port(const struct hw *h, struct dstate *d, FILE *o)
 {
-	int r = dp_port_check(h, d->port_bad > PORT_TRIES ? quiet(o) : o);
+	int r = dp_port_check(h, d->port_unread ? quiet(o) : o);
 
-	if (!r) {
+	d->port_unread = r < 0;
+	if (r > 0 && d->port_bad < PORT_TRIES) {
+		fprintf(o, "odi daemon: %s: set again\n",
+			r == DP_PORT_OFF ? "the LAN port was off (the OLT locked the UNI)"
+					 : "the LAN port's MAC force had lost the link");
+		(void)port_on(&ca, &h->rt, o);
+		r = dp_port_check(h, quiet(o));
+		if (r && ++d->port_bad == PORT_TRIES)
+			fprintf(o,
+				"odi daemon: the LAN port did not come right in %d tries; its MAC "
+				"force is left alone\n",
+				PORT_TRIES);
+	}
+	if (r == DP_PORT_OFF)
+		(void)ev_port_admin(h, 1);
+	if (!r)
 		d->port_bad = 0;
-		return;
-	}
-	if (d->port_bad > PORT_TRIES)
-		return;
-	if (++d->port_bad > PORT_TRIES) {
-		fprintf(o,
-			"odi daemon: the LAN port did not come right in %d tries; its MAC force is "
-			"left alone\n",
-			PORT_TRIES);
-		return;
-	}
-	if (r > 0) {
-		fprintf(o, "odi daemon: the LAN port's MAC force had lost the link: set again\n");
-		(void)apply_port(&ca, &h->rt, o);
-	}
 }
 #endif
 
@@ -1136,6 +1137,10 @@ static void pass(const struct hw *h, struct dstate *d, int n, FILE *o)
 	if (lock_try_run() == 0) {
 		locked = 1;
 		reloaded = reload(d, o);
+#ifdef ODI_DP_PORT_CHECK
+		if (reloaded)
+			d->port_bad = 0;
+#endif
 		state_load(&s);
 		/* br0's port first: without it nothing else reaches the host */
 		k = pin_port(h, "odi daemon: ", o, &d->port_fails);

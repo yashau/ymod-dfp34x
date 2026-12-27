@@ -37,7 +37,7 @@ search down to 0.
 | OMCI | `pf_rtk` | odi |
 |---|---|---|
 | UNI locked (Administrative State) | the LAN port's link is forced down | the port on again, unless `pon.link_drop` has it down |
-| UNI unlocked | the link leaves the MAC's force, which `hisgmii-phy`, `hisgmii-mac`, `2500base-x`, `sgmii-force` and the `host.*` force keys set | the force as it was, at most three checks in a row; the SerDes is not reset |
+| UNI unlocked | the link leaves the MAC's force, which `hisgmii-phy`, `hisgmii-mac`, `2500base-x`, `sgmii-force` and the `host.*` force keys set | the force as it was, with three tries in a row at most; the SerDes is not reset |
 | a MAC filter taken back | the port's ACL is off, all entries with it | the ACL on again |
 | MIB reset, at each registration | share meters 0..14 at rate 0: a storm meter then drops all it meters | the storm meters again, also with `enforce_storm_control` off |
 

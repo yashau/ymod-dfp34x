@@ -343,7 +343,7 @@ static int port_saved(uint32_t *st, struct rt_macab *m)
 	return 0;
 }
 
-/* Whether the host port is turned off (pon.link_drop). A failed read says no. */
+/* Whether the host port is turned off (pon.link_drop, the OLT). A failed read says no. */
 static int port_off(const struct rtio *ro)
 {
 	uint8_t buf[RT_BUF_MAX];
@@ -367,7 +367,7 @@ int apply_port(const struct cfg *c, const struct rtio_rw *rt, FILE *out)
 
 	/* off is the MAC forced to no link (port_on): these writes would end it */
 	if (port_off(&rt->ro)) {
-		fprintf(out, "  host port off (pon.link_drop): set when it is turned on again\n");
+		fprintf(out, "  host port off: set when odi daemon turns it on again\n");
 		return 0;
 	}
 	if (!port_forced(c)) {
