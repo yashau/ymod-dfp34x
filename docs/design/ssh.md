@@ -102,10 +102,12 @@ REBOOT PENDING  changed settings: vlan.mode, ssh.port; a reboot puts them into
   and safe mode's ash read that file, once per login: a shell started from
   the session does not. `ssh stick 'cmd'`, `scp`, `sftp` and the console get
   no byte of it.
-- It reads run files only (`/var/run/odi/attention`, rewritten every 10 s and
-  at each change), so it waits for no hardware and no lock, and is killed
-  after 2 s. With no `odi daemon`, or a list older than 60 s, it says that
-  instead. If it fails, the shell starts without it.
+- It reads run files (`/var/run/odi/attention`, rewritten every 10 s and at
+  each change), so it waits for no hardware and no lock, and is killed after
+  2 s. Once `odi system firmware` has changed a bank variable in this boot it
+  also reads the U-Boot environment, so its `TRIAL` line is right at once.
+  With no `odi daemon`, or a list older than 60 s, it says that instead. If
+  it fails, the shell starts without it.
 - `rx/tx` is the optical power received and sent. Each can be `no light` (the
   optics read 0) or `not read` on its own, said once when it is so for both.
 - 80 columns at most; a narrower terminal gets it without the logo. Colour

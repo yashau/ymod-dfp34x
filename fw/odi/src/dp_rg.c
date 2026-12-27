@@ -693,6 +693,8 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
 		fails += board_module_patch(h, "odi init:   ", o) != 0;
 	if ((r = h->insmod(h->ctx, ODI_MODDIR "/pf_rg.ko")))
 		fails += init_bad(o, "insmod pf_rg.ko", r);
+	else
+		init_omci_ctr(h, o);
 	return fails;
 }
 

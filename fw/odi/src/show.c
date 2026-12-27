@@ -347,7 +347,7 @@ int show_status(const struct hw_ro *h, const struct cfg *applied, FILE *out)
 	fw_banks_lines(h, out);
 	confirm_line(out);
 	show_reboot_line(out);
-	at_show(out);
+	at_show(h, out);
 	return 0;
 }
 

@@ -54,6 +54,23 @@ int init_bad(FILE *o, const char *what, int rc)
 	return 1;
 }
 
+/* The OMCI module's init allocates the GPON driver's state with kmalloc and
+ * zeroes its counters one by one, but not the three of the us-omci group, which
+ * rtk_gponapp_omci_tx counts in (2IY3 kernel 801836c4, 8018a3dc..8018a400,
+ * 80185328; 2C3 the same, 8017ecec.., 80179c38): they start from what was in
+ * that memory. The get clears them, and nothing has been sent yet. */
+void init_omci_ctr(const struct hw *h, FILE *o)
+{
+	uint8_t b[RT_BUF_MAX];
+	char e[48];
+	int rc;
+
+	rt_enc_gpon_ctr(b, RT_GPON_US_OMCI);
+	if ((rc = rt_do_get(&h->rt.ro, RT_GPON_CTR_GET, b)))
+		fprintf(o, "odi init:   the us-omci counters not cleared: %s\n",
+			rt_strerr(rc, e, sizeof(e)));
+}
+
 /* MTD number of the partition called name in /proc/mtd, or -1. */
 static int mtd_by_name(const struct hw *h, const char *name)
 {

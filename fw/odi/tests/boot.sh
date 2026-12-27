@@ -175,6 +175,16 @@ if [ "$order" = "RG,laser driver,OMCI driver,host EEPROM," ]; then ok; else bad 
 has 'insmod /lib/modules/omcidrv.ko' "$T/log"
 has 'insmod /lib/modules/pf_rg.ko' "$T/log"
 has 'bridge br0 eth0.2 mac 02:aa:bb:cc:dd:01' "$T/log"
+# the GPON driver starts its us-omci counts from what its memory held: cleared
+# before omci_app sends
+order=$(grep -E '^(insmod .*pf_rg|get opt 12545 12/|omci_restart )' "$T/log" | cut -d' ' -f1 | tr '\n' ,)
+if [ "$order" = "insmod,get,omci_restart," ]; then ok; else bad "us-omci cleared: $order"; fi
+cp "$T/out" "$T/init.out"
+cp "$T/log" "$T/init.log"
+run 0 show counters gpon us-omci
+has '^us-omci     OMCI processed  *20$' "$T/out"
+cp "$T/init.out" "$T/out"
+cp "$T/init.log" "$T/log"
 # br0's MAC on eth0.2 before it joins br0 (Linux 2.6.30's bridge receives
 # unicast only for a port's own MAC)
 has "eth0.2's MAC 02:aa:bb:cc:dd:01 (br0's, so the bridge receives unicast to it)" "$T/out"
