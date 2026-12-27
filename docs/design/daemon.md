@@ -108,6 +108,11 @@ host link.
   and a wrong mode is a lockout trap. **Unverified**: that the host sees
   the link go down (and not only traffic stop) on a SerDes port; see
   [Testing on a stick](stick-tests.md#snmp-traps-and-the-host-link-drop).
+- `(0, 1)` alone leaves a MAC that the SerDes mode or a `host.*` key had
+  forced without a link ([why](../models/dfp-34x-2iy3/serdes.md#the-host-port-force-registers)),
+  so the daemon then puts back the state it had: `/var/run/odi/host-force`
+  or the `host.*` keys. A `host.*` key applied while the link is down is set
+  when it comes back.
 - The management address is reached over the same link, so management is
   gone while the link is down, by design. The drop only happens once O5
   was reached since the daemon started: a stick that never gets to O5 (a
