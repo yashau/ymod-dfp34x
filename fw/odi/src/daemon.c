@@ -69,7 +69,6 @@
 #include "apply.h"
 #include "attn.h"
 #include "attnd.h"
-#include "board.h"
 #include "clock.h"
 #include "ctl.h"
 #include "datapath.h"
