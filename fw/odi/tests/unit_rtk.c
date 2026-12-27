@@ -307,12 +307,6 @@ static long fk_frame(void *ctx, const char *ifname, unsigned char *buf, unsigned
 static const unsigned char other[6] = { 0x02, 0, 0, 0, 0, 0x02 };
 static const unsigned char bcast[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
-/* What a field reads of a frame (vid 0: untagged). */
-static uint32_t frame_be16(const uint8_t *f, unsigned at)
-{
-	return (uint32_t)f[at] << 8 | f[at + 1];
-}
-
 /* The tag a frame with a VID has. */
 enum tag { CTAG, STAG };
 static enum tag tag;
@@ -327,11 +321,33 @@ static int tags_are(const uint8_t *e, int vid)
 	       (!rt_be32(e + 0x60) || !!rt_be32(e + 0x5c) == stag);
 }
 
-static int field_is(const uint8_t *fld, const uint8_t *f, int vid, int arp)
+/* The 16 bits a rule's field of this type reads of a frame: 1, or 0 when that
+ * is the hardware's to know, or no field selector's. arp: what its parser
+ * says, selector 15. */
+static int sel_field(uint32_t type, const uint8_t *frame, int arp, uint32_t *v)
+{
+	const uint32_t *s;
+
+	if (type < 0x3e || type > 0x4d)
+		return 0;
+	s = rtk_sw.sel[type - 0x3e];
+	if (s[0] == 1)
+		*v = (uint32_t)frame[s[1]] << 8 | frame[s[1] + 1];
+	else if (type == 0x4d)
+		*v = arp ? 4 : 0;
+	else
+		return 0;
+	return 1;
+}
+
+/* t: the entry's template. A field it no longer holds matches nothing. */
+static int field_is(uint32_t t, const uint8_t *fld, const uint8_t *f, int vid, int arp)
 {
 	uint32_t type = rt_be32(fld), v;
 	unsigned i;
 
+	if (!rtk_sw_tmpl_has(t, type))
+		return 0;
 	if (type == 1) {
 		for (i = 0; i < 6; i++)
 			if ((f[i] ^ fld[4 + i]) & fld[0xa + i])
@@ -340,26 +356,27 @@ static int field_is(const uint8_t *fld, const uint8_t *f, int vid, int arp)
 	}
 	if (type == 0xa)
 		return !(((uint32_t)vid ^ rt_be32(fld + 0x14)) & rt_be32(fld + 0x18));
-	if (type < 0x49 || type > 0x4d) {
+	if (type < 0x3e || type > 0x4d) {
 		bad("a field the fake does not know");
 		return 0;
 	}
-	v = type == 0x4d
-		? (arp ? 4 : 0)
-		: frame_be16(f, type < 0x4b ? 44 - 2 * (type - 0x49) : 40 - 2 * (type - 0x4b));
-	return !((v ^ rt_be32(fld + 4)) & rt_be32(fld + 8));
+	return sel_field(type, f, arp, &v) && !((v ^ rt_be32(fld + 4)) & rt_be32(fld + 8));
 }
 
 /* The entry that traps a frame from the port to the CPU, or -1. ip: where ARP
  * has the target address. */
 static int trapped_by(unsigned port, const unsigned char *to, int vid, uint32_t ip, int arp)
 {
-	uint8_t f[64] = { 0 };
+	uint8_t f[64] = { 0 }, *l3 = f + (vid ? 18 : 14);
 	unsigned i, k;
 
 	memcpy(f, to, 6);
+	if (vid)
+		rt_put32(f + 12, (tag == STAG ? 0x88a80000u : 0x81000000u) | (uint32_t)vid);
+	l3[-2] = 8;
+	l3[-1] = arp ? 6 : 0;
 	/* the target address, 24 bytes into ARP */
-	rt_put32(f + (vid ? 18 : 14) + 24, ip);
+	rt_put32(l3 + 24, ip);
 	if (!rtk_sw.aclon[port])
 		return -1;
 	for (i = 0; i < RTK_SW_ACLS; i++) {
@@ -368,7 +385,8 @@ static int trapped_by(unsigned port, const unsigned char *to, int vid, uint32_t 
 		if (!rt_be32(a->e + 0xfc) || !(rt_be32(a->e + 0x84) & 1u << port) ||
 		    !rt_be32(a->e + 0x98) || rt_be32(a->e + 0xd0) != 3 || !tags_are(a->e, vid))
 			continue;
-		for (k = 0; k < a->nf && field_is(a->f[k], f, vid, arp); k++)
+		for (k = 0; k < a->nf && field_is(rt_be32(a->e + 0x48) >> 16, a->f[k], f, vid, arp);
+		     k++)
 			;
 		if (k == a->nf)
 			return (int)i;
@@ -394,6 +412,7 @@ static unsigned acls(void)
 /* ---- the tests ---- */
 
 static struct hw hw;
+static enum rtk_sw_chip chip;
 static struct cfg c, c0;
 static char out[16384];
 
@@ -411,7 +430,7 @@ static FILE *open_out(void)
 static void reset(void)
 {
 	memset(&sw, 0, sizeof(sw));
-	rtk_sw_init();
+	rtk_sw_init(chip);
 	sw.rate[15] = 5000;
 	unlink(odi_path(P_RGLAN));
 	cfg_init(&c);
@@ -657,6 +676,54 @@ static void test_mgmt_change(void)
 	CHECK(sw.rg == 0);
 }
 
+/* What the kernel leaves in the templates and selectors is not odi's to
+ * count on, nor to change where others use it. */
+static void test_mgmt_reads(void)
+{
+	static const uint32_t none[8] = { 0 };
+	struct rtk_switch was;
+	unsigned i;
+
+	reset();
+	was = rtk_sw;
+	set(&c, "management.address", "10.0.2.1/24");
+	set(&c, "management.extra_addresses", "[\"192.0.2.1/24\"]");
+	CHECK(start(100) == 0 && acls() == 3);
+	for (i = 0; i < 8; i++)
+		CHECK(i == 6 || !memcmp(rtk_sw.tmpl[i], was.tmpl[i], sizeof(was.tmpl[i])));
+	for (i = 6; i < 16; i++)
+		CHECK(!memcmp(rtk_sw.sel[i], was.sel[i], sizeof(was.sel[i])));
+
+	/* a selector or the template put back to the default: the entries are
+	 * there and match nothing. The check says so and sets them again */
+	memcpy(rtk_sw.sel[4], was.sel[4], sizeof(was.sel[4]));
+	CHECK(trapped(0, bcast, 100, IP(10, 0, 2, 1)) == -1);
+	CHECK(check() == 1 && strstr(out, "selector 4 is default 0, not raw 44; set again"));
+	CHECK(trapped(0, bcast, 100, IP(10, 0, 2, 1)) == 9);
+	rtk_sw.sel[2][1] = 40;
+	CHECK(check() == 1 && strstr(out, "selector 2 is raw 40, not raw 38; set again"));
+	memcpy(rtk_sw.tmpl[6], was.tmpl[6], sizeof(was.tmpl[6]));
+	CHECK(trapped(0, bcast, 0, IP(192, 0, 2, 1)) == -1);
+	CHECK(check() == 1 && strstr(out, "template 6: field 0 is 0x27, not 0xa; set again"));
+	CHECK(trapped(0, bcast, 0, IP(192, 0, 2, 1)) == 10 && check() == 0 && !*out);
+
+	/* no DMAC in the MAC's template: named, not written, and the rest runs */
+	memcpy(rtk_sw.tmpl[0], none, sizeof(none));
+	CHECK(check() == -1 && strstr(out, "template 0 has no DMAC0; failed"));
+	reset();
+	set(&c, "management.address", "10.0.2.1/24");
+	memcpy(rtk_sw.tmpl[0], none, sizeof(none));
+	rtk_sw.tmpl[0][5] = 2;
+	CHECK(start(0) == 1);
+	CHECK(strstr(out,
+		     "02:00:00:00:00:01 to the CPU: switch ACL template 0 has no DMAC1; failed"));
+	CHECK(rtk_sw.tmpl[0][5] == 2 && rtk_sw.tmpl[0][0] == 0);
+	CHECK(trapped(0, bcast, 0, IP(10, 0, 2, 1)) == 9 && acls() == 1);
+	rtk_sw.tmpl[0][0] = 3;
+	rtk_sw.tmpl[0][1] = 4;
+	CHECK(check() == 1 && trapped(0, mac, 0, 0) == 2);
+}
+
 static void test_mgmt_check(void)
 {
 	unsigned k;
@@ -688,7 +755,7 @@ static void test_mgmt_check(void)
 
 	/* what fails says so; an add that failed at boot is made up for. No
 	 * failed field leaves an entry with fewer of them */
-	for (k = 1; k <= 8; k++) {
+	for (k = 1; k <= 14; k++) {
 		reset();
 		set(&c, "management.address", "10.0.2.1/24");
 		sw.refuse = (int)k;
@@ -1011,9 +1078,12 @@ static void test_show(void)
 			  "port lan accept=0 igr-filter=0 acl=1\n") == out);
 	CHECK(strstr(out, "l2 br0: miss (") && strstr(out, "lan port enabled=0\n"));
 	CHECK(strstr(out, "l2 br0: no MAC\n") && !strstr(out, "trap acl"));
+	CHECK(strstr(out, "acl template 0: 0x2 0x3 0x4 0xb 0x6 0x7 0x8 0x9\nacl template 1: "));
+	CHECK(strstr(out, "acl selectors: (the rest default)\n"
+			  "flood ports unicast=0xd broadcast=0xd\n"));
 	CHECK(sw.rg == 0 && sw.nset == 0);
 
-	/* odi's rules: there, gone, another's, not read */
+	/* odi's rules: there, there but blind, gone, another's, not read */
 	reset();
 	set(&c, "management.address", "10.0.2.1/24");
 	CHECK(start(100) == 0);
@@ -1022,6 +1092,15 @@ static void test_show(void)
 	fclose(o);
 	CHECK(strstr(out, "trap acl 2 02:00:00:00:00:01: there\n"
 			  "trap acl 9 ARP for 10.0.2.1 on VLAN 100: there\nlan port "));
+	rtk_sw.sel[3][0] = 0;
+	o = open_out();
+	dp_state(&ro, o);
+	dp_probe(&ro, DP_PROBE_SETUP, 0, o);
+	fclose(o);
+	CHECK(strstr(out,
+		     "on VLAN 100: there, but switch ACL selector 3 is default 16, not raw 16\n"));
+	CHECK(
+	    strstr(out, "acl selectors: 0=raw12 1=raw40 2=raw38 3=?16 4=raw44 5=raw42 (the rest "));
 	rtk_sw.acl[2] = rtk_sw.acl[9];
 	memset(&rtk_sw.acl[9], 0, sizeof(rtk_sw.acl[9]));
 	o = open_out();
@@ -1144,10 +1223,14 @@ int main(void)
 	if (!mkdtemp(dir) || setenv("ODI_RUN_DIR", dir, 1) || setenv("ODI_CONFIG_DIR", dir, 1))
 		return 2;
 	own_devices(dir);
+	for (chip = RTK_SW_NO_PORT1; chip <= RTK_SW_PORT1; chip++) {
+		test_mgmt();
+		test_mgmt_reads();
+		test_mgmt_change();
+		test_mgmt_check();
+	}
+	chip = RTK_SW_NO_PORT1;
 	test_start();
-	test_mgmt();
-	test_mgmt_change();
-	test_mgmt_check();
 	test_port();
 	test_port_force();
 	test_port_tries();

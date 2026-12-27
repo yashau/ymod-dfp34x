@@ -63,6 +63,9 @@ read](models.md#the-2c3-against-the-2iy3); the ones the design needs:
 | `rtk_acl_igrRuleEntry_get(&entry)` | get | 10221 | 500 | the entry @0x30: index (u16) @0, template (u16) @0x48, port mask @0x84, forward enable @0x98, action @0xd0 (0 copy, 3 trap), its port mask @0xd4, valid @0xfc |
 | `rtk_acl_igrRuleEntry_add(&entry)` | set 10222 per field, then 10223 | — | 500 | the entry as the get; the field @0x130: type @0 (1 DMAC: the MAC @4, mask @10; 9 ethertype: value @4, mask @8). `odi` makes no raw ACL adds: RG owns the table. The entry's template must hold the field's type, or the add answers RT_ERR_FAILED, which shows as EPERM. After RG's init template 0 holds types 1–8, 10 and 11, template 1 holds 9, 12 and 14–19, template 2 holds 20: an ethertype rule in template 0 is refused, a DMAC rule taken |
 | `rtk_acl_igrRuleEntry_del(idx)` | set | 10224 | 500 | index @0x158; no caller |
+| `rtk_acl_template_get/set(&tmpl)` | get 10219, set 10220 | — | 500 | index @0, its 8 field types @4; 0..6 can be set; 2C3 only |
+| `rtk_acl_fieldSelect_get/set(&sel)` | get 10220, set 10221 | — | 500 | index (0..15) @0x24, mode @0x28 (0 the chip's default, 1 the frame from its DMAC on), offset @0x2c; 2C3 only |
+| `rtk_l2_lookupMissFloodPortMask_get(type, &ports)` | get | 10834 | 516 | type @0x3c (1 unicast, 2 broadcast), ports @0x44; 2C3's `odi probe` only |
 | `rtk_acl_igrState_get(port, &state)` | get | 10223 | 500 | port @0x15c, state @0x164 |
 | `rtk_vlan_portAcceptFrameType_get(port, &type)` | get | 12428 | 132 | port @0x34, type @0x38 (0 all, 1 tagged only, 2 untagged only, 3 priority-tagged and tagged) |
 | `rtk_vlan_portIgrFilterEnable_get(port, &en)` | get | 12430 | 132 | port @0x34, enable @0x2c |

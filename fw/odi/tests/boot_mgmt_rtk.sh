@@ -2,8 +2,7 @@
 # The part of boot.sh about management through the switch's ACL (dp_rtk.c),
 # sourced by it.
 
-# -- management.vlan: ARP for the address on that VLAN, in template 6, which
-# odi sets; each extra address has its own rule, untagged. The rule for br0's
+# -- management.vlan: ARP for the address on that VLAN; each extra address has its own rule, untagged. The rule for br0's
 # MAC is one, tagged or not
 reboot
 printf '[identity]\ngpon_sn = "ABCD12345678"\nmac = "02:00:00:00:00:01"\nmac_key = "%064d"\n[management]\naddress = "10.1.1.1/24"\nvlan = 100\nextra_addresses = ["192.168.100.1/24", "172.16.0.1/12"]\n' 0 >"$T/cfg/odi.toml"
@@ -22,7 +21,7 @@ acl_is() { if [ "$(acl_seq)" = "$1" ]; then ok; else bad "$2: $(acl_seq)"; fi; }
 # arp_for: the addresses the switch hands ARP for, first to last added
 arp_for() { sed -n 's/^.*switch ACL [0-9]*: LAN port, ARP for \([0-9.]*\).*/\1/p' "$T/out" | tr '\n' ,; }
 arp_is() { if [ "$(arp_for)" = "$1" ]; then ok; else bad "$2: ARP for $(arp_for)"; fi; }
-all='add 2 2,add 9 6,add 10 3,add 11 3,'
+all='add 2 0,add 9 6,add 10 6,add 11 6,'
 acl_is "$all" 'boot'
 
 # -- a live management.* apply replaces the rules: it deletes the ones init
@@ -35,7 +34,7 @@ run 0 set management.extra_addresses 192.168.100.1/24
 : >"$T/log"
 run 0 config apply --confirm 5m
 gone='del 2,del 9,del 10,del 11,'
-acl_is "${gone}add 2 2,add 9 6,add 10 3," 'live apply'
+acl_is "${gone}add 2 0,add 9 6,add 10 6," 'live apply'
 arp_is '10.1.2.1,192.168.100.1,' 'live apply'
 has 'switch ACL 2: LAN port, 02:00:00:00:00:01, to the CPU$' "$T/out"
 lacks 'failed' "$T/out"

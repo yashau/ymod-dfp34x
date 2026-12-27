@@ -674,7 +674,11 @@ if rg; then
 else
 	# the bare switch: its PVID, and the kernel's own ACL entries
 	has 'value pvid=0 (@0x44)' "$T/out"
-	has '^acl entries in use: 7 of 96 read$' "$T/out"
+	has '^acl entries in use: 2 of 96 read$' "$T/out"
+	# and what its rules read a frame through: the kernel's, untouched
+	has '^acl template 0: 0x2 0x3 0x4 0xb 0x6 0x7 0x8 0x9$' "$T/out"
+	has '^acl selectors: (the rest default)$' "$T/out"
+	has '^flood ports unicast=0xd broadcast=0xd$' "$T/out"
 	lacks 'rtk_rg_\|^rg-' "$T/out"
 fi
 run 0 probe -v

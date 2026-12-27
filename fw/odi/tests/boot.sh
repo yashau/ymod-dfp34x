@@ -265,11 +265,13 @@ order=$(grep -E '^(write /proc/rg/|rg |set 1272[5-9] |set 12732 |set 13253 |insm
 want="write /proc/rg/layer2LookupMissFlood2CPU 1,$rg_init,write /proc/rg/port_range_used_by_ps 10000 12000,write /proc/rg/proc_to_pipe 1,storm,$acls,run_tool /bin/sh /etc/scripts/rtkbosa.sh limit 60000 ms,insmod /lib/modules/omcidrv.ko,insmod /lib/modules/pf_rg.ko,write /proc/lan_sds/sfp_app 1,bridge br0 $LAN mac 02:aa:bb:cc:dd:01,write /proc/rtl8686gmac/dev_port_mapping 0 $LAN,$rg_lan,$rg_dns,$rg_ntp,$rg_trap,mgmt,"
 if [ "$order" = "$want" ]; then ok; else bad "RG order: $order"; fi
 else
-	# the switch: a rule for br0's MAC (field 1) in template 2, and one for ARP
-	# for the address (0x4b, 0x4c: its halves; 0x4d: ARP) in 3, each from the
-	# LAN port (0x1) to the CPU (3), there before the address is
-	acls="acl field type 0x1 word 0x2aabbcc,acl add 2 template 2 ports 0x1 act 3"
-	acls="$acls,acl field type 0x4b word 0x101,acl field type 0x4c word 0xc0a8,acl field type 0x4d word 0x4,acl add 9 template 3 ports 0x1 act 3"
+	# the switch: a rule for br0's MAC (field 1) in template 0, and one for ARP
+	# for the address (selectors 1, 2: its halves; 0: the ethertype) in 6,
+	# which odi makes first, each from the LAN port (0x1) to the CPU (3),
+	# there before the address is
+	acls="acl field type 0x1 word 0x2aabbcc,acl add 2 template 0 ports 0x1 act 3"
+	acls="$acls,acl selector 0 raw 12,acl selector 1 raw 40,acl selector 2 raw 38,acl selector 3 raw 16,acl selector 4 raw 44,acl selector 5 raw 42,acl template 6 set"
+	acls="$acls,acl field type 0x3f word 0x101,acl field type 0x40 word 0xc0a8,acl field type 0x3e word 0x806,acl add 9 template 6 ports 0x1 act 3"
 	has 'switch ACL 2: LAN port, 02:aa:bb:cc:dd:01, to the CPU' "$T/out"
 	has 'switch ACL 9: LAN port, ARP for 192.168.1.1, to the CPU' "$T/out"
 	# stock's order: storm control, omcidrv, pf_rtk, omci_app, rtkbosa. br0
@@ -692,15 +694,15 @@ lacks '^mgmt pins' "$T/out"
 run 0 probe
 lacks '^pin l2 \|^pin arp' "$T/out"
 # and the switch ACL entries in use: RG's alone (the fake's 0..3, 94, 95),
-# or the kernel's (1, 3..8) and odi's two
+# or the kernel's (1, 3) and odi's two
 if rg; then
 	has '^acl 94 template=0 ports=0x4 ' "$T/out"
 	lacks '^acl [0-9]* template=0 ports=0x1 ' "$T/out"
 	has '^acl entries in use: 6 of 96 read$' "$T/out"
 else
-	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 ' "$T/out"
-	has '^acl 9 template=3 ports=0x1 fwd=1 act=3 ' "$T/out"
-	has '^acl entries in use: 9 of 96 read$' "$T/out"
+	has '^acl 2 template=0 ports=0x1 fwd=1 act=3 ' "$T/out"
+	has '^acl 9 template=6 ports=0x1 fwd=1 act=3 ' "$T/out"
+	has '^acl entries in use: 4 of 96 read$' "$T/out"
 fi
 # the daemon adds none either, also when OMCI moves the LAN port's PVID
 mkdir -p "$R/fake" && echo 66 >"$R/fake/lan_pvid"
@@ -2358,18 +2360,19 @@ if rg; then
 		has 'omci_app started' "$T/out"
 	done
 else
-	# <option> <what odi init says>: a template, a field, an entry, IGMP trap
+	# <option> <what odi init says>: a template, a selector, a field, an entry
 	while read -r opt what; do
 		reboot
 		FAKE_SET_FAIL=$opt run 1 init
-		has "$what failed: RT_ERR" "$T/out"
+		has "$what: RT_ERR" "$T/out"
 		has "^insmod $MODULE\$" "$T/log"
 		has 'mgmt 10.1.1.1/24' "$T/log"
 		has 'omci_app started' "$T/out"
 	done <<-EOF
-		10220 rtk_acl_template_set
-		10222 rtk_acl_igrRuleEntry_add 2 .*
-		10223 rtk_acl_igrRuleEntry_add 9 .*
+		10220 ARP for 10.1.1.1 .*to the CPU: rtk_acl_template_set 6
+		10221 ARP for 10.1.1.1 .*to the CPU: rtk_acl_fieldSelect_set 0
+		10222 rtk_acl_igrRuleEntry_add 2 .* failed
+		10223 rtk_acl_igrRuleEntry_add 9 .* failed
 	EOF
 fi
 rm -f "$T/cfg/odi.toml"

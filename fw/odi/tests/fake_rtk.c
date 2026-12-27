@@ -44,8 +44,8 @@ static int sw_path(char *p, size_t cap)
 
 static void sw_load(void)
 {
-	/* rtk_switch_system_init's */
-	static const uint8_t used[] = { 1, 3, 4, 5, 6, 7, 8 };
+	/* the kernel's */
+	static const uint8_t used[] = { 1, 3 };
 	char p[512];
 	unsigned i;
 	FILE *f;
@@ -53,7 +53,7 @@ static void sw_load(void)
 	if (sw_loaded)
 		return;
 	sw_loaded = 1;
-	rtk_sw_init();
+	rtk_sw_init(RTK_SW_NO_PORT1);
 	for (i = 0; i < sizeof(used); i++) {
 		rt_put32(rtk_sw.acl[used[i]].e, (uint32_t)used[i] << 16);
 		rt_put32(rtk_sw.acl[used[i]].e + 0xfc, 1);
@@ -126,6 +126,10 @@ int fake_dp_set(int k, const uint8_t *b)
 	if (!rtk_sw_set(fake_call(k)->opt, b, &rc))
 		return 0;
 	switch (k) {
+	case ENG(RTK_ACL_TMPL_SET): fake_log("acl template %u set", rt_be32(b)); break;
+	case ENG(RTK_ACL_SEL_SET):
+		fake_log("acl selector %u raw %u", rt_be32(b + 0x24), rt_be32(b + 0x2c));
+		break;
 	case RT_ACL_FIELD_ADD:
 		fake_log("acl field type 0x%x word 0x%x", rt_be32(b + RT_ACL_FIELD),
 			 rt_be32(b + RT_ACL_FIELD + 4));

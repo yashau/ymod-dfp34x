@@ -510,9 +510,9 @@ else
 	# odi's two rules, by name and as the switch has them among the kernel's
 	has '^trap acl 2 02:aa:bb:cc:dd:01: there$' "$O2"
 	has '^trap acl 9 ARP for 192.168.1.1: there$' "$O2"
-	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 to=0x0$' "$O2"
-	has '^acl 9 template=3 ports=0x1 fwd=1 act=3 to=0x0$' "$O2"
-	has '^acl entries in use: 9 of 96 read$' "$O2"
+	has '^acl 2 template=0 ports=0x1 fwd=1 act=3 to=0x0$' "$O2"
+	has '^acl 9 template=6 ports=0x1 fwd=1 act=3 to=0x0$' "$O2"
+	has '^acl entries in use: 4 of 96 read$' "$O2"
 fi
 lacks '^pin l2 \|^pin arp ' "$O2"
 has '^mib cpu inU=' "$O2"

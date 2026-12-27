@@ -148,6 +148,23 @@ wd=$(grep -n 'write /proc/watchdog/watchdog_flag 1' "$T/log" | head -n 1 | cut -
 mt=$(grep -n '^mount ' "$T/log" | head -n 1 | cut -d: -f1)
 if [ -n "$wd" ] && [ -n "$mt" ] && [ "$wd" -lt "$mt" ]; then ok; else bad "watchdog flag not before the mount ($wd, $mt)"; fi
 has "insmod $MODULE\$" "$T/log"
+if ! rg; then
+	# what brings a frame to the CPU, before odi's rules and after them
+	sed -n '/debug: the switch before odi.s rules:$/,/switch ACL 2:/p' "$B1" >"$T/before"
+	sed -n '/debug: the switch after odi.s writes:$/,/ odi init: [^ ]/p' "$B1" >"$T/after"
+	has '\] acl template 6: 0x27 ' "$T/before"
+	has '\] acl selectors: (the rest default)$' "$T/before"
+	has '\] flood ports unicast=0xd broadcast=0xd$' "$T/before"
+	has '\] acl entries in use: 2 of 96 read$' "$T/before"
+	has '\] port lan .* acl=1$' "$T/before"
+	has '\] acl template 0: 0x2 0x3 0x4 ' "$T/after"
+	has '\] acl template 6: 0xa 0x3e ' "$T/after"
+	has '\] acl selectors: 0=raw12 1=raw40 2=raw38 3=raw16 4=raw44 5=raw42 (the rest default)$' "$T/after"
+	has '\] acl 9 template=6 ports=0x1 fwd=1 act=3 ' "$T/after"
+	has '\] trap acl 2 [0-9a-f:]*: there$' "$T/after"
+	has '\] l2 br0: port=3 ' "$T/after"
+	has '\] lan port enabled=1$' "$T/after"
+fi
 
 # -- odi debug-log: text and stdin into boot-<n>.log (stamped), snapshots raw
 run 0 debug-log boot "rcS: odi init exit 0"
@@ -299,13 +316,13 @@ if rg; then
 else
 	has '^pvid lan=0 cpu=0 ' "$T/out"
 	has '^port lan accept=0 igr-filter=0 acl=1$' "$T/out"
-	has '^port cpu accept=0 igr-filter=0 acl=1$' "$T/out"
+	has '^port cpu accept=0 igr-filter=0 acl=0$' "$T/out"
 	has '^vlan 0-4095: member=0x0 untag=0x0 fid=0$' "$T/out"
 	# the kernel's entries and odi's two (the MAC, ARP)
 	has '^acl 1 template=0 ' "$T/out"
-	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 to=0x0$' "$T/out"
-	has '^acl 9 template=3 ports=0x1 fwd=1 act=3 to=0x0$' "$T/out"
-	has '^acl entries in use: 9 of 96 read$' "$T/out"
+	has '^acl 2 template=0 ports=0x1 fwd=1 act=3 to=0x0$' "$T/out"
+	has '^acl 9 template=6 ports=0x1 fwd=1 act=3 to=0x0$' "$T/out"
+	has '^acl entries in use: 4 of 96 read$' "$T/out"
 	lacks '^rg-' "$T/out"
 fi
 has '^meter 0-15: rate=1000 ifg=0 mode=pps$' "$T/out"
@@ -690,7 +707,7 @@ else
 	# and odi's; its undo deletes that one alone. The bare switch has no
 	# VLAN for management: steps 3 to 5 change nothing)
 	has 'ladder: step 2 acl-trap: before rg acl none; after rg acl 0 present$' "$T/out"
-	has '^acl add 0 template 2 ports 0x1 act 3$' "$T/log"
+	has '^acl add 0 template 0 ports 0x1 act 3$' "$T/log"
 	has 'ladder: step 2 acl-trap undone: before rg acl 0 present; after rg acl 0 gone$' "$T/out"
 	if [ "$(grep '^acl del ' "$T/log")" = 'acl del 0' ]; then ok; else bad "ACL deletes: $(grep '^acl del ' "$T/log")"; fi
 	has 'ladder: step 3 vlan-off: vlan-function=0 pvid lan=0 cpu=0, nothing to change$' "$T/out"
@@ -721,7 +738,7 @@ if rg; then
 	has '^rg-acl 0 weight=500 fields=0x0/0x81 ' "$T/out"
 else
 	run 0 debug-probe pon
-	has '^acl 2 template=2 ports=0x1 fwd=1 act=3 ' "$T/out"
+	has '^acl 2 template=0 ports=0x1 fwd=1 act=3 ' "$T/out"
 	lacks '^acl 0 ' "$T/out"
 fi
 # with the counters there: 1 s pings answered by the stack, br0's port moving

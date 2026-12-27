@@ -39,14 +39,51 @@ void dp_mac_table_line(const struct hw_ro *h, FILE *out)
 						   : "action ?");
 }
 
-/* No gets of its own: with pf_rtk the switch's, which odi probe makes, are
- * all there is. */
+/* What the ACL's rules read a frame through, and where a frame goes that the
+ * L2 table does not know: both differ by chip after the same boot
+ * (dp_rtk_calls.c). */
+static void acl_reads(const struct rtio *rt, FILE *out)
+{
+	static const struct {
+		int type;
+		const char *name;
+	} miss[] = { { RTK_LMISS_UC, "unicast" }, { RTK_LMISS_BC, "broadcast" } };
+	uint32_t f[RTK_TMPL_FIELDS], ports;
+	struct rtk_acl_sel s;
+	char e[48];
+	unsigned i, k;
+	int rc;
+
+	for (i = 0; i < RTK_ACL_TMPLS; i++) {
+		fprintf(out, "acl template %u:", i);
+		if ((rc = rtk_acl_tmpl_get(rt, i, f)))
+			fprintf(out, " ?(%s)", rt_strerr(rc, e, sizeof(e)));
+		else
+			for (k = 0; k < RTK_TMPL_FIELDS; k++)
+				fprintf(out, " 0x%x", f[k]);
+		fprintf(out, "\n");
+	}
+	fprintf(out, "acl selectors:");
+	for (i = 0; i < RTK_ACL_SELS; i++)
+		if ((rc = rtk_acl_sel_get(rt, i, &s)))
+			fprintf(out, " %u=?(%s)", i, rt_strerr(rc, e, sizeof(e)));
+		else if (s.raw || s.off)
+			fprintf(out, " %u=%s%u", i, s.raw == 1 ? "raw" : "?", s.off);
+	fprintf(out, " (the rest default)\n");
+	fprintf(out, "flood ports");
+	for (i = 0; i < sizeof(miss) / sizeof(miss[0]); i++)
+		if (rtk_l2_flood_get(rt, miss[i].type, &ports))
+			fprintf(out, " %s=?", miss[i].name);
+		else
+			fprintf(out, " %s=0x%x", miss[i].name, ports);
+	fprintf(out, "\n");
+}
+
 void dp_probe(const struct hw_ro *h, enum dp_probe_at at, int verbose, FILE *out)
 {
-	(void)h;
-	(void)at;
 	(void)verbose;
-	(void)out;
+	if (at == DP_PROBE_SETUP)
+		acl_reads(&h->rt, out);
 }
 
 /* PVIDs, the VLAN function and the LAN PVID's VLAN; br0's MAC in the L2
@@ -95,6 +132,16 @@ void dp_state(const struct hw_ro *h, FILE *out)
 }
 
 #ifdef ODI_DEBUG
+void rtk_dbg_switch(const struct hw *h, const char *when, FILE *o)
+{
+	const struct hw_ro ro = hw_readonly(h);
+
+	fprintf(o, "odi init:   debug: the switch %s:\n", when);
+	acl_reads(&ro.rt, o);
+	switch_acls(&ro.rt, o);
+	dp_state(&ro, o);
+}
+
 /* pf_rtk keeps no VLAN table and no meters beside the switch's. */
 void dp_dbg_vlans(const struct hw_ro *h, FILE *out)
 {
