@@ -348,7 +348,8 @@ static long fk_sfp_app(void *ctx, unsigned char *buf, unsigned long cap)
 	(void)ctx;
 	if (cap)
 		buf[0] = 0;
-	if (++sw.pass == 3 || (sw.every && sw.pass % sw.every == 3)) {
+	sw.pass++;
+	if (sw.pass == 3 || (sw.every && sw.pass % sw.every == 3)) {
 		if (sw.lock)
 			port_admin(0);
 		if (sw.unlock)
