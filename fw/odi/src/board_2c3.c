@@ -6,6 +6,7 @@
 #include "board_patches.h"
 #include "boot.h"
 #include "rtdrv.h"
+#include "tool.h"
 #include "util.h"
 
 /* ---- the EEPROM the host reads ---- */
@@ -29,7 +30,10 @@ void board_host_eeprom_lines(const struct hw_ro *h, int w, FILE *out)
 	(void)out;
 }
 
-/* ---- the patched vendor files ---- */
+/* ---- the patched vendor files ----
+ *
+ * pf_rtk.ko loads as it is, without a board_module_patch
+ * (docs/models/dfp-34x-2c3/patches.md, "What the 2C3 does not need"). */
 
 /* Every vlan.mode: libomci_mib.so, which omci_app and its MIB modules link:
  * omci_update_dot1_rate_limiter_port_mask, the second writer of the OLT's
@@ -51,16 +55,6 @@ static void lm_state(const struct hw_ro *h, FILE *out)
 	fprintf(out, "%s\n",
 		lib_mounted(h, LM_STOCK) ? "patched (rate limits max(CIR,PIR) on UNI join)"
 					 : "stock (UNI join sets CIR alone)");
-}
-
-/* pf_rtk.ko loads as it is (docs/models/dfp-34x-2c3/patches.md, "What the
- * 2C3 does not need"). */
-int board_module_patch(const struct hw *h, const char *pfx, FILE *o)
-{
-	(void)h;
-	(void)pfx;
-	(void)o;
-	return 0;
 }
 
 int board_omci_patches(const struct cfg *c, const struct hw *h, const char *pfx, FILE *o)
@@ -94,7 +88,9 @@ void board_patch_lines(const struct hw_ro *h, const struct cfg *c, FILE *out)
  * are missing and loads europa_drv.ko; it leaves a GN25L95 as it is, and a
  * UX3320 that has its settings; one without gets a table of them, from the
  * file here if there is one, else rtkbosa's own. Stock waits for it without
- * a limit; no wait of rtkbosa's is without an end. */
+ * a limit; no wait of rtkbosa's is without an end. Its exit status says
+ * nothing: main (404b80..404c68) returns 1 for an RTL8290B whose script it
+ * ran, and a local it never set for the others. */
 #define LASER_TOOL "/bin/rtkbosa"
 #define LASER_FILE "/var/config/rtl-3320-backup.bin"
 #define LASER_LIMIT_MS 60000
@@ -118,8 +114,8 @@ void board_laser_driver(const struct hw *h, enum laser_point at, FILE *o)
 			LASER_LIMIT_MS / 1000);
 	else if (rc < 0)
 		fprintf(o, "odi init:   " LASER_TOOL " failed: %s\n", strerror(-rc));
-	else if (rc)
-		fprintf(o, "odi init:   " LASER_TOOL " failed: exit status %d\n", rc);
+	else
+		fprintf(o, TOOL_PFX "exit status %d\n", rc);
 }
 
 /* ---- stock startup's writes after omci_app ---- */
