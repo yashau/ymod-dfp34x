@@ -1177,11 +1177,17 @@ l2read 5 '10 66' '20 78'
 : >"$T/log"
 once_full "$T/run/old-vlans"
 run 0 daemon --passes 790
-has '^0 77$' "$T/run/old-vlans" # written by a later pass
+if rg; then
+	has '^0 77$' "$T/run/old-vlans" # written by a later pass
+	has '^REBOOT ADVISED: the OLT moved the LAN port from VLAN 77; the LAN port stays a member of VLAN 77 until a reboot, which is all it is for \[rebootNeeded@1187710599 reason="oldVlan" need="advised"\]' "$T/out"
+else # pf_rtk keeps the switch's VLAN function off: nothing for a reboot to do
+	if [ -e "$T/run/old-vlans" ]; then bad "a VLAN left behind"; else ok; fi
+	lacks 'REBOOT ADVISED' "$T/out"
+	rm -f "$T/run/old-vlans.tmp"
+fi
 l2reads 5
 l2change 1
 has 'vlanRules@1187710599 old="C-VID 20 -> PON 77, C-VID 10 -> PON 66" new="C-VID 20 -> PON 78, C-VID 10 -> PON 66"\]' "$T/out"
-has '^REBOOT ADVISED: the OLT moved the LAN port from VLAN 77; the LAN port stays a member of VLAN 77 until a reboot, which is all it is for \[rebootNeeded@1187710599 reason="oldVlan" need="advised"\]' "$T/out"
 has '^VLAN CHANGED by the OLT: its rules for the LAN port were: C-VID 20 -> PON 77, C-VID 10 -> PON 66; now: C-VID 20 -> PON 78, C-VID 10 -> PON 66 ' "$T/out"
 rm -f "$R"/fake/omci-l2.r*
 # one odd scan (the OLT provisions anew): nothing
@@ -1390,7 +1396,11 @@ cp "$R/fake/omci-l2.r4" "$R/fake/omci-l2.r5"
 run 0 daemon --passes 820
 has 'reason="learned" vid="68" olt="68" from="67"' "$T/out"
 has 'reason="inEffect" vid="68" olt="68" from="67"' "$T/out"
-has '^REBOOT ADVISED: the OLT moved the LAN port from VLAN 67 to 68; the LAN port stays a member of VLAN 67 until a reboot' "$T/out"
+if rg; then
+	has '^REBOOT ADVISED: the OLT moved the LAN port from VLAN 67 to 68; the LAN port stays a member of VLAN 67 until a reboot' "$T/out"
+else
+	lacks 'REBOOT ADVISED' "$T/out"
+fi
 rm -f "$R"/fake/omci-l2.r*
 # back to 67 for the next one
 l2as off '67 0 Transparent'

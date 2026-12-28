@@ -517,7 +517,7 @@ underscores (`old_vlan`).
 |---|---|---|
 | `config` (1) | pending | reboot-class keys in `odi.toml` differ from what this boot runs; the text names them |
 | `image` (2) | pending | a bank is armed (`sw_tryactive`): its version and what the next two boots do |
-| `oldVlan` (3) | advised | the OLT moved the LAN port to another VLAN; the 2IY3's `pf_rg` leaves the port in the old one too ([The untag sets](models/dfp-34x-2iy3/patches.md#the-vlan-patches)). The 2C3 reports it as well, but its switch asks for no VLAN membership |
+| `oldVlan` (3) | advised | the OLT moved the LAN port to another VLAN; the 2IY3's `pf_rg` leaves the port in the old one too ([The untag sets](models/dfp-34x-2iy3/patches.md#the-vlan-patches)). Never on the 2C3, whose switch asks for [no VLAN membership](models/dfp-34x-2c3/management.md) |
 | `vlan` (4) | required | `vlan.mode = "pvid"`: a VID was set, its rule did not appear, and odi changes nothing more this boot |
 | `init` (5) | required | a step of `odi init` failed; the text names it |
 | `mgmtTrap` (6) | required | the management trap ([2IY3](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface), [2C3](models/dfp-34x-2c3/management.md#rules-to-the-cpu)) was gone at 3 checks in a row |

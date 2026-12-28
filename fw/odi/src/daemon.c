@@ -959,7 +959,8 @@ static void pv_seed(const struct l2rule *r, int nr, FILE *o)
 		fprintf(o, "odi daemon: vlan auto: PON VID %d kept for vlan.mode pvid\n", v);
 }
 
-/* The PON VIDs of was that now has no more: the LAN port stays in them. */
+/* The PON VIDs of was that now has no more: the LAN port may stay in them
+ * (attnd_moved). */
 static void set_moved(const struct l2set *was, const struct l2set *now)
 {
 	int i, k;

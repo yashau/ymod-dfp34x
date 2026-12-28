@@ -71,6 +71,9 @@ int dp_learn_apply(const struct cfg *from, const struct cfg *to, const struct rt
  * can change it), else 0; -1 if it can't be read.
  * dp_learn_apply(cfg_defaults(), c, ...) sets it again. */
 int dp_learn_drift(const struct cfg *c, const struct rtio *ro);
+/* 1: the LAN port stays a member of a VLAN that the OLT moved it from, and that
+ * matters, until a reboot; 0: nothing of it is left. */
+int dp_vlan_stays(void);
 /* ODI_DP_STORM_CHECK (the Makefile): an engine that clears odi's storm
  * meters itself. They are written again, whatever
  * switch.enforce_storm_control says: 0 they are as c has them, 1 written
