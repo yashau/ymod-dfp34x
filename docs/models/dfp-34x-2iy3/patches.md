@@ -39,9 +39,9 @@ zone. Stock `omci_app` handles it in `OMCI_OnSync` (0x410ca0; dispatch
 fills a `struct tm` from them, calls `mktime` and then
 `clock_settime(CLOCK_REALTIME)` (0x410db8; debug line "System clock has been
 regulated by OMCI"). The image has no `TZ` and no `/etc/TZ`, so `mktime`
-takes the fields as UTC. A Calix AXOS OLT configured for UTC+5 sent its
-local time and the clock jumped +5 h during OMCI provisioning; NTP's first
-sync stepped it back by -17,999.8 s. The step happens on every
+takes the fields as UTC. An OLT that sends its local time (seen on a Calix
+AXOS) moves the clock by its UTC offset during OMCI provisioning, and NTP's
+first sync then steps it back. The step happens on every
 Synchronize time with non-zero contents; nothing in `omci_app` gates it, so
 a boot gets the step or not depending only on whether the OLT sends one. No other kept file sets the clock. The patch
 branches past the call: the PM interval sync and the response (flag 1 at

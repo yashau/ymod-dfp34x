@@ -50,8 +50,8 @@ Read [AGENTS.md](../../../AGENTS.md) first. What matters most here:
 
 ## Before you start: it's the ISP's OLT
 
-The stick is tested on the owner's real fibre, against their ISP's live OLT;
-there is no test OLT. So:
+You try your stick on your own line, against your ISP's live OLT; there is
+no test OLT. So:
 
 - **Each trial boot drops the WAN for minutes**, and the ISP's BNG may
   refuse a new PPPoE or DHCP session until the stale one times out, which can

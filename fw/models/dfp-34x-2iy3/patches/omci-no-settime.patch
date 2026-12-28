@@ -14,7 +14,7 @@
 # clock_settime(CLOCK_REALTIME) (0x410db8, "System clock has been
 # regulated by OMCI"). The fields carry no time zone. The image has no
 # TZ and no /etc/TZ, so uClibc's mktime takes them as UTC: an OLT that
-# sends its local time (a Calix AXOS at UTC+5 did) moves the clock by
+# sends its local time (seen on a Calix AXOS) moves the clock by
 # its UTC offset. Then, whether or not the clock was set, it requests
 # the PM interval sync (omci_pm_sync_request_updater, 0x410e14), clears
 # the contents, puts the "synchronized" flag (s1: 1 when clock_settime
