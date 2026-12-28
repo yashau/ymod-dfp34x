@@ -219,9 +219,11 @@ static int get(int id, const struct mib_ctx *c, struct snmp_val *v)
 
 	memset(v, 0, sizeof(*v));
 	if (id >= G_ALARM && id < G_ALARM + 7) {
-		if (s->alarm_rc)
+		int a = ev_alarm(s, id - G_ALARM + 1);
+
+		if (a < 0)
 			return -1;
-		v_bool(v, (s->alarms >> (id - G_ALARM + 1) & 1) != 0);
+		v_bool(v, a);
 		return 0;
 	}
 	if (id >= R_RES && id < R_RES + RES_OBJS)

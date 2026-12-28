@@ -961,6 +961,63 @@ static void test_rtdrv_gpon(void)
 	CHECK(rt_eqd_bits(0, 0x100) == 0);
 }
 
+/* rt_alarms: a and u, the types raised and unknown, with the variables set */
+static int alarms_are(unsigned a, unsigned u, const char *rogue, const char *mask)
+{
+	unsigned on = 1, unk = 1;
+	int rc;
+
+	if (rogue)
+		setenv("FAKE_ROGUE", rogue, 1);
+	if (mask)
+		setenv("FAKE_US_MASK", mask, 1);
+	rc = rt_alarms(&fake_hw()->rt.ro, &on, &unk);
+	unsetenv("FAKE_ROGUE");
+	unsetenv("FAKE_US_MASK");
+	return rc == 0 && on == a && unk == u;
+}
+
+/* LOS raised, LOF not, and the rest not read */
+static int los_get(void *ctx, int opt, void *vbuf, unsigned len)
+{
+	uint8_t *b = vbuf;
+
+	(void)ctx;
+	if (opt != rt_calls[RT_ALARM].opt || len != 8 || rt_be32(b) > 2)
+		return -EIO;
+	rt_put32(b + 4, rt_be32(b) == 1);
+	return 0;
+}
+
+/* The driver raises 6 and 7 itself when the PON is deactivated (FAKE_TX_ALARMS):
+ * a count proves a burst, a 0 proves none only while the MAC watches. */
+static void test_alarms(void)
+{
+	const struct rtio los_only = { NULL, los_get };
+	const unsigned sd = 1u << 5, lng = 1u << 6, mis = 1u << 7;
+	unsigned on, unk;
+
+	setenv("FAKE_TX_ALARMS", "1", 1);
+	CHECK(alarms_are(sd, 0, NULL, NULL));
+	CHECK(alarms_are(sd, lng | mis, NULL, "0"));
+	CHECK(alarms_are(sd, mis, NULL, "256"));
+	CHECK(alarms_are(sd, lng, NULL, "512"));
+	CHECK(alarms_are(sd | lng, 0, "1 0", NULL));
+	CHECK(alarms_are(sd | lng | mis, 0, "2 9", "0"));
+	CHECK(alarms_are(sd | mis, lng, "0 1", "0"));
+	/* what cannot be read is not known; a count still counts */
+	setenv("FAKE_REG_FAIL", "1", 1);
+	CHECK(alarms_are(sd, lng | mis, NULL, NULL));
+	CHECK(alarms_are(sd | mis, lng, "0 1", NULL));
+	unsetenv("FAKE_REG_FAIL");
+	setenv("FAKE_GPON_FAIL", "12559", 1);
+	CHECK(alarms_are(sd, lng | mis, "3 4", NULL));
+	unsetenv("FAKE_GPON_FAIL");
+	unsetenv("FAKE_TX_ALARMS");
+	/* the driver's own alarms stop answering at the third */
+	CHECK(rt_alarms(&los_only, &on, &unk) == -EIO && on == 1u << 1 && unk == 0xf8);
+}
+
 static void test_rtdrv(void)
 {
 	uint8_t b[RT_BUF_MAX];
@@ -977,10 +1034,12 @@ static void test_rtdrv(void)
 	CHECK(rt_calls[RT_STORM_PORT_SET].opt == 12726 && rt_calls[RT_STORM_PORT_SET].dir == 's');
 	CHECK(rt_calls[RT_DEVINFO].opt == 12119 && rt_calls[RT_DEVINFO].dir == 'g');
 	/* every call is proven: rtdrv.c, docs/models/dfp-34x-2iy3/kernel.md;
-	 * the GPON ones carry values no stick has shown yet: [unverified] */
+	 * the GPON ones carry values no stick has shown yet: [unverified], but
+	 * the rogue counts are the driver's own */
 	for (k = 0; k < RT_NCALLS; k++) {
 		CHECK(rt_calls[k].len <= RT_BUF_MAX && rt_calls[k].name);
-		CHECK(rt_calls[k].verified == !(k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET));
+		CHECK(rt_calls[k].verified ==
+		      (!(k >= RT_GPON_CTR_GET && k <= RT_PON_FLOWQ_GET) || k == RT_GPON_ROGUE_GET));
 	}
 	memset(b, 0xee, sizeof(b));
 	rt_enc_alarm(b, 3);
@@ -2592,6 +2651,7 @@ int main(void)
 	test_argv();
 	test_confirm();
 	test_rtdrv_gpon();
+	test_alarms();
 	test_rtdrv();
 	test_apply_port();
 	test_apply_storm();

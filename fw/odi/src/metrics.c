@@ -328,8 +328,10 @@ size_t metrics_render(char *buf, size_t cap, const struct metrics_in *m)
 	if (s->alarm_rc == 0) {
 		head(&o, "ymod_gpon_alarm", "gauge", "GPON alarm raised (1) or not (0).");
 		for (t = 1; t <= 7; t++) {
+			if (ev_alarm(s, t) < 0)
+				continue;
 			snprintf(lab, sizeof(lab), "{alarm=\"%s\"}", alarms[t]);
-			sample(&o, "ymod_gpon_alarm", lab, s->alarms >> t & 1, 0);
+			sample(&o, "ymod_gpon_alarm", lab, ev_alarm(s, t), 0);
 		}
 	}
 	if (s->link_rc == 0) {

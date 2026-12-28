@@ -83,8 +83,8 @@ int ev_detect(struct ev_det *d, const struct odi_stat *s, const struct ev_cfg *c
 	if (s->pon_rc == 0 && s->pon == 5)
 		d->pon_bad = -1;
 	for (t = 1; t <= 7; t++)
-		n = cond(d, EC_ALARM + t - 1, s->alarm_rc ? -1 : (int)(s->alarms >> t & 1),
-			 TRAP_ALARM_RAISED, TRAP_ALARM_CLEARED, t, 1, c, now, out, n, max);
+		n = cond(d, EC_ALARM + t - 1, ev_alarm(s, t), TRAP_ALARM_RAISED, TRAP_ALARM_CLEARED,
+			 t, 1, c, now, out, n, max);
 	/* omci_app: gone at a check; back, or a new pid between checks
 	 * (not after a restart the recovery made: it has its own trap). */
 	if (s->omci_planned != d->omci_planned) {
@@ -254,11 +254,16 @@ void ev_fmt_dbm(int v, char *b, size_t cap)
 	snprintf(b, cap, "%s%u.%02u", v < 0 ? "-" : "", a / 100, a % 100);
 }
 
+int ev_alarm(const struct odi_stat *s, int t)
+{
+	return s->alarm_rc || (s->alarms_unk >> t & 1) ? -1 : (int)(s->alarms >> t & 1);
+}
+
 void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long now, uint32_t ticks)
 {
-	uint32_t st, v;
+	uint32_t st;
 	uint8_t raw[24];
-	int t, rc;
+	int rc;
 
 	s->t = now;
 	rc = rt_pon_status(&h->rt, &st);
@@ -271,12 +276,7 @@ void ev_collect(const struct hw_ro *h, struct odi_stat *s, int pass, long long n
 		s->pon_change = ticks;
 	}
 	s->pon_rc = rc;
-	s->alarms = 0;
-	s->alarm_rc = 0;
-	for (t = 1; t <= 7 && !s->alarm_rc; t++) {
-		if ((s->alarm_rc = rt_alarm(&h->rt, t, &v)) == 0 && v)
-			s->alarms |= 1u << t;
-	}
+	s->alarm_rc = rt_alarms(&h->rt, &s->alarms, &s->alarms_unk);
 	{
 		uint32_t mode;
 

@@ -9,6 +9,7 @@
 
 #include "attn.h"
 #include "ctl.h"
+#include "datapath.h"
 #include "events.h"
 #include "fw.h"
 #include "guard.h"
@@ -319,8 +320,8 @@ void attnd_log(const struct logd *l, long long ms)
 }
 
 /* ---- VLANs left behind ----
- * pf_rg only ever adds the LAN port to a VLAN: one that a rule of the OLT
- * gave it stays until a reboot. */
+ * With a forwarding engine that only ever adds the LAN port to a VLAN
+ * (dp_vlan_stays): one that a rule of the OLT gave it stays until a reboot. */
 
 #define OLD_MAX 8
 static int old[OLD_MAX], nold, vid_now;
@@ -370,6 +371,8 @@ static void old_save(void)
 
 void attnd_moved(int from, int to)
 {
+	if (!dp_vlan_stays())
+		return;
 	(void)old_drop(to);
 	(void)old_drop(from);
 	if (from && from != to && nold < OLD_MAX)

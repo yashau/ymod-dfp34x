@@ -148,7 +148,7 @@ Every call in `rtdrv.c`'s table, and every `rtk_rg_*` one in
 `dp_rg_calls.c`'s, is proven for the 2IY3 by one of these; every `rtk_*` one in
 `dp_rtk_calls.c`'s for the 2C3, from its library and kernel.
 
-`odi` tags the values of the GPON counter, flow, queue, FEC, RDI, BER and rogue gets
+`odi` tags the values of the GPON counter, flow, queue, FEC, RDI and BER gets
 `[unverified]`: no stick's reading of them has been held against another source. Of the
 counters, `us-omci` has been read on a 2IY3 in service: as many OMCI messages processed
 as sent. The options, lengths and layouts are the same on the 2C3 (`librtk.so` and
@@ -200,14 +200,19 @@ in bits 24–26, the rest in bits 0–17, with the fixed delay of `0x705040`
 and takes the fixed delay off. `rtk_gpon_eqdOffset_get` (12553) is only the
 manual offset.
 
-**TX too long and TX mismatch** (alarm types 6 and 7): the upstream interrupt raises
-each at the first such burst and counts it (80184918, 80184978; the counts are
-`rtk_gpon_rogueSdCnt_get`'s). `rtk_gpon_deActivate` on an active PON raises both
-as well, whatever the bursts were (8017d63c..8017d688: it clears only SF and SD, and
-sets the rest). Nothing lowers them but the driver's init (8018a344..8018a360), when the
-OMCI module loads. Activation switches on three other upstream interrupts
-(80189a4c..80189a70), not these two, so a count of 0 does not prove clean bursts. The
-2C3's kernel has the same code.
+**TX too long and TX mismatch** (alarm types 6 and 7): for a burst that does not match
+the grant the upstream interrupt adds to `rtk_gpon_rogueSdCnt_get`'s count, raises the
+alarm and switches the laser off until the next activation (80184818), but
+only while that interrupt's bit in the mask at `0x705004` is on: bit 8 too long, bit 9
+mismatch. Nothing in the driver sets these two bits (activation sets three others,
+80189a4c..80189a70), nor do its "all off" calls clear them: they write the downstream
+mask (8013d8d4). So they are as the MAC's reset leaves them.
+
+`rtk_gpon_deActivate` on an active PON raises both alarms as well, burst or none
+(8017d63c..8017d688), and nothing lowers them but the driver's init
+(8018a344..8018a360), when the OMCI module loads. The counts it leaves alone. So `odi`
+takes a count above 0 as the alarm, and a 0 as none only with the bit on. It writes
+neither. The 2C3's kernel has the same code.
 
 **SF and SD thresholds**: the driver has a set (`rtk_gponapp_signal_parameter_set`),
 no get.

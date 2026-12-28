@@ -332,8 +332,8 @@ static void alarms_now(char *b, size_t cap)
 	int t;
 
 	snprintf(b, cap, "%s", ev_stat.alarm_rc ? "not read" : "none");
-	for (t = 1; t <= 7 && !ev_stat.alarm_rc && o < cap; t++)
-		if (ev_stat.alarms >> t & 1)
+	for (t = 1; t <= 7 && o < cap; t++)
+		if (ev_alarm(&ev_stat, t) > 0)
 			o += (size_t)snprintf(b + o, cap - o, "%s%s", o ? ", " : "", alarm_ids[t]);
 }
 

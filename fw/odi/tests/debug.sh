@@ -248,6 +248,10 @@ if [ "$(size "$D/pon-1.log")" -gt 18000 ]; then ok; else bad "pon-1.log capped b
 run 0 debug-probe state
 has '^pon O5 operation sd=1 sync=1 alarms=SD rx=-20.00dBm$' "$T/out"
 has '^host up (port up, SerDes status 0x00000111)$' "$T/out"
+FAKE_TX_ALARMS=1 run 0 debug-probe state
+has ' alarms=SD rx=' "$T/out"
+FAKE_TX_ALARMS=1 FAKE_ROGUE='0 9' run 0 debug-probe state
+has ' alarms=SD,TX mismatch rx=' "$T/out"
 FAKE_HOST_DOWN=1 run 0 debug-probe state
 has '^host down (port down)$' "$T/out"
 mkdir -p "$R/fake" && echo 1 >"$R/fake/pon_state"

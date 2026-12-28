@@ -87,7 +87,7 @@ what `odi` decodes.
 | `stat_port_get` (port 0, 2) | `diag mib dump counter port 0` (and `2`) | `ifInOctets` and `ifInUcastPkts` equal `diag`'s, or are a little higher (traffic between the two calls) |
 | `portPvid_get` | `diag vlan get pvid port 0` (and `2`) | same PVID |
 | `maxPktLenByPort_get` | `diag switch get max-pkt-len port 0` (and `2`) | same length |
-| `deviceInfo_get` | `diag debug get version` | `raw` @0x0 is the chip ID `diag` prints (`0x96030002`, RTL9602C). `diag` prints nothing for the rest: `shared meters` is a small nonzero count (tens); 0 or a huge number means the offset is wrong. `learning max` is the L2 table's learning maximum (hundreds to a few thousand) |
+| `deviceInfo_get` | `diag debug get version` | `raw` @0x0 is the chip ID `diag` prints (`0x96030002`, the RTL9602C's). `diag` prints nothing for the rest: `shared meters` is a small nonzero count (tens); 0 or a huge number means the offset is wrong. `learning max` is the L2 table's learning maximum (hundreds to a few thousand) |
 | `l2_aging_get` | `diag l2-table get aging-time` | same number (`odi` shows it in 0.1 s) |
 | `l2_portLimitLearningCnt_get`, `Action_get` | `diag l2-table get limit-learning port 0 count` (and `action`) | same count and action; with no limit the count equals `learning max` |
 | `l2_flushLinkDownPortAddrEnable_get` | `diag l2-table get link-down-flush state` | same state |

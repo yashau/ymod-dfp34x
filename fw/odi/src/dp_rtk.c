@@ -523,6 +523,14 @@ static int learn_count(const struct rtio *ro, long long lim, uint32_t *count, ui
 	return 0;
 }
 
+/* pf_rtk.ko keeps the switch's VLAN function off, so no membership is asked of
+ * a frame, and clears the VLAN table and writes it anew at each change of the
+ * OLT's rules (omci_MaintainVlanTable). */
+int dp_vlan_stays(void)
+{
+	return 0;
+}
+
 /* The count, then what becomes of frames from more MACs, as pf_rtk's
  * pf_rtl96xx_SetMacLearnLimit does for OMCI. */
 int dp_learn_apply(const struct cfg *from, const struct cfg *to, const struct rtio_rw *rt, FILE *out)

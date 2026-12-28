@@ -606,7 +606,8 @@ static const char *rterr(int rc)
 /* "pon O5 sd=1 sync=1 alarms=none rx=-21.90dBm" */
 static void probe_state(const struct rtio *rt)
 {
-	uint32_t st, mode, sd, sync, a;
+	uint32_t st, mode, sd, sync;
+	unsigned on, unk;
 	uint8_t raw[24];
 	char why[64];
 	double v;
@@ -621,10 +622,13 @@ static void probe_state(const struct rtio *rt)
 	else
 		printf(" sd=%u sync=%u", sd, sync);
 	printf(" alarms=");
+	rc = rt_alarms(rt, &on, &unk);
 	for (t = 1; t < 8; t++)
-		if (!rt_alarm(rt, t, &a) && a)
+		if (on >> t & 1)
 			printf("%s%s", any++ ? "," : "", rt_alarm_names[t]);
-	if (!any)
+	if (rc)
+		printf("?(%s)", rterr(rc));
+	else if (!any)
 		printf("none");
 	if (rt_trcv(rt, RT_TRCV_RXPWR, raw) || rt_trcv_value(RT_TRCV_RXPWR, raw, &v))
 		printf(" rx=?\n");

@@ -503,7 +503,7 @@ static int init_steps(const struct hw *h, FILE *o)
 	init_step_start(o, "switch");
 	init_fails += apply_maxframe(c, &h->rt, o) != 0;
 #ifdef ODI_DEBUG
-	if (!dp_dbg_off()) /* the learning limit is RG's */
+	if (!dp_dbg_off()) /* the learning limit is the engine's */
 #endif
 		init_fails += dp_learn_apply(NULL, c, &h->rt, o) != 0;
 	/* the host MAC as the SerDes mode above set it, for host.* auto

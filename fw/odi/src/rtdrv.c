@@ -140,8 +140,8 @@ const struct rtcall rt_calls[RT_NCALLS] = {
 	[RT_GPON_USFEC_GET] = { "rtk_gpon_usFecSts_get", 'g', 12557, 4, 0 },
 	/* kernel 8017ef8c: the BER timer's period, in ms (80186ad0) */
 	[RT_GPON_BER_GET] = { "rtk_gpon_berInterval_get", 'g', 12556, 4, 0 },
-	/* kernel 8017e3e8: two words the driver's interrupt counts up */
-	[RT_GPON_ROGUE_GET] = { "rtk_gpon_rogueSdCnt_get", 'g', 12559, 8, 0 },
+	/* kernel 8017e3e8: two words the driver's interrupt (80184818) counts up */
+	[RT_GPON_ROGUE_GET] = { "rtk_gpon_rogueSdCnt_get", 'g', 12559, 8, 1 },
 	/* kernel 8013726c: a queue the PON scheduler lacks answers 0x1c */
 	[RT_PON_QUEUE_GET] = { "rtk_ponmac_queue_get", 'g', 11319, 100, 0 },
 	/* kernel 80137020 */
@@ -993,15 +993,50 @@ int rt_pon_status(const struct rtio *io, uint32_t *st)
 	return rc;
 }
 
-int rt_alarm(const struct rtio *io, int type, uint32_t *st)
+int rt_rogue(const struct rtio *io, struct rt_rogue *r)
 {
+	static const uint32_t bit[RT_ROGUE_N] = { RT_USINTR_TOOLONG, RT_USINTR_MISMATCH };
 	uint8_t b[8];
-	int rc;
+	int k, rc;
 
-	rt_enc_alarm(b, type);
-	if (!(rc = rt_do_get(io, RT_ALARM, b)))
-		*st = rt_dec_alarm(b);
-	return rc;
+	memset(r, 0, sizeof(*r));
+	rt_enc(b, RT_GPON_ROGUE_GET);
+	if ((rc = rt_do_get(io, RT_GPON_ROGUE_GET, b)))
+		return rc;
+	for (k = 0; k < RT_ROGUE_N; k++)
+		r->n[k] = rt_be32(b + (size_t)4 * (size_t)k);
+	rt_enc_reg_get(b, RT_USINTR_MASK_REG);
+	r->mask_rc = rt_do_get(io, RT_REG_GET, b);
+	for (k = 0; k < RT_ROGUE_N && !r->mask_rc; k++)
+		r->watched[k] = (rt_dec_reg(b) & bit[k]) != 0;
+	return 0;
+}
+
+int rt_alarms(const struct rtio *io, unsigned *raised, unsigned *unknown)
+{
+	struct rt_rogue r;
+	uint8_t b[8];
+	int k, rc, t;
+
+	*raised = 0;
+	*unknown = 0xfe;
+	for (t = 1; t <= 5; t++) {
+		rt_enc_alarm(b, t);
+		if ((rc = rt_do_get(io, RT_ALARM, b)))
+			return rc;
+		*unknown &= ~(1u << t);
+		if (rt_dec_alarm(b))
+			*raised |= 1u << t;
+	}
+	if (rt_rogue(io, &r))
+		return 0;
+	for (k = 0; k < RT_ROGUE_N; k++) {
+		if (r.n[k])
+			*raised |= 1u << (6 + k);
+		if (r.n[k] || r.watched[k])
+			*unknown &= ~(1u << (6 + k));
+	}
+	return 0;
 }
 
 int rt_serial(const struct rtio *io, char out[13])

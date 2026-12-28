@@ -745,6 +745,13 @@ int dp_flood_start(const struct hw *h, FILE *o)
 	return fails != 0;
 }
 
+/* pf_rg only ever adds the LAN port to a VLAN (docs/models/dfp-34x-2iy3/patches.md,
+ * "The VLAN patches"). */
+int dp_vlan_stays(void)
+{
+	return 1;
+}
+
 /* switch.learning_limit. RG learns the LAN port's MACs in software
  * (rtdrv.h, rt_enc_rg_salimit_set), so the limit is RG's: beyond it RG
  * drops frames from new MACs, the only action it takes. Setting it

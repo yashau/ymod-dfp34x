@@ -500,6 +500,16 @@ static void test_mib(void)
 	CHECK(r > 0 && snmp_parse(out, r, &sm) == 0 &&
 	      oid_is(&sm.vb[0].oid, "1.3.6.1.4.1.1187710599.1.3.1.0"));
 	tst.optics_rc = 0;
+	/* nor has an alarm that is not known, and that one alone */
+	tst.alarms_unk = 1u << 6;
+	n = req(in, sizeof(in), "public", SNMP_PDU_GET, 0, 0, "1.3.6.1.4.1.1187710599.1.1.9.0",
+		"1.3.6.1.4.1.1187710599.1.1.10.0", "1.3.6.1.4.1.1187710599.1.1.8.0", OIDS_END);
+	r = snmp_answer(in, n, out, sizeof(out), &c);
+	CHECK(r > 0 && snmp_parse(out, r, &sm) == 0 && sm.nvb == 3);
+	CHECK(sm.vb[0].v.type == SNMP_NOSUCHINSTANCE);
+	CHECK(sm.vb[1].v.type == SNMP_INTEGER && sm.vb[1].v.i == 2);
+	CHECK(sm.vb[2].v.type == SNMP_INTEGER && sm.vb[2].v.i == 1);
+	tst.alarms_unk = 0;
 	/* the VLAN objects: the fault, the OLT's VID, the changes; without a
 	 * reading no instance of the first two */
 	tst.vlan_fault = PVE_MISMATCH;
@@ -740,6 +750,17 @@ static void test_events(void)
 	s.alarm_rc = 0;
 	n = detect(&d, &s, &c, 9003);
 	CHECK(n == 1 && evs[0].trap == TRAP_ALARM_CLEARED && evs[0].arg == 5);
+	/* one alarm not known: neither raised nor cleared; the others count */
+	s.alarms = 1u << 6;
+	s.alarms_unk = 1u << 7;
+	n = detect(&d, &s, &c, 9004);
+	CHECK(n == 1 && evs[0].trap == TRAP_ALARM_RAISED && evs[0].arg == 6);
+	s.alarms = 0;
+	s.alarms_unk = 1u << 6;
+	CHECK(detect(&d, &s, &c, 9005) == 0);
+	s.alarms_unk = 0;
+	n = detect(&d, &s, &c, 9006);
+	CHECK(n == 1 && evs[0].trap == TRAP_ALARM_CLEARED && evs[0].arg == 6);
 	/* omci_app: no new check, gone, back, restarted between checks */
 	s.omci_pid = 50;
 	s.omci_checks++;

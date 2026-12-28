@@ -90,19 +90,14 @@ int env_load(const struct hw_ro *h, struct envpair *ep)
 
 static void alarms_line(const struct hw_ro *h, FILE *out)
 {
-	int t, any = 0, rc = 0;
+	unsigned on, unk;
+	int t, any = 0, rc;
 
+	rc = rt_alarms(&h->rt, &on, &unk);
 	fprintf(out, "%-12s", "alarms");
-	for (t = 1; t < 8; t++) {
-		uint32_t st;
-
-		if ((rc = rt_alarm(&h->rt, t, &st)))
-			break;
-		if (st) {
-			fprintf(out, "%s%s", any ? " " : "", rt_alarm_names[t]);
-			any = 1;
-		}
-	}
+	for (t = 1; t < 8; t++)
+		if (on >> t & 1)
+			fprintf(out, "%s%s", any++ ? " " : "", rt_alarm_names[t]);
 	if (rc)
 		fprintf(out, "%s(%s)", any ? " " : "", rterr(rc));
 	else if (!any)
@@ -494,6 +489,30 @@ static int gpon_flow(const struct hw_ro *h, enum rt_call c, int fl, struct rt_gp
 	return -1;
 }
 
+/* Bursts that did not match the grant */
+static void rogue_line(const struct hw_ro *h, FILE *out)
+{
+	static const char *const what[RT_ROGUE_N] = { "too long", "mismatch" };
+	struct rt_rogue r;
+	int k, rc;
+
+	fprintf(out, "%-12s", "rogue sd");
+	if ((rc = rt_rogue(&h->rt, &r))) {
+		fprintf(out, "(%s)\n", rterr(rc));
+		return;
+	}
+	for (k = 0; k < RT_ROGUE_N; k++) {
+		fprintf(out, "%s", k ? ", " : "");
+		if (!r.n[k] && !r.watched[k] && !r.mask_rc)
+			fprintf(out, "%s not watched", what[k]);
+		else
+			fprintf(out, "%u %s", r.n[k], what[k]);
+	}
+	if (r.mask_rc)
+		fprintf(out, " (watched: %s)", rterr(r.mask_rc));
+	fprintf(out, "%s\n", UNV(RT_GPON_ROGUE_GET));
+}
+
 /* An upstream flow's queue in the PON scheduler */
 static void flow_queue(const struct hw_ro *h, int fl, FILE *out)
 {
@@ -555,11 +574,7 @@ static void gpon_lines(const struct hw_ro *h, FILE *out)
 		fprintf(out, "%-12s(%s)\n", "ber check", rterr(rc));
 	else
 		fprintf(out, "%-12severy %u ms%s\n", "ber check", a, UNV(RT_GPON_BER_GET));
-	if ((rc = gpon_words(h, RT_GPON_ROGUE_GET, &a, &b)))
-		fprintf(out, "%-12s(%s)\n", "rogue sd", rterr(rc));
-	else
-		fprintf(out, "%-12s%u too long, %u mismatch%s\n", "rogue sd", a, b,
-			UNV(RT_GPON_ROGUE_GET));
+	rogue_line(h, out);
 	for (fl = 0; fl < RT_GPON_FLOWS; fl++) {
 		if ((r = gpon_flow(h, RT_GPON_USFLOW_GET, fl, &f, out)) < 0)
 			break;

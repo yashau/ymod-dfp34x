@@ -55,10 +55,9 @@ read again after 60 s, three times, then at the usual pace, and three in a
 row are reported (`rulesUnread`). If it happens in the middle of a learning
 cycle, the manual PVID goes back on with the VID known before.
 
-The VLAN the OLT moved away from is reported as `oldVlan`: the LAN port stays in it
-until a reboot on the 2IY3 ([the untag
-sets](../models/dfp-34x-2iy3/patches.md#the-vlan-patches)). The 2C3 reports it too, but
-its switch asks for no VLAN membership.
+On the 2IY3 the LAN port stays in the VLAN the OLT moved away from until a reboot
+([the untag sets](../models/dfp-34x-2iy3/patches.md#the-vlan-patches)); it is reported
+as `oldVlan`. The 2C3's switch asks for no VLAN membership, so it has nothing to report.
 
 `pvid` mode reports through `ymodVlanVid` ([Events](#the-vid-from-the-olt)
 below).

@@ -40,6 +40,7 @@ struct odi_stat {
 	uint32_t pon_change;       /* sysUpTime ticks at that change; 0 none */
 	int alarm_rc;
 	unsigned alarms;           /* bit t: rtk alarm type t raised (1..7) */
+	unsigned alarms_unk;       /* the same bits: not known (rt_alarms) */
 	int link_rc;
 	uint32_t sd, sync;
 	int optics_rc;             /* the first of the optics' reads that failed */
@@ -190,6 +191,8 @@ void pr_init(struct prec *p);
 int pr_step(struct prec *p, int enabled, int pon_known, uint32_t pon, int omci_alive, int blocked,
 	    long long now, unsigned stall, unsigned cap);
 
+/* GPON alarm t (1..7): raised 1, not 0, not known -1. */
+int ev_alarm(const struct odi_stat *s, int t);
 /* Fill the snapshot: PON state every pass, alarms and link every pass,
  * optics every 5th. pass counts from 1. now in monotonic seconds,
  * ticks the current sysUpTime. */

@@ -99,7 +99,8 @@ odi writes nothing to `/proc/rtl8686gmac/dev_port_mapping`:
   VEIP) and that rule takes the frame's VLAN, on stock as here. Don't put
   `management.vlan` on such a VLAN.
 - **VLANs:** `pf_rtk` keeps the switch's VLAN function off, so no VLAN membership
-  is asked of a tagged reply.
+  is asked of any frame. It also writes the VLAN table anew when the OLT changes a
+  connection (`omci_MaintainVlanTable`), so the LAN port keeps no old VLAN.
 
 The OLT's *Bridged or IP ind* ([br0's port](../../design/management.md#br0s-port))
 names `eth0.2` here too: `delif` finds nothing to take, and `addif` adds a port

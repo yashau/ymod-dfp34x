@@ -8,7 +8,8 @@ image's manifest. In use on live [Calix AXOS](../../olts/calix-axos.md) and
 |---|---|
 | Stock base | `V1.1.4-250620`, the only stock version yMod is built on and tested with |
 | Kernel | Linux 2.6.30.9, `#221 Fri Jun 20 16:57:13 CST 2025 [V1.7.1]` in `/proc/version` |
-| Chip | RTL9602C, MIPS-I big-endian ([the CPU](../../../fw/README.md#the-cpu)) |
+| Chip | a type of the RTL9602C: chip ID `0x96030002`. Stock's `diag` names seven types under that ID; which one this is, nothing read so far shows |
+| CPU | MIPS-I big-endian ([the CPU](../../../fw/README.md#the-cpu)) |
 | RAM | 23296 kB (`MemTotal`), no swap |
 | Partitions | `config` 245,760 bytes; two banks of kernel (`k0`, `k1`) 1,359,872 and rootfs (`r0`, `r1`) 2,572,288 ([MTD numbers](first-flash.md#1-look)) |
 

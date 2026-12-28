@@ -251,7 +251,7 @@ The `pon`, `alarms`, `pon link`, `serial` lines of `status`, then:
 | `rdi` | whether the ONU reports a remote defect to the OLT |
 | `eqd` | the equalisation delay the OLT gave at ranging; `none` before it |
 | `ber check` | the period of the driver's bit error check, which raises SF and SD. The driver has no call that reads the two thresholds |
-| `rogue sd` | bursts whose transmitter signal detect was too long or did not match the grant, since the GPON driver started |
+| `rogue sd` | bursts whose transmitter signal detect was too long or did not match the grant, since the GPON driver started. `not watched`: none counted, but the MAC isn't looking ([why](monitoring.md#the-transmitter-alarms)) |
 | `us flow N` | an upstream GEM flow: GEM port, T-CONT, and its PON queue as scheduler/queue |
 | `ds flow N` | a downstream GEM flow: GEM port, `multicast`, `aes` (encrypted) |
 | `recovery` | the [PON stall recovery](design/daemon.md#pon-stall-recovery) state, or `(odi daemon not running)` |
@@ -262,7 +262,7 @@ us fec      off  [unverified]
 rdi         not sent  [unverified]
 eqd         156264 bits, 125.6 us  [unverified]
 ber check   every 1000 ms  [unverified]
-rogue sd    0 too long, 0 mismatch  [unverified]
+rogue sd    0 too long, 0 mismatch
 us flow 1   gem port 1001 ETH, t-cont 8, queue 8/0 strict, cir 0 pir 1048568 kbit/s  [unverified]
 ds flow 1   gem port 1001 ETH, aes  [unverified]
 ```
