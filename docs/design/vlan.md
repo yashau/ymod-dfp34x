@@ -1,10 +1,10 @@
 # The LAN port's VLAN
 
 - `vlan.mode = "auto"`: the OLT's VLAN rules as given. The router tags the
-  VLAN they expect on the LAN side (VLAN 10 on the
-  [Calix line](../olts/calix-axos.md#vlan-translation)). Any ISP, any number of VLANs.
+  VLAN they expect on the LAN side (81 in the
+  [Calix examples](../olts/calix-axos.md#vlan-translation)). Any ISP, any number of VLANs.
 - `vlan.mode = "pvid"`: untagged router; a single-VLAN service only. `vlan.vid`
-  is the PON-side VID (66 there), never the LAN-side one; 0 (the default) takes
+  is the PON-side VID (91 there), never the LAN-side one; 0 (the default) takes
   it from the OLT's rule ([The VID from the OLT](#the-vid-from-the-olt)).
 
 On the 2IY3 both rest on patched stock binaries: the untag sets in either mode, the
@@ -17,8 +17,8 @@ Seen on a stick, here, means on a 2IY3; no 2C3 has had an OLT yet.
 **What the OLT expects.** In O5 `odi daemon` reads `/proc/omci/l2` (the OMCI platform
 module, `pf_rg` or `pf_rtk`, prints the rules into the kernel log) and keeps the
 upstream rules for the LAN port. `odi show status` and `odi probe` show them; nothing
-changes: `vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged
-router possible: vlan.mode pvid (vid 66 from the OLT)`. The suggestion is only shown for
+changes: `vlan        auto: OLT expects C-VID 81 on LAN (rule 128 -> PON 91); untagged
+router possible: vlan.mode pvid (vid 91 from the OLT)`. The suggestion is only shown for
 a single translation, and that translation's PON VID, once two scans in a row found it,
 is kept in `odi.pvid` for a later switch to pvid mode. The PON VID is the `Ctag VID` of
 an `Assign`, `Copy from 1st tag`, `Copy from 2nd tag` or `Assign from internal VID`
@@ -129,7 +129,7 @@ starts with it rather than with a cycle.
 
 **Pinned.** A non-zero `vlan.vid` is never changed. When its rule is missing,
 the same cycle reads the OLT's VID, and a different one is reported
-(`pinned; OLT now says 67`, `ymodVlanVid` mismatch).
+(`pinned; OLT now says 92`, `ymodVlanVid` mismatch).
 
 **Events.** `ymodVlanVid` ([monitoring.md](../monitoring.md)), reason
 `learned`, `mismatch`, `unresolved`, `notApplied` or `waiting` (the rule is

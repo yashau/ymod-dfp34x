@@ -258,20 +258,23 @@ mkdir -p "$R/fake" && echo 1 >"$R/fake/pon_state"
 run 0 debug-probe state
 has '^pon O1 initial ' "$T/out"
 rm -f "$R/fake/pon_state"
+echo 91 >"$T/cfg/odi.pvid"
 run 0 debug-probe switch
+rm -f "$T/cfg/odi.pvid"
 lacks '^storm en ' "$T/out"
 has '^storm lan uc=1/m13 umc=1/m13 mc=1/m13 bc=1/m13$' "$T/out"
 has '^storm cpu ' "$T/out"
 has '^meter 13 rate=1000 ifg=0 mode=pps$' "$T/out"
 has '^mib lan inU=1 inM=2 inB=3 outU=7 outM=8 outB=9 outD=6 drop=26 tpD=11$' "$T/out"
 if rg; then
-	# the bridge capture (report section D): PVIDs, VLANs 4009, 4001, 66 and
-	# the LAN PVID, br0's MAC in the L2 table, RG storm control, its meters
-	# (each once), the RG ACLs and interfaces, each walk stopping at the end
+	# the bridge capture (report section D): PVIDs, VLANs 4009, 4001, the OLT's
+	# and the LAN PVID, br0's MAC in the L2 table, RG storm control, its
+	# meters (each once), the RG ACLs and interfaces, each walk stopping at
+	# the end
 	has '^pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1 vlan-function=1$' "$T/out"
 	has '^vlan 4009 member=9 untag=0 fid=1 rg ivl=1 member=9 untag=0$' "$T/out"
 	has '^vlan 4001 ' "$T/out"
-	has '^vlan 66 ' "$T/out"
+	has '^vlan 91 ' "$T/out"
 	has '^vlan 1 member=9 untag=9 fid=1 rg ivl=1 member=9 untag=9$' "$T/out"
 	# (br0's MAC: RG's static SVL entry on the CPU port, looked up in each
 	# VLAN's FID, the one FID both share; odi adds no L2 entry)
@@ -279,6 +282,7 @@ if rg; then
 	has '^l2 br0 vid 4009 fid 1: port=3 flags=0x4 index=37$' "$T/out"
 	lacks '^pin l2 \|^pin arp' "$T/out"
 	FAKE_L2_GONE=1 run 0 debug-probe switch
+	lacks '^vlan 91 ' "$T/out" # no odi.pvid
 	has '^l2 br0 vid 1 fid 1: miss (' "$T/out"
 	has '^rg-storm 0 valid=1 port=0 type=3 meter=30$' "$T/out"
 	has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"

@@ -389,54 +389,54 @@ def test_pf_rg_untag(path, elfmod):
         for vid in (4001, 4005):
             want("RG's own", vid, *own[vid][:2])
 
-    add66 = rule(4, 1, 66, 0)           # untagged in, add C-VID 66
+    add91 = rule(4, 1, 91, 0)           # untagged in, add C-VID 91
     add300 = rule(4, 1, 300, 0)         # untagged in, add C-VID 300 (RG's VLAN)
-    f10 = rule(8, 0, 0, 10)             # C-VID 10 in, kept
-    f66 = rule(8, 0, 0, 66)             # C-VID 66 in, kept: 66 now tagged
+    f81 = rule(8, 0, 0, 81)             # C-VID 81 in, kept
+    f91 = rule(8, 0, 0, 91)             # C-VID 91 in, kept: 91 now tagged
     out = []
 
     BOTH = EXT | LAN | 1 << PON
-    run([add66, f10, add300])
-    want("rules added", 66, BOTH, LAN)
-    want("rules added", 10, BOTH, 0)
+    run([add91, f81, add300])
+    want("rules added", 91, BOTH, LAN)
+    want("rules added", 81, BOTH, 0)
     want("rules added", 4009, 0x19 | 1 << PON, LAN | CPU)
     want("rules added", 300, 0x19 | 1 << PON, LAN | CPU)
     want("rules added", 200, EXT | 1 << PON, 0)
     want("rules added", 1, EXT | 1 << PON, 0)
-    out.append("added: 66 untag 0x%x" % rg[66][1])
+    out.append("added: 91 untag 0x%x" % rg[91][1])
 
     # the function's last loop (0x7a0..0xb30, not run here) adds the CPU
     # port to the untag set of the VID the LAN port's PVID moves to
-    rg[66][1] |= CPU
-    run([add66, f10, add300])
-    want("rules unchanged", 66, BOTH, LAN | CPU)
-    want("rules unchanged", 10, BOTH, 0)
+    rg[91][1] |= CPU
+    run([add91, f81, add300])
+    want("rules unchanged", 91, BOTH, LAN | CPU)
+    want("rules unchanged", 81, BOTH, 0)
     want("rules unchanged", 300, 0x19 | 1 << PON, LAN | CPU)
 
-    run([f10])
-    want("rule 66 removed", 66, BOTH, CPU)
-    want("rule 66 removed", 300, 0x19 | 1 << PON, CPU)
-    want("rule 66 removed", 4009, 0x19 | 1 << PON, LAN | CPU)
-    out.append("removed: 0x%x" % rg[66][1])
+    run([f81])
+    want("rule 91 removed", 91, BOTH, CPU)
+    want("rule 91 removed", 300, 0x19 | 1 << PON, CPU)
+    want("rule 91 removed", 4009, 0x19 | 1 << PON, LAN | CPU)
+    out.append("removed: 0x%x" % rg[91][1])
 
-    run([add66, f10])
-    want("rule 66 back", 66, BOTH, LAN | CPU)
-    run([f10, f66])
-    want("untagged to tagged", 66, BOTH, CPU)
-    out.append("back: 0x%x, tagged: 0x%x" % (LAN | CPU, rg[66][1]))
+    run([add91, f81])
+    want("rule 91 back", 91, BOTH, LAN | CPU)
+    run([f81, f91])
+    want("untagged to tagged", 91, BOTH, CPU)
+    out.append("back: 0x%x, tagged: 0x%x" % (LAN | CPU, rg[91][1]))
 
     # odi's learning cycle in vlan.mode pvid, on a line with one service:
     # the manual rule goes (no rule left: pf_rg writes no VLAN), the OLT's
     # own rule comes and goes, the manual rule comes back
-    for step, rules, untag in (("manual PVID on", [add66], LAN | CPU),
+    for step, rules, untag in (("manual PVID on", [add91], LAN | CPU),
                                ("its rule deleted", [], LAN | CPU),
-                               ("the OLT's rule", [f66], CPU),
+                               ("the OLT's rule", [f91], CPU),
                                ("the OLT's rule deleted", [], CPU),
-                               ("manual PVID on again", [add66], LAN | CPU)):
+                               ("manual PVID on again", [add91], LAN | CPU)):
         run(rules, adds=4093 if rules else 0)
-        want(step, 66, BOTH, untag)
+        want(step, 91, BOTH, untag)
     want("manual PVID on again", 4009, 0x19 | 1 << PON, LAN | CPU)
-    out.append("learning cycle: 0x%x" % rg[66][1])
+    out.append("learning cycle: 0x%x" % rg[91][1])
     return ", ".join(out)
 
 
@@ -713,18 +713,18 @@ def _lm_pf(elfmod, us):
 def _lm_pvid(path, elfmod):
     REMOVE = 2                              # the forwarding module's vlanAct
     out = []
-    cases = [(0, 0, 66), (5, 5, 66), (3, 0, 66)] + ([(0, 0, 0)] if _lm_rtk() else [])
+    cases = [(0, 0, 91), (5, 5, 91), (3, 0, 91)] + ([(0, 0, 0)] if _lm_rtk() else [])
     for idx, mpri, vid in cases:
         base = _lm_rule(idx, vid)
-        rc, rule = _lm_manual(path, elfmod, _lm_cfg(1, 1, 66, mpri), base)
+        rc, rule = _lm_manual(path, elfmod, _lm_cfg(1, 1, 91, mpri), base)
         what = "B: filter VID %d, p-bit index %d, ManualTagPri %d" % (vid, idx, mpri)
         check(rc == 0, "%s: returned %d, want 0" % (what, rc))
         # the stock upstream rewrite: untagged in (S, C
         # filter 4), filter mode 5, S transparent (4), C add (1) with
-        # {ManualTagPri, 66}, one tag out {ManualTagPri, 66}
+        # {ManualTagPri, 91}, one tag out {ManualTagPri, 91}
         want = bytearray(base)
         for o, v in ((20, 5), (48, 4), (52, 4), (60, 4), (84, 1), (88, 0), (92, 0), (96, mpri),
-                     (100, 66), (116, 1), (132, mpri), (136, 66)):
+                     (100, 91), (116, 1), (132, mpri), (136, 91)):
             struct.pack_into(">I", want, o, v)
         got = bytearray(rule)
         got[CPRI:CPRI + 4] = base[CPRI:CPRI + 4]
@@ -742,8 +742,8 @@ def _lm_pvid(path, elfmod):
 
 def _lm_auto(path, elfmod):
     out = []
-    for what, cfg, vid in (("auto", _lm_cfg(0, 0, 66, 0), 66), ("manual, not tagging", _lm_cfg(1, 0, 66, 0), 66),
-                           ("pvid, another VID", _lm_cfg(1, 1, 66, 0), 10), ("no PrivateVlanCfg", None, 66)):
+    for what, cfg, vid in (("auto", _lm_cfg(0, 0, 91, 0), 91), ("manual, not tagging", _lm_cfg(1, 0, 91, 0), 91),
+                           ("pvid, another VID", _lm_cfg(1, 1, 91, 0), 81), ("no PrivateVlanCfg", None, 91)):
         base = _lm_rule(0, vid)
         rc, rule = _lm_manual(path, elfmod, cfg, base)
         check(rule == base, "auto: %s: the rule changed" % what)

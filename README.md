@@ -28,7 +28,7 @@ web server, router, DHCP or PPP.
 | [**ODI/HSGQ DFP&#8209;34X&#8209;2IY3**](docs/models/dfp-34x-2iy3/README.md) | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
 | [**ODI/HSGQ DFP&#8209;34X&#8209;2C3 and 2C2**](docs/models/dfp-34x-2c3/README.md) | 🧪&nbsp;not&nbsp;yet for&nbsp;a&nbsp;live&nbsp;line | <code>V1.0&#8209;220923</code> | boots and is managed on a 2C3; [nothing tested with light](docs/models/dfp-34x-2c3/README.md#status) |
 
-On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
+On the 2IY3, PPPoE is confirmed both with the router tagging its VLAN
 (`vlan.mode = "auto"`) and with an untagged router (`vlan.mode = "pvid"`).
 
 Sticks in this family differ in hardware and firmware, so an image fits one

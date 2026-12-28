@@ -179,7 +179,7 @@ read every 5 s:
 | `YMOD.1.4.4.0` | `ymodEventAttempt` | Unsigned32: the action's number in this stall, from 1 |
 | `YMOD.1.4.5.0` | `ymodEventVlan` | learned(1), mismatch(2), unresolved(3), notApplied(4), inEffect(5), waiting(6) |
 | `YMOD.1.4.6.0` | `ymodEventVidFrom` | Integer32: the VID before, for learned and inEffect; else 0 |
-| `YMOD.1.4.7.0`, `YMOD.1.4.8.0` | `ymodEventRulesOld`, `ymodEventRulesNew` | DisplayString: `C-VID 10 -> PON 66, untagged -> PON 77` (what changed first, `, ...` when cut), `no rule`, or `PON 66 (in an earlier boot)` |
+| `YMOD.1.4.7.0`, `YMOD.1.4.8.0` | `ymodEventRulesOld`, `ymodEventRulesNew` | DisplayString: `C-VID 81 -> PON 91, untagged -> PON 85` (what changed first, `, ...` when cut), `no rule`, or `PON 91 (in an earlier boot)` |
 | `YMOD.1.4.9.0` | `ymodEventReason` | INTEGER: the reason, numbered as in [What is not fine](#what-is-not-fine) |
 | `YMOD.1.4.10.0` | `ymodEventText` | DisplayString: the log line's text |
 | `YMOD.1.4.11.0` | `ymodEventAfter` | Gauge32, s: how long what is over lasted |

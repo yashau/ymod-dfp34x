@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612281818Z"
+    LAST-UPDATED "202612281930Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -29,7 +29,7 @@ ymodMIB MODULE-IDENTITY
 
         What proves each value read through the Realtek RTDRV interface
         is in docs/design/rtdrv.md."
-    REVISION "202612281818Z"
+    REVISION "202612281930Z"
     DESCRIPTION
         "First version."
     ::= { enterprises 1187710599 }
@@ -797,7 +797,7 @@ ymodEventRulesOld OBJECT-TYPE
     STATUS      current
     DESCRIPTION
         "The OLT's rules for the LAN port before a ymodVlanRulesChanged,
-        such as 'C-VID 10 -> PON 66, untagged -> PON 77', those that are
+        such as 'C-VID 81 -> PON 91, untagged -> PON 85', those that are
         gone first; 'no rule'; or the PON VID kept from an earlier boot.
         A list that does not fit ends in ', ...'."
     ::= { ymodEvent 7 }

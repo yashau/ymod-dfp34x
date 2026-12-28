@@ -100,7 +100,7 @@ run 0 config rollback
 lacks 'failed' "$T/out"
 # RG's delete and add move the LAN port's PVID to 4009 and leave the PON
 # port out of the interfaces' VLANs. Both are put back: here the PVID is
-# the OLT rule's VID 10. Last in the log is what the switch is left with
+# the OLT rule's VID 81. Last in the log is what the switch is left with
 pvid_is() { if [ "$(sed -n 's/^switch pvid port 0 //p' "$T/log" | tail -n 1)" = "$1" ]; then ok; else bad "$2: PVID $(sed -n 's/^switch pvid port 0 //p' "$T/log" | tr '\n' ,)"; fi; }
 # pon_in <vid, 8 hex digits> <members> <what>: no RG interface call after
 # the VLAN's last cvlan_add, and that one has the PON port
@@ -108,23 +108,23 @@ pon_in() {
 	if sed -n '/^rg rtk_rg_\(interface_del\|lanInterface_add\)/h;/^rg rtk_rg_cvlan_add/H;${x;p;}' "$T/log" |
 		grep -q "^rg rtk_rg_cvlan_add @0=$1 @8=$2"; then ok; else bad "$3: PON port not in VLAN $1"; fi
 }
-export FAKE_LAN_PVID=10
+export FAKE_LAN_PVID=81
 run 0 set management.address 10.1.4.1/24
 : >"$T/log"
 run 0 config apply --confirm 5m
-pvid_is 10 'address change'
+pvid_is 81 'address change'
 pon_in 00000064 0000001d 'address change'
 pon_in 00000fa9 0000001d 'address change'
 : >"$T/log"
 run 0 config rollback
-pvid_is 10 'rollback'
+pvid_is 81 'rollback'
 pon_in 00000064 0000001d 'rollback'
 pon_in 00000fa9 0000001d 'rollback'
 # an add that fails, then the rollback at once
 run 0 set management.address 10.1.4.1/24
 : >"$T/log"
 FAKE_RG_FAIL=rtk_rg_lanInterface_add@1 run 1 config apply --confirm 5m
-pvid_is 10 'failed add'
+pvid_is 81 'failed add'
 pon_in 00000064 0000001d 'failed add'
 pon_in 00000fa9 0000001d 'failed add'
 lacks 'PON port\|PVID' "$T/out"
@@ -189,11 +189,11 @@ has 'rtk_rg_lanInterface_add 192.168.100.1/24 vlan 4009 failed: RT_ERR 0x1005e' 
 lacks 'rtk_rg_cvlan_del' "$T/log"
 # every add fails, the rollback's too: there is no VLAN to put the PON
 # port in, and the OLT rule's PVID is still put back
-export FAKE_LAN_PVID=10
+export FAKE_LAN_PVID=81
 run 0 set management.address 10.1.4.1/24
 : >"$T/log"
 FAKE_RG_FAIL=rtk_rg_lanInterface_add run 1 config apply --confirm 5m
-pvid_is 10 'every add failed'
+pvid_is 81 'every add failed'
 lacks 'PON port\|PVID' "$T/out"
 unset FAKE_LAN_PVID
 unset FAKE_PROVISIONED

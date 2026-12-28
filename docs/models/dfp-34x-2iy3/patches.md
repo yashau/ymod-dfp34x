@@ -39,9 +39,9 @@ zone. Stock `omci_app` handles it in `OMCI_OnSync` (0x410ca0; dispatch
 fills a `struct tm` from them, calls `mktime` and then
 `clock_settime(CLOCK_REALTIME)` (0x410db8; debug line "System clock has been
 regulated by OMCI"). The image has no `TZ` and no `/etc/TZ`, so `mktime`
-takes the fields as UTC. A Calix AXOS OLT configured for UTC+5 sent its
-local time and the clock jumped +5 h during OMCI provisioning; NTP's first
-sync stepped it back by -17,999.8 s. The step happens on every
+takes the fields as UTC. An OLT that sends its local time (seen on a Calix
+AXOS) moves the clock by its UTC offset during OMCI provisioning, and NTP's
+first sync then steps it back. The step happens on every
 Synchronize time with non-zero contents; nothing in `omci_app` gates it, so
 a boot gets the step or not depending only on whether the OLT sends one. No other kept file sets the clock. The patch
 branches past the call: the PM interval sync and the response (flag 1 at
@@ -148,7 +148,7 @@ is the add action's tag, `{vlan.priority, vlan.vid}`; the rewrite leaves the
 upstream filter C tag as the base rule had it, `{p-bit index, vlan.vid}`.
 Whenever the index equals `vlan.priority` (0 and 0 on the Calix line), the
 two are equal and the stock classify entry keeps the tag (RG's TRANSPARENT;
-a CF action overrides the VLAN's untag set), so the router sees VID 66
+a CF action overrides the VLAN's untag set), so the router sees `vlan.vid`
 (stock library on a stick: `/proc/omci/l2` `Ctag action: Transparent`;
 also under Unicorn).
 
@@ -164,7 +164,7 @@ rule, is permitted as unmatched, and leaves by the VLAN table, where the
 switch's VLAN entry, 8017a310; such a frame leaving untagged has not been
 seen on a stick). With
 the patch the stick's downstream rule deletes both tags (`Ctag action:
-Delete`), and PPPoE runs over an untagged router (Calix line, `vlan.vid`
-66). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and
+Delete`), and PPPoE runs over an untagged router (seen on a Calix
+line). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and
 Tagging); in
 `auto` the rule is left as it was.

@@ -58,7 +58,7 @@ int l2_scan_set(struct l2set *s);
 /* The one VID every pair sends to the PON; 0 when there is none, several,
  * or untagged frames go as they are. */
 int l2set_vid(const struct l2set *s);
-/* "C-VID 10 -> PON 66, untagged -> PON 77", "no rule"; the pairs not in
+/* "C-VID 81 -> PON 91, untagged -> PON 85", "no rule"; the pairs not in
  * other (may be NULL) first, so that what changed is named even when the
  * rest does not fit (", ..."). */
 #define L2_TEXT 96
@@ -95,7 +95,7 @@ int l2_save(const struct l2rule *r, int n, int vid);
 /* The hint, one line: lead, then what the rules expect. Under vlan.mode
  * auto, when they are a single C-VID translation, the pvid setting that
  * makes an untagged router work; under pvid, the manual rule omci_app
- * made ("upstream untagged UNI 0 -> VID 66 (rule 255)"), and a warning
+ * made ("upstream untagged UNI 0 -> VID 91 (rule 255)"), and a warning
  * when it is not the one vlan.vid asks for. */
 void l2_hint(const char *lead, FILE *out);
 

@@ -8,6 +8,7 @@
 #include "dns.h"
 #include "dp_rg_calls.h"
 #include "pin.h"
+#include "pvid.h"
 #include "show.h"
 #include "util.h"
 
@@ -248,16 +249,17 @@ static void rg_acls(const struct hw_ro *h, FILE *out)
 }
 
 /* PVIDs (switch and RG) of the LAN and CPU ports, VLAN
- * membership/untag/FID (switch and RG) of VIDs 4009, 4001, 66 and the LAN
- * PVID, the VLAN function, br0's MAC in the L2 table, RG storm control and
- * its meters, the RG ACLs, the management trap among them, each port's
- * ingress, and the RG interfaces (as LAN interfaces). */
+ * membership/untag/FID (switch and RG) of VIDs 4009, 4001, the OLT's (as
+ * kept in odi.pvid) and the LAN PVID, the VLAN function, br0's MAC in the L2
+ * table, RG storm control and its meters, the RG ACLs, the management trap
+ * among them, each port's ingress, and the RG interfaces (as LAN
+ * interfaces). */
 void dp_state(const struct hw_ro *h, FILE *out)
 {
 	static const int ports[] = { RT_PORT_LAN, RT_PORT_CPU };
 	uint8_t b[RT_BUF_MAX], mac[6];
-	uint32_t vids[4] = { 4009, 4001, 66, 0 }, meters[64], lanpvid = 0;
-	unsigned nv = 3, nm = 0, k, j, p;
+	uint32_t vids[4] = { 4009, 4001 }, meters[64], lanpvid = 0;
+	unsigned nv = 2, nm = 0, k, j, p;
 	char s[3][16];
 	int rc, r2;
 
@@ -277,6 +279,8 @@ void dp_state(const struct hw_ro *h, FILE *out)
 	rt_enc(b, RT_VLAN_EN_GET);
 	rc = rt_do_get(&h->rt, RT_VLAN_EN_GET, b);
 	fprintf(out, " vlan-function=%s\n", probe_num(rc, rt_be32(b + 0x2c), s[0], sizeof(s[0])));
+	if ((vids[nv] = (uint32_t)pv_load()))
+		nv++;
 	for (k = 0; k < nv && lanpvid && vids[k] != lanpvid; k++)
 		;
 	if (lanpvid && k == nv)
