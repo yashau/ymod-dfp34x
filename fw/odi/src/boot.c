@@ -18,6 +18,7 @@
 #include "datapath.h"
 #include "dbg.h"
 #include "import.h"
+#include "logd.h"
 #include "omci.h"
 #include "reg.h"
 #include "safe.h"
@@ -592,6 +593,7 @@ static ssize_t tee_write(void *c, const char *b, size_t n)
 #ifdef ODI_DEBUG
 		dbg_init_line(tee_buf);
 #endif
+		logd_boot_save(); /* before this line takes the room */
 		kmsg_line(!strncmp(tee_buf, TOOL_PFX, sizeof(TOOL_PFX) - 1)      ? 6
 			  : strstr(tee_buf, "SAFE MODE")                         ? 2
 			  : strstr(tee_buf, "failed") || strstr(tee_buf, "NOT ") ? 3
@@ -620,6 +622,7 @@ int odi_init(const struct hw *h, FILE *out)
 	/* The guard reboots a trial boot at once for any failure. */
 	fflush(o);
 	fflush(out);
+	logd_boot_save();
 #ifdef ODI_DEBUG
 	/* before the guard hears it: a failure makes it reboot at once */
 	dbg_note("debug: odi init finished: init-done %d (%d failures)", fails, fails);

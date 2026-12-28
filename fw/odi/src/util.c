@@ -46,6 +46,7 @@ const char *odi_path(int which)
 		[P_GUARD] = "trial-guard",
 		[P_INITDONE] = "init-done",
 		[P_LOGRING] = "log",
+		[P_BOOTKMSG] = "boot-kmsg",
 		[P_TIME] = "time",
 		[P_CLOCK] = "odi.clock",
 		[P_OMCIOUT] = "omci-out",

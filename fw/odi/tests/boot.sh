@@ -2434,5 +2434,45 @@ lacks '^setmac ' "$T/log"
 has 'bridge br0 '"$LAN"' mac kernel' "$T/log"
 rm -f "$T/cfg/odi.toml"
 
+# -- the kernel's ring is 4 KiB: what odi init and its modules print is in the
+# daemon's log although the ring has moved on before the daemon starts
+exec 9>&-
+rm "$T/kmsg"
+reboot
+mkfifo "$T/kmsg"
+exec 9<>"$T/kmsg"
+printf '[identity]\ngpon_sn = "ABCD12345678"\n' >"$T/cfg/odi.toml"
+overwritten() { dd if="$T/kmsg" of=/dev/null bs=65536 count=1 iflag=nonblock 2>/dev/null; }
+printf '<4>module: before odi init\n' >&9
+ODI_DEVKMSG="$T/kmsg" run 0 init
+grep '^odi init: ' "$T/out" >"$T/init.out"
+if [ "$(wc -l <"$T/init.out")" -gt 10 ]; then ok; else bad "odi init said too little"; fi
+overwritten
+printf '<4>module: after odi init\n' >&9
+run 0 daemon --passes 3
+run 0 log
+sed -n 's/^.* kern.warning kernel: \(module: .*\)$/\1/p; s/^.* daemon\.[a-z]* odi: \(odi init: .*\)$/\1/p' "$T/out" >"$T/kept"
+{ echo 'module: before odi init'; cat "$T/init.out"; echo 'module: after odi init'; } >"$T/want"
+if cmp -s "$T/want" "$T/kept"; then ok; else bad "odi log lacks lines from before the daemon"; diff "$T/want" "$T/kept" >&2; fi
+absent "$T/run/boot-kmsg"
+# with the daemon's log there, /proc/kmsg is the daemon's
+printf '<4>module: for the daemon\n' >&9
+run 0 init
+absent "$T/run/boot-kmsg"
+run 0 daemon --passes 3
+run 0 log
+has 'kernel: module: for the daemon$' "$T/out"
+# a kernel that floods: what is kept has a limit, the rest is still there
+reboot
+i=0
+while [ $i -lt 600 ]; do printf '<4>flood %026d\n' $i; i=$((i + 1)); done >&9
+run 0 init
+size=$(wc -c <"$T/run/boot-kmsg")
+if [ "$size" = 16384 ]; then ok; else bad "boot-kmsg has $size bytes"; fi
+run 0 daemon --passes 3
+run 0 log
+has 'flood 0*599$' "$T/out"
+rm -f "$T/cfg/odi.toml"
+
 echo "boot: $n checks, $fails failed"
 [ "$fails" = 0 ]

@@ -378,9 +378,12 @@ forwards it over UDP. Nothing is written to flash.
 
 `/proc/kmsg` hands out each line once, to the daemon; `dmesg` still shows
 the kernel's buffer. Not stored: the rule dump the daemon's own
-[VLAN scan](design/vlan.md) makes the kernel print. Lines from before the
-daemon started (the kernel's boot and `odi init`, which runs first) are in
-that buffer and arrive with their printk timestamp turned into uptime.
+[VLAN scan](design/vlan.md) makes the kernel print. That buffer is 4 KiB and
+a boot can print more, so `odi init`, which runs first, moves what it holds to
+`/var/run/odi/boot-kmsg` (RAM, at most 16 KiB) as it goes; the daemon logs that
+file and removes it. Of what the kernel prints before `odi init`, the last
+4 KiB are kept. Lines from before the daemon started carry their printk
+timestamp turned into uptime, or without one the daemon's start.
 `omci_app` writes into a FIFO,
 `/var/run/odi/omci-out`, opened non-blocking: while the daemon is gone the
 pipe (64 KiB) fills and `omci_app`'s writes fail instead of stalling it.
@@ -431,8 +434,8 @@ Forwarding:
 | `log.hostname` | HOSTNAME field; empty = `system.hostname` (default `ymod`). Never the GPON serial |
 
 - Each target has its own position in the ring and gets at most 64 lines
-  per pass. At boot a target gets the ring from the start (kernel boot and
-  `odi init` included); one added later by `config apply`, or after a
+  per pass. At boot a target gets the ring from the start (the end of the
+  kernel's boot and `odi init` included); one added later by `config apply`, or after a
   daemon restart, gets new lines only. A target that is unreachable or not
   yet resolved loses only what the ring overwrites meanwhile.
 - A datagram is at most 1023 bytes (message 480, structured data 256).

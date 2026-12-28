@@ -22,6 +22,15 @@
 #include "hw.h"
 #include "log.h"
 
+/* odi init, before each of its lines and at its end: what nobody has read of
+ * the kernel's log goes into P_BOOTKMSG (RAM). The kernel's ring holds 4 KiB
+ * (log_buf_len, 80295940 on the 2C3, 80695940 on the 2IY3), and odi init with
+ * the modules it loads can print more than that before odi daemon reads it.
+ * Past BOOT_KMSG_MAX the rest stays in the kernel's ring. Nothing once the log
+ * ring exists: /proc/kmsg is the daemon's then. */
+#define BOOT_KMSG_MAX 16384
+void logd_boot_save(void);
+
 #define LOGD_TARGETS 4
 #define LOGD_BURST 64 /* lines per target per call */
 
