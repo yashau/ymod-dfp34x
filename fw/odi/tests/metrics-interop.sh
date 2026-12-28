@@ -19,7 +19,7 @@ T=$(mktemp -d "${TMPDIR:-.}/odi-metrics.XXXXXX") || exit 1
 fails=0 n=0 dpid='' prom=''
 cleanup() {
 	[ -n "$dpid" ] && kill "$dpid" 2>/dev/null
-	[ -n "$prom" ] && docker rm -f "$prom" >/dev/null 2>&1
+	[ -n "$prom" ] && docker rm -fv "$prom" >/dev/null 2>&1
 	rm -rf "$T"
 }
 trap cleanup EXIT
