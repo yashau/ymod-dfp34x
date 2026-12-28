@@ -95,8 +95,8 @@ read](models.md#the-2c3-against-the-2iy3); the ones the design needs:
 | `rtusr_reg_address_set(addr, v)` | set | 12819 | 8 | address @0, value @4 |
 
 Ports on the switch: 0 = LAN (the SFP host side), 2 = PON, 3 = CPU. The CPU
-sees port 0 as `eth0`, or as `eth0.2` once it's mapped through
-`dev_port_mapping`.
+sees port 0 as `eth0` (the 2C3), or as `eth0.2` once it's mapped through
+`dev_port_mapping` (the 2IY3).
 
 Enumerations read from `diag`'s parser:
 
@@ -145,10 +145,14 @@ it (the 2IY3's proofs):
   `rtk_l2_portLookupMissAction_set`, `rtk_pon_led_SpecType_set`.
 
 Every call in `rtdrv.c`'s table, and every `rtk_rg_*` one in
-`dp_rg_calls.c`'s, is proven for the 2IY3. The GPON counter,
-flow, queue, FEC, RDI, BER and rogue gets have no reading of `odi`'s from a
-stick yet, so `odi` tags their values `[unverified]`. Their options, lengths
-and layouts are the same on the 2C3 (`librtk.so` and kernel).
+`dp_rg_calls.c`'s, is proven for the 2IY3 by one of these; every `rtk_*` one in
+`dp_rtk_calls.c`'s for the 2C3, from its library and kernel.
+
+`odi` tags the values of the GPON counter, flow, queue, FEC, RDI, BER and rogue gets
+`[unverified]`: no stick's reading of them has been held against another source. Of the
+counters, `us-omci` has been read on a 2IY3 in service: as many OMCI messages processed
+as sent. The options, lengths and layouts are the same on the 2C3 (`librtk.so` and
+kernel).
 
 ## GPON counters
 
@@ -196,6 +200,15 @@ in bits 24–26, the rest in bits 0–17, with the fixed delay of `0x705040`
 and takes the fixed delay off. `rtk_gpon_eqdOffset_get` (12553) is only the
 manual offset.
 
+**TX too long and TX mismatch** (alarm types 6 and 7): the upstream interrupt raises
+each at the first such burst and counts it (80184918, 80184978; the counts are
+`rtk_gpon_rogueSdCnt_get`'s). `rtk_gpon_deActivate` on an active PON raises both
+as well, whatever the bursts were (8017d63c..8017d688: it clears only SF and SD, and
+sets the rest). Nothing lowers them but the driver's init (8018a344..8018a360), when the
+OMCI module loads. Activation switches on three other upstream interrupts
+(80189a4c..80189a70), not these two, so a count of 0 does not prove clean bursts. The
+2C3's kernel has the same code.
+
 **SF and SD thresholds**: the driver has a set (`rtk_gponapp_signal_parameter_set`),
 no get.
 
@@ -222,5 +235,5 @@ stick with about 1 MB free, 2.6 MB of code pushes out the page cache that
 `omci_app` and the C library live in, and everything stalls while it's read
 back. A burst of `diag` calls is enough to delay OMCI past the OLT's timeouts.
 
-`odi` makes the same calls directly: a static MIPS-I binary of 524,664 bytes
-(stripped), no shared libraries, one syscall per value.
+`odi` makes the same calls directly: a static MIPS-I binary of 520 to
+532 KB (stripped), no shared libraries, one syscall per value.

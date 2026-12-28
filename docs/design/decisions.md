@@ -52,14 +52,15 @@ Settled by the coordinator (technical):
 13. **SerDes modes carry the 2IY3 kernel's names** (`sgmii-phy`,
     `hisgmii-phy`, `hisgmii-mac`, `2500base-x`), without aliases for the
     older `mode2`, `mode5`, `mode6`. 2.5G is untested on real hardware.
-14. **A live `management.*` change replaces the RG LAN interfaces** (owner).
-    `odi init` adds one per management address; `odi config apply` of
+14. **A live `management.*` change replaces what the forwarding engine holds
+    for the addresses** (owner): the 2IY3's RG LAN interfaces, the 2C3's ARP
+    rules. `odi init` adds one per management address; `odi config apply` of
     those keys deletes them and adds the new set inside the `--confirm`
     window, so a set that cuts off management rolls back by itself.
 15. **Storm control covers the LAN and PON ports only.**
 16. **`odi system firmware install` takes only images built here, with no
     override.** An image without a valid manifest for this device is refused
-    before anything is written, so a 2C3 image, a truncated file or a stock
+    before anything is written, so another model's image, a truncated file or a stock
     backup never reaches the flash ([Firmware upgrade](upgrade.md)).
     The way back to stock is the older odi firmware (from before manifests)
     or the bootloader.
@@ -73,7 +74,7 @@ Settled by the coordinator (technical):
     value at 12; the two sticks' `librtk.so` wrappers are identical). Pins
     13 and 0 are the laser's TX disable and TX power (`insert_europa.sh`:
     `TXDIS_PIN=13 TXPWR_PIN=0`). The kernel
-    itself drives pin 13 to 0 when `pf_rg.ko` loads (8018a9a8..8018a9d0)
+    itself drives pin 13 to 0 when the 2IY3's `pf_rg.ko` loads (8018a9a8..8018a9d0)
     and never touches pin 0, whose state before the write is not known
     (`diag debug gpio get pin 0` before that step would show it), so the
     image makes the same two calls at the same point. A failed write is critical: a `CRIT:` line in the init
@@ -121,7 +122,7 @@ Settled for the trial guard, logging and time:
     shown). The count is read from `odi.toml` at boot; when that file does
     not parse, the default 3 holds, not 0, so a broken config cannot switch
     safe mode off ([Safe mode](../odi-cli.md#system-safe-mode)).
-28. **`odi init` makes stock's unknown IPv4 multicast flood writes.** Last
+28. **`odi init` floods unknown multicast as stock does.** On the 2IY3: last
     in its switch setup, the 2IY3's stock `startup` runs `diag l2-table set
     lookup-miss port 2 ip-mcast action flood-in-vlan`, then `port 0`
     (402f34, 402f48). Its `diag` maps that to
@@ -134,8 +135,9 @@ Settled for the trial guard, logging and time:
     relies on flooding (IPv4 multicast without snooping) with it. Unknown
     IPv6 multicast (type 4) is set to drop the same way (8020a110), and
     stays so in stock and here.
-    The 2C3's `startup` does something different (port 2 only, forward or
-    drop from its IGMP snooping setting), so the write is the 2IY3's. A
+    On the 2C3 stock's `startup` writes port 2 only, forward or drop from its
+    IGMP snooping setting; odi, which has no snooping, forwards there, IPv4 and
+    IPv6 ([Limits](../models/dfp-34x-2c3/management.md#limits)). A
     failed write is an init failure.
 
 Settled by the owner (stock behaviour kept):
@@ -152,14 +154,13 @@ Settled by the owner (stock behaviour kept):
     the same point, after `omci_app`, just before the laser pins.
     `pon.led_spec` stays not offered. Stock prints a failure and carries
     on; in `odi init` it is an init failure.
-30. **The OLT sees stock's software version, never odi's.** `odi system
-    firmware install` leaves U-Boot's `sw_version0/1` alone, and the
-    `flash` shim answers a `0` or unset one (stock `chk_swver.sh` fills
-    both when both are `0`) with stock 2IY3's `V1.1.4-250620`, a constant
-    in `odi`, not the image's `/etc/version`. The ISP's OLT already
-    accepted stock's string; a new one could trip the OLT's version checks
-    or upgrade pushes. `omci.sw_version` overrides it when an ISP needs a
-    specific one.
+30. **The OLT sees stock's software version, never odi's.** `odi system firmware
+    install` leaves U-Boot's `sw_version0/1` alone, and the `flash` shim answers a `0`
+    or unset one (stock `chk_swver.sh` fills both when both are `0`) with the model's
+    own stock version (`MODEL_STOCK_VERSION`), a constant in `odi`, not the image's
+    `/etc/version`. The ISP's OLT already accepted stock's string; a new one could trip
+    the OLT's version checks or upgrade pushes. `omci.sw_version` overrides it when an
+    ISP needs a specific one.
 
 Settled by the owner (trial guard):
 

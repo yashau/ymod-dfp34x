@@ -24,13 +24,13 @@ is refused on all of them: `management.vlan` on 4000..4002, 4005, 4009 and
 4012..4017 is, for the 2IY3's RG. The code that checks values includes neither header;
 `tools/test-models.sh` fails if it does.
 
-The supported model is the [DFP-34X-2IY3](../models/dfp-34x-2iy3/README.md).
+The [DFP-34X-2IY3](../models/dfp-34x-2iy3/README.md) is supported; the
+[DFP-34X-2C3](../models/dfp-34x-2c3/README.md#status) boots and is untested with light.
 
 ## The 2C3 against the 2IY3
 
 What two sticks of one family can differ in, from the DFP-34X-2C3's stock
-rootfs (`V1.0-220923`) and kernel (Linux 2.6.30.9 #141). The 2C3 is not
-supported: `MODEL=dfp-34x-2c3` builds an image for it, untested on hardware.
+rootfs (`V1.0-220923`) and kernel (Linux 2.6.30.9 #141).
 
 The 2C3's `librtk.so` is the 2IY3's minus the 177 `rtk_rg_*` calls (no RG
 engine on the 2C3, `pf_rtk.ko` instead of `pf_rg.ko`); the 1,005 common calls
@@ -59,7 +59,7 @@ What differs:
    `mib_OMCI_ME_ONU_PRI_KEY_INFO.so`) exist only on the 2IY3.
 5. `/proc/lan_sds` has only `lan_sds_cfg` and `lan_sds_debug`: no EEPROM or
    `sfp_app` entries, so `odi show optics`' `vendor` and `part` lines and the
-   `sfp_app` write are 2IY3-only until the 2C3's EEPROM path is known.
+   `sfp_app` write are the 2IY3's alone.
 6. `startup`'s GPIO writes are the same two laser pins
    ([decision 17](decisions.md)).
 7. About 4 MB more RAM (27.5 MB against 23.3 MB).
@@ -93,4 +93,4 @@ table of names (0x802b4f30).
 | 7 | `sgmii-force` | `boa`: "change to sgmii force mode"; a 2C3 set to 1 was seen running 7 |
 
 As on the 2IY3, 4, 5 and 6 are the 2.5G modes. No host link at 2.5G has been
-tested on a 2C3.
+tested on either stick.

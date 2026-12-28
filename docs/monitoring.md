@@ -517,10 +517,10 @@ underscores (`old_vlan`).
 |---|---|---|
 | `config` (1) | pending | reboot-class keys in `odi.toml` differ from what this boot runs; the text names them |
 | `image` (2) | pending | a bank is armed (`sw_tryactive`): its version and what the next two boots do |
-| `oldVlan` (3) | advised | the OLT moved the LAN port to another VLAN; `pf_rg` leaves the port in the old one too ([The untag sets](models/dfp-34x-2iy3/patches.md#the-vlan-patches)) |
+| `oldVlan` (3) | advised | the OLT moved the LAN port to another VLAN; the 2IY3's `pf_rg` leaves the port in the old one too ([The untag sets](models/dfp-34x-2iy3/patches.md#the-vlan-patches)). The 2C3 reports it as well, but its switch asks for no VLAN membership |
 | `vlan` (4) | required | `vlan.mode = "pvid"`: a VID was set, its rule did not appear, and odi changes nothing more this boot |
 | `init` (5) | required | a step of `odi init` failed; the text names it |
-| `mgmtTrap` (6) | required | the [management trap](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface) was gone at 3 checks in a row |
+| `mgmtTrap` (6) | required | the management trap ([2IY3](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface), [2C3](models/dfp-34x-2c3/management.md#rules-to-the-cpu)) was gone at 3 checks in a row |
 | `safeMode` (7) | required, after `odi system safe-mode off` | [safe mode](odi-cli.md#system-safe-mode) (also `ymodSafeMode`) |
 | `trial` (16) | | the running bank is not committed: a reboot goes back to the other |
 | `trialFailed` (17) | | the last trial went back: its version, and the trial guard's reason if it gave one ([Reporting a failed trial](design/upgrade.md#reporting-a-failed-trial)); until the next install or `--commit` |
@@ -557,11 +557,14 @@ Notes:
   sends it the driver's alarms. The ANI-G alarms `omci_app` does raise are its
   own, from the [optics](#syslog). The OLT still sees bit errors, from the REI
   PLOAM the driver sends.
-  `rtk_gpon_alarmStatus_get` reads the driver's alarm state, which the driver
-  raises and clears itself; reading does
-  not clear it, and `librtk` has no call that does. Whether the driver
-  clears these two once the bursts are right again, or only when the PON is
-  deactivated, is in the kernel's GPON driver, which isn't in the dumps.
+  `rtk_gpon_alarmStatus_get` reads the driver's alarm state; reading does
+  not clear it, and `librtk` has no call that does. The driver never clears these two
+  either: once raised they stay until the next boot. It also raises both, with no bad
+  burst at all, whenever an active PON is deactivated
+  ([rtdrv.md](design/rtdrv.md#gpon-counters)). So **both alarms after an `omci_app`
+  restart or a [PON reset](design/daemon.md#pon-stall-recovery) say nothing about the
+  bursts**. `odi show pon`'s `rogue sd` line counts real ones only: numbers that grow
+  are a fault, though a 0 does not prove clean bursts.
   `omci_app` deactivates and re-activates the PON as it starts
   (`OMCI_Init`: `omci_wrapper_activateGpon(0)`, serial number and password,
   `activateGpon(1)`), so a `config apply` that restarts it re-ranges the ONU
@@ -572,9 +575,10 @@ Notes:
 ## DOM to the host
 
 The host reads the stick's diagnostics (SFF-8472 A2h: temperature, voltage,
-bias, TX and RX power) over the SFP I²C bus. The kernel keeps them fresh: the
-daemon writes nothing for the host. The evidence, and what `odi init` writes,
-is in the model's page ([2IY3](models/dfp-34x-2iy3/serdes.md#sfp-emulation)).
+bias, TX and RX power) over the SFP I²C bus. The daemon writes nothing for the
+host. On the 2IY3 the kernel keeps them fresh; the evidence, and what `odi init`
+writes, is in [its page](models/dfp-34x-2iy3/serdes.md#sfp-emulation). The 2C3's
+kernel has no such copy, and what a host reads there under yMod is untested.
 
 ## Time
 

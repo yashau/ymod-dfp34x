@@ -1,8 +1,8 @@
 # Custom firmware: build
 
-Sources of yMod for the DFP-34X-2IY3. The stock kernel and Realtek
-blobs are kept; the programs here are built from source. What is specific to
-a stick model is in [one directory](#models).
+Sources of yMod. The stock kernel and Realtek blobs are kept; the programs here
+are built from source. What is specific to a stick model is in [one
+directory](#models), and `MODEL=<model>` selects it for the builds and odi's checks.
 
 ## Build
 
@@ -157,7 +157,10 @@ directory's name is its device id:
 `fw/lint.sh` and `make -C fw/odi`; without it `fw/models/default` names the
 model. An unknown name fails with the list of known ones.
 
-`dfp-34x-2c3` builds, but is not supported: its image is untested on hardware.
+| Model | Status |
+| --- | --- |
+| `dfp-34x-2iy3` | [supported](../docs/models/dfp-34x-2iy3/README.md) |
+| `dfp-34x-2c3` | [not yet for a live line](../docs/models/dfp-34x-2c3/README.md#status) |
 
 A new model needs:
 

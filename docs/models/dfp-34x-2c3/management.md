@@ -1,9 +1,10 @@
 # DFP-34X-2C3: management through the switch
 
 The forwarding engine is `pf_rtk.ko`: OMCI programs the bare switch, and every
-`rtk_rg_*` call answers EPERM. `fw/odi/src/dp_rtk.c` is its datapath, not yet
-proven on a stick. All of this is read from the stock kernel (Linux 2.6.30.9 #141)
-and `pf_rtk.ko`; what only a stick can show is [at the end](#not-proven).
+`rtk_rg_*` call answers EPERM. `fw/odi/src/dp_rtk.c` is its datapath. All of this is
+read from the stock kernel (Linux 2.6.30.9 #141) and `pf_rtk.ko`. On a stick, with the
+fibre out, the switch took odi's rules and kept them; what is still open is [at the
+end](#not-proven).
 
 ## What the kernel leaves
 
@@ -141,7 +142,9 @@ Not set by odi, and shown by `odi probe` or `odi show`:
 - which entry wins when two match: odi counts on the lowest index. If the
   actions of all that match are merged, a drop of the OLT's MAC filter still
   takes management frames;
-- that odi's ARP rules match a real frame, and that a trapped frame keeps its tag
+- that odi's rules match a real frame: the flood and the L2 entry can carry management
+  without them;
+- that they do for ARP on a VLAN, and that a trapped frame keeps its tag
   up to `br0.<vlan>`;
 - that the CPU's tagged replies leave the LAN port, tagged;
 - that the classifier drops the CPU's frames for the PON port as its setting says.

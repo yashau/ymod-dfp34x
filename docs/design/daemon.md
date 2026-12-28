@@ -14,10 +14,11 @@ One process, one thread, a `poll()` loop with a 1-second pass:
 | 5 s | `omci_app` gone at two checks in a row → started again, at most once a minute; not during a MAC trial (there its exit means `mac_check` failed and the confirm rolls back), not while `identity.gpon_sn` is empty |
 | 5 s | the ONU stuck in O2..O4 with `omci_app` running → [PON stall recovery](#pon-stall-recovery) |
 | 5 s | once, from 120 s after start: SSH listening → the boot is healthy and `odi.boots` is cleared, except in safe mode ([safe mode](../odi-cli.md#system-safe-mode)) |
-| 10 s | the [management trap](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface) (2IY3) missing from RG's ACL table → added again; after 3 checks in a row without it, no longer checked |
+| 10 s | the management trap ([2IY3](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface): an RG ACL; [2C3](../models/dfp-34x-2c3/management.md#rules-to-the-cpu): switch rules) missing → added again; after 3 checks in a row without it, no longer checked, except a rule the 2C3's switch refuses, which is tried on |
+| 10 s | 2C3: a LAN port that OMCI took down, its ACL turned off, storm meters zeroed by a MIB reset → put back ([what the OLT can undo](../models/dfp-34x-2c3/management.md#what-the-olt-can-undo)) |
 | O5 +15, +45, +120 s, then 600 s | the OLT's upstream VLAN rules for the LAN port read and kept for `show status` and `probe`; a change is logged, looked at again after 60 s, and then an event ([The LAN port's VLAN](vlan.md)) |
 | 10 s | storm control differs from the config → re-asserted (`switch.enforce_storm_control`). It compares each port/type enable, the meter index of each enabled one, and each meter's rate (in kbps to the 8 kbps the switch holds) and mode. The OLT's `Dot1RateLimiter` can change any of these (a Calix line binds the LAN port to its own 16 kbps meters); off by default |
-| 10 s | the learning limit on the LAN port (RG's on the 2IY3) differs from `switch.learning_limit` → re-asserted (`switch.enforce_mac_table`; `pf_rg.ko` sends the OLT's MAC learning depth to RG) |
+| 10 s | the learning limit on the LAN port (RG's on the 2IY3) differs from `switch.learning_limit` → re-asserted (`switch.enforce_mac_table`) |
 | 60 s | the fake-hwclock: the clock saved if a day has passed ([No RTC](../monitoring.md#no-rtc-what-the-clock-says)) |
 | 1 s | the status snapshot (ONU state, alarms, PON link; optics every 5 s), [events](../monitoring.md) to the log and SNMP traps, the [host link drop](#host-link-drop); outside the lock, so events keep coming while a command runs |
 | always | the SNMP agent and [`/metrics`](../monitoring.md#prometheus-metrics): their sockets are in the same `poll`, requests are answered from the snapshot |
@@ -82,16 +83,10 @@ The register calls are `diag`'s: `register get/set <address>` goes through
 The applied config is re-read only when `applied.toml` changes; its reboot
 keys come from `booted.toml`, so restarts of `omci_app` use what the boot
 started with. All state is
-static; nothing is allocated after start. Resident size: the MIPS binary is
-431 KB; of its `.bss` the daemon touches only the config, log, DNS, SNMP
-and file buffers (the 64 KB firmware buffers and the 32 KB U-Boot
-environment copies stay untouched). A host build (`-Os`, glibc), run as
-`odi daemon --foreground`, measured 196 KB anonymous memory with logging,
-NTP and DNS, next to its text; the log ring adds its
-`log.ring_kb` (16 KB) of RAM-file pages, counted once for the daemon and any
-`odi log`. Expect about 130 KB of private memory on the stick plus the ring
-and the text pages in use, which are shared with the page cache. `VmRSS` on
-a stick is the real figure ([Verify](stick-tests.md#verify-on-a-stick)).
+static; nothing is allocated after start. On a stick its `VmRSS` is about
+600 kB, most of it text pages of the binary, which it shares with the page cache
+and any other `odi`. The log ring's `log.ring_kb` (16 KB) are pages of a RAM file,
+counted once for the daemon and any `odi log`.
 
 ## Host link drop
 

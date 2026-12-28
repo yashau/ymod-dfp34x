@@ -91,10 +91,12 @@ logic or stick verification first). Each batch is independent.
    limit, as `switch.enforce_storm_control` does for storm control. RG's
    idle time has no userland call in the stock `librtk`; MAC ageing stays
    RG's and the OLT's.
+   On the 2C3 the switch itself learns, ages and flushes, and `odi` sets its
+   per-port limit (`rtk_l2_portLimitLearningCnt_set`, drop beyond it).
 6. **Multicast / IGMP**: dropped (see Decisions). `odi init` makes stock's
-   unknown IPv4 multicast flood writes (no key).
+   unknown multicast flood writes (no key).
 7. **Loop detection**: dropped (see Decisions).
-8. **PON / optics / SFP**: dropped (see Decisions); stock's DDM write
+8. **PON / optics / SFP**: dropped (see Decisions); the 2IY3's stock DDM write
    (`/proc/lan_sds/sfp_app`) is made by `odi init`, no key.
 9. **System** (M): `system.timezone`. `management.extra_addresses` is done
    (untagged aliases `br0:0`..`3`, under `--confirm`). NTP
@@ -134,7 +136,7 @@ part ways:
 | PON stall recovery | in `odi daemon`, off by default until stick-tested (`pon.recovery.*`, [daemon.md](daemon.md#pon-stall-recovery)) | a stuck O2..O4 otherwise needs a power cycle |
 | `/proc/rg` rate limits (2IY3) | not offered (class d) | they overlap storm control |
 | SerDes `auto` | the **default** (owner; replaces "default fixed"); any change to `host.sds_mode` needs `--confirm <time>` | it keeps searching instead of locking out, and starts with the mode that last held a link |
-| MAC learning limit re-assert | `switch.enforce_mac_table`, **off** by default, re-asserted by `odi daemon` | `pf_rg.ko` sends the OLT's MAC learning depth to RG; the binaries show it, so no stick test first |
+| MAC learning limit re-assert | `switch.enforce_mac_table`, **off** by default, re-asserted by `odi daemon` | the OMCI platform module (`pf_rg.ko`, `pf_rtk.ko`) sets the OLT's MAC learning depth; the binaries show it, so no stick test first |
 | Evidence | static evidence from each stick's own binaries settles a fact; the kernel image counts; a stick test is for what none shows (real timings, what the live OLT sends) | the firmware is all here; stick tests are for what it can't show |
 | SerDes names | the 2IY3 kernel's own names for 1 to 7; 0 (SerDes off) is not offered; no aliases for the old neutral names | the kernel says what each mode is; a fixed mode the host doesn't take is what `--confirm` is for |
 
@@ -172,9 +174,9 @@ calls above. v1 = exposed in the first release.
 | `vlan.mode`, `vid`, `priority` | `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID/PRI` | `-iot_*` | reboot | yes |
 | `host.sds_mode`, `sds_try_2g5` | `LAN_SDS_MODE`; `auto` replaces stock `boa`'s host search | `/proc/lan_sds/lan_sds_cfg`; `auto`: `odi daemon`'s [search](daemon.md) | reboot + confirm (`sds_try_2g5`: reboot) | yes |
 | `host.speed`, `duplex`, `flow_control` | (`SW_PORT_TBL`) | `rtk_port_macForceAbility_set`, `macForceAbilityState_set` on port 0 | live + confirm | yes |
-| `management.address` | `LAN_IP_ADDR`, `LAN_SUBNET` | `br0`; the RG LAN interface | live + confirm | yes |
-| `management.vlan` | `LAN_VLAN_ID1` | `br0.<vid>`; the RG LAN interface's VLAN | reboot + confirm | yes |
-| `management.extra_addresses` | `LAN_IP_ADDR2`, `LAN_SUBNET2` (`LAN_ENABLE_IP2`) | untagged aliases `br0:0`..`br0:3`; an RG LAN interface each | live + confirm | yes |
+| `management.address` | `LAN_IP_ADDR`, `LAN_SUBNET` | `br0`; 2IY3: the RG LAN interface, 2C3: an ARP rule | live + confirm | yes |
+| `management.vlan` | `LAN_VLAN_ID1` | `br0.<vid>`; the VLAN of the RG LAN interface or the ARP rule | reboot + confirm | yes |
+| `management.extra_addresses` | `LAN_IP_ADDR2`, `LAN_SUBNET2` (`LAN_ENABLE_IP2`) | untagged aliases `br0:0`..`br0:3`; an RG LAN interface or an ARP rule each | live + confirm | yes |
 | `management.gateway` | — | `br0`'s default route; the DNS fallback | live | yes |
 | `management.dns` | — | odi's DNS client, `/etc/resolv.conf` | live | yes |
 | `log.ring_kb`, `targets`, `format`, `level`, `hostname` | (`syslogd -C64`) | `odi daemon` | live | yes |
@@ -182,10 +184,10 @@ calls above. v1 = exposed in the first release.
 | `switch.storm_control` | (`Init_rg_api` defaults) | shared meters 13..10, per-port calls | live | yes |
 | `switch.enforce_storm_control` | — | `odi daemon` | live | yes |
 | `switch.max_frame` | `MTU` | `rtk_switch_maxPktLenByPort_set` on port 0 (the length every non-PON port shares) and port 2 (the PON's) | live | yes |
-| — (fixed) | (`startup`: ip-mcast lookup-miss flood-in-vlan) | `odi init`, `rtk_l2_portLookupMissAction_set` on ports 2 and 0 | boot | fixed |
-| `switch.learning_limit` | — (`pf_rg.ko`'s `SetMacLimit` from OMCI) | `rtk_rg_softwareSourceAddrLearningLimit_set` on port 0, drop beyond it | live + confirm | yes |
-| `switch.enforce_mac_table` | — (`pf_rg.ko` sends the OLT's learning depth to RG) | `odi daemon` | live | yes |
-| — (RG's) | (`BR_AGEING_TIME` is `br0`'s) | MAC ageing and the flush on link down: RG does both in software, with the chip's own off; no key | — | no |
+| — (fixed) | (`startup`: ip-mcast lookup-miss flood-in-vlan) | `odi init`, `rtk_l2_portLookupMissAction_set`: 2IY3 ports 2 and 0, 2C3 port 2, IPv6 too | boot | fixed |
+| `switch.learning_limit` | — (`pf_rg.ko`'s `SetMacLimit` from OMCI) | 2IY3 `rtk_rg_softwareSourceAddrLearningLimit_set`, 2C3 `rtk_l2_portLimitLearningCnt_set`, on port 0, drop beyond it | live + confirm | yes |
+| `switch.enforce_mac_table` | — (the OMCI platform module sets the OLT's learning depth) | `odi daemon` | live | yes |
+| — (RG's) | (`BR_AGEING_TIME` is `br0`'s) | MAC ageing and the flush on link down: 2IY3: RG does both in software, with the chip's own off; 2C3: the switch; no key | — | no |
 | — (dropped) | — | port rate limits not offered: shaping belongs at the ISP or the router | — | no |
 | `rg.*` rate limits | — | `/proc/rg/*` | live | no |
 | — (dropped) | `/proc/rg/igmpSnooping`, `mcast_protocol`, 2C3 `igmpd` | not offered: IPTV is not supported, and the stick has one host port | — | no |

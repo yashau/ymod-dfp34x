@@ -15,7 +15,7 @@ a sidecar `<rootfs.bin>.manifest` next to it:
 
 ```
 # odi image manifest (fw/scripts/assemble-rootfs.sh)
-device = "dfp-34x-2iy3"
+device = "dfp-34x-2iy3"               # the model's directory in fw/models/
 version = "<fw/VERSION>+g<12 hex digits>"  # e.g. 0.1.0+g411080a1b2c3
 commit = "<40 hex digits>"
 build_time = <SOURCE_DATE_EPOCH: the commit's time>
