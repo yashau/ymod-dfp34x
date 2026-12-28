@@ -191,9 +191,9 @@ if [ -f "$T/dmesg.full" ]; then
 fi
 echo "[0.5] eth0: link up 1000"
 echo "[0.6] br0: port 1($LAN) entering disabled state"
-echo "[0.7] wanif[0]: vid=66, pri=0, type=1, service=1, isBinding=0, netIfIdx=0, isRuleCfg=1"
+echo "[0.7] wanif[0]: vid=91, pri=0, type=1, service=1, isBinding=0, netIfIdx=0, isRuleCfg=1"
 echo "[0.8] UNI ports: 0 3"
-echo "[0.8]          TagVID: 0x42"
+echo "[0.8]          TagVID: 0x5b"
 echo "[0.9] $long that is $(head -c 200 /dev/zero | tr '\0' 'x')"
 $(! rg || for t in 0.95 0.96 0.97; do echo "echo '[$t] rtk_rg_shareMeter_get: return RT_ERR_RG_SHAREMETER_GET_FAILED'"; done)
 sed 's/^<[0-9]>//' "$T/ring"
@@ -217,10 +217,10 @@ EOF
 cat > "$T/l2-printk" <<'EOF'
 ======== OMCI L2 Service Rule ============
 Application ID: 0, uniMask: 1, dsCf=129
-Index 128 Upstream: C-VID 10, UNI 0 -> assign VID 66
+Index 128 Upstream: C-VID 81, UNI 0 -> assign VID 91
 EOF
 cp "$T/l2-printk" "$T/l2-printk.late"
-echo "Index 129 Downstream: C-VID 66 -> assign VID 10, UNI 0" >> "$T/l2-printk.late"
+echo "Index 129 Downstream: C-VID 91 -> assign VID 81, UNI 0" >> "$T/l2-printk.late"
 printf '#!/bin/sh\necho "ip $*"\n' > "$T/stub/ip"
 cat > "$T/stub/brctl" <<'EOF'
 #!/bin/sh
@@ -646,7 +646,7 @@ c=$(grep -c '^-- omci l2:$' "$O5")
 if [ "$c" = 2 ]; then ok; else bad "l2 in full in $c dumps, want 2 (250 and 383 s)"; fi
 c=$(grep -c '^-- omci l2: the same as at 250.00$' "$O5")
 if [ "$c" = 4 ]; then ok; else bad "l2 the same in $c dumps, want 4"; fi
-has '^Index 128 Upstream: C-VID 10, UNI 0 -> assign VID 66$' "$O5"
+has '^Index 128 Upstream: C-VID 81, UNI 0 -> assign VID 91$' "$O5"
 c=$(grep -c '^Index 129 Downstream: ' "$O5")
 if [ "$c" = 1 ]; then ok; else bad "the later l2 rule printed $c times, want 1"; fi
 lacks 'odi-debug: omci' "$O5"

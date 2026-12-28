@@ -239,18 +239,18 @@ vlan_daemon() { # <what to wait for in the traps>
 	tools snmpwalk $S YMOD-MIB::ymodGpon >"$T/vlan" 2>&1
 }
 # auto: the PON VID is not the one an earlier boot kept
-vrule omci-l2 10 67
-echo 66 >"$T/cfg/odi.pvid"
+vrule omci-l2 81 92
+echo 91 >"$T/cfg/odi.pvid"
 stop_daemon
 vlan_daemon ymodVlanRulesChanged
 has 'snmpTrapOID.0 = OID: YMOD-MIB::ymodVlanRulesChanged' "$T/traps"
-has 'YMOD-MIB::ymodEventRulesOld.0 = STRING: PON 66 (in an earlier boot)' "$T/traps"
-has 'YMOD-MIB::ymodEventRulesNew.0 = STRING: C-VID 10 -> PON 67' "$T/traps"
-has '^YMOD-MIB::ymodGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
+has 'YMOD-MIB::ymodEventRulesOld.0 = STRING: PON 91 (in an earlier boot)' "$T/traps"
+has 'YMOD-MIB::ymodEventRulesNew.0 = STRING: C-VID 81 -> PON 92' "$T/traps"
+has '^YMOD-MIB::ymodGponVlanOltVid.0 = INTEGER: 92$' "$T/vlan"
 has '^YMOD-MIB::ymodGponVlanChanges.0 = Counter32: 1$' "$T/vlan"
 lacks 'ymodGponVlanFault' "$T/vlan"
-# pvid, pinned to 66: the OLT gives 67
-for a in "set vlan.mode pvid" "set vlan.vid 66"; do
+# pvid, pinned to 91: the OLT gives 92
+for a in "set vlan.mode pvid" "set vlan.vid 91"; do
 	# shellcheck disable=SC2086 # $a is the words of one odi command
 	ODI_CONFIG_DIR="$T/cfg" ODI_RUN_DIR="$T/run" ODI_FAKE_ROOT="$T/root" \
 		"$ODI" $a >"$T/cmd" 2>&1 || { bad "odi $a failed"; cat "$T/cmd" >&2; }
@@ -264,7 +264,7 @@ has 'snmpTrapOID.0 = OID: YMOD-MIB::ymodVlanVid' "$T/traps"
 has 'YMOD-MIB::ymodEventVlan.0 = INTEGER: mismatch(2)' "$T/traps"
 has 'YMOD-MIB::ymodEventVidFrom.0 = INTEGER: 0' "$T/traps"
 has '^YMOD-MIB::ymodGponVlanFault.0 = INTEGER: mismatch(2)$' "$T/vlan"
-has '^YMOD-MIB::ymodGponVlanOltVid.0 = INTEGER: 67$' "$T/vlan"
+has '^YMOD-MIB::ymodGponVlanOltVid.0 = INTEGER: 92$' "$T/vlan"
 lacks 'Wrong Type\|Bad\|bad' "$T/traps"
 
 if [ "$fails" != 0 ]; then

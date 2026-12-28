@@ -175,7 +175,7 @@ host port   forced 1000 Mb/s full duplex, pause tx off rx off, link up
 management  10.0.2.1/24 on br0
 mac table   RG learning limit on lan none
 br0 port    eth0.2 ok
-vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged router possible: vlan.mode pvid (vid 66 from the OLT)
+vlan        auto: OLT expects C-VID 81 on LAN (rule 128 -> PON 91); untagged router possible: vlan.mode pvid (vid 91 from the OLT)
 ext-vlan    attach: on (stock)
 rate-limit  max(CIR,PIR) (patched)
 libomci     patched (rate limits max(CIR,PIR) on UNI join, pvid downstream untag)
@@ -196,14 +196,14 @@ In `pvid` mode the `pvid` line follows `vlan.vid`
 
 | `pvid` line | Meaning |
 |---|---|
-| `vid 66 (from the OLT, rule 128)` | `vlan.vid = 0`: the OLT's rule 128 gives 66, and `omci_app`'s manual rule for it is there (`from the OLT` alone: from `odi.pvid`, its rule not read this boot) |
-| `vid 66 (pinned; OLT agrees)` | `vlan.vid = 66`, and the manual rule is there |
-| `vid 66 (pinned; OLT now says 67, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`ymodVlanVid` mismatch) |
-| `vid 66 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or reserved) |
-| `vid 66: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard or a MAC trial (`ymodVlanVid` waiting) |
-| `vid 66: its rule is missing; reading the OLT's (manual PVID off for now)` | a learning cycle, about 10 s |
-| `vid 67 (from the OLT, rule 128): set, not checked yet` | set live; the next scan, 10 s later, checks it |
-| `vid 68 (...): did not take effect; used from the next boot` | no further change this boot |
+| `vid 91 (from the OLT, rule 128)` | `vlan.vid = 0`: the OLT's rule 128 gives 91, and `omci_app`'s manual rule for it is there (`from the OLT` alone: from `odi.pvid`, its rule not read this boot) |
+| `vid 91 (pinned; OLT agrees)` | `vlan.vid = 91`, and the manual rule is there |
+| `vid 91 (pinned; OLT now says 92, rule 128)` | the OLT moved; no service until `vlan.vid` follows (`ymodVlanVid` mismatch) |
+| `vid 91 (kept: the OLT's rules give 2 VIDs)` | no single usable VID; the last one stays (also: no OLT rule, untagged as is, `management.vlan` or reserved) |
+| `vid 91: its rule is missing; ...` | between learning cycles (at most one per 600 s), or held by a trial's guard or a MAC trial (`ymodVlanVid` waiting) |
+| `vid 91: its rule is missing; reading the OLT's (manual PVID off for now)` | a learning cycle, about 10 s |
+| `vid 92 (from the OLT, rule 128): set, not checked yet` | set live; the next scan, 10 s later, checks it |
+| `vid 93 (...): did not take effect; used from the next boot` | no further change this boot |
 | `no vid yet: manual PVID off until the OLT's rule is read` | nothing learned yet (first boot) |
 
 ### odi show system
@@ -402,7 +402,7 @@ that reboot keys keep the values this boot started with until the next boot.
 
 ```sh
 odi set vlan.mode pvid                 # edit pending
-odi set vlan.vid 66
+odi set vlan.vid 91
 odi config diff                        # applied -> pending
 odi config apply                       # pending -> applied (+ startup for reboot keys)
 odi config apply --confirm 5m          # the same, rolled back unless confirmed
@@ -444,7 +444,7 @@ the key is dropped.
 | Type | Example |
 |---|---|
 | string, enum | `odi set management.address 10.0.2.1/24` |
-| integer | `odi set vlan.vid 66` (also `0x42`) |
+| integer | `odi set vlan.vid 91` (also `0x5b`) |
 | bool | `odi set snmp.enable true` (`true` or `false` only) |
 | negative value | `odi set -- snmp.rx_power_low -15` (the `--` is optional) |
 | list, one word per item | `odi set ntp.servers 192.0.2.1 pool.example:123` |
@@ -476,7 +476,7 @@ against `odi.toml` with `startup`. One line per key with its class; then the
 ```
 applied -> pending:
   vlan.mode                              "auto" -> "pvid"  [reboot]
-  vlan.vid                               0 -> 66  [reboot]
+  vlan.vid                               0 -> 91  [reboot]
   management.address                     "192.168.1.1/24" -> "10.0.2.1/24"  [live, confirm]
 ```
 
@@ -498,7 +498,7 @@ deletes `pending.toml`.
 $ odi config apply
 applying 2 changes:
   vlan.mode                              "auto" -> "pvid"  [reboot]
-  vlan.vid                               0 -> 66  [reboot]
+  vlan.vid                               0 -> 91  [reboot]
   omci_app: takes effect at the next boot
 startup config written; reboot to use it
 ```

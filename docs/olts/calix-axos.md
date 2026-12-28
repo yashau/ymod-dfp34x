@@ -3,8 +3,8 @@
 yMod on a 2IY3 in place of a Calix ONT (tested with a GigaHub 812Gv2) on a Calix AXOS
 OLT, which names itself in the OMCI log as `OltVendorId=CALX` (`0x43414c58`),
 `EquipId=AXOS`. The [2C3](../models/dfp-34x-2c3/README.md#status) is untested here; what
-it does otherwise is named below. In the examples the PON-side VLAN is 66 and the
-subscriber VLAN 10.
+it does otherwise is named below. In the examples the PON-side VLAN is 91 and the
+subscriber VLAN 81.
 
 ## Identity
 
@@ -25,15 +25,15 @@ know. `omci.fake_ok = 1`, the default, acknowledges it.
 
 ## VLAN translation
 
-The ISP's router tags its WAN traffic with VLAN 10, and the OLT tells the ONT
-to translate that to the PON-side VLAN 66. Both modes carry PPPoE at the same
+The ISP's router tags its WAN traffic (VLAN 81 here), and the OLT tells the ONT
+to translate that to the PON-side VLAN 91. Both modes carry PPPoE at the same
 speed, with `switch.enforce_storm_control` off:
 
 - `vlan.mode = "auto"` (default): the OLT's rules as given; the router tags
-  VLAN 10.
+  VLAN 81.
 - `vlan.mode = "pvid"`: untagged router. Leave `vlan.vid` at 0 and odi takes
-  the VID from the OLT's rule (66 here) and follows it if the ISP changes it;
-  `vlan.vid = 66` pins it. It is the PON-side VID, never 10: with any other
+  the VID from the OLT's rule (91 here) and follows it if the ISP changes it;
+  `vlan.vid = 91` pins it. It is the PON-side VID, never 81: with any other
   VID `omci_app` builds no rule for the LAN port and nothing passes.
 
 ```sh
@@ -46,26 +46,26 @@ odi config apply                  # used from the next boot
 and the two patches pvid mode needs on the 2IY3 (the 2C3 needs none):
 [patches.md](../models/dfp-34x-2iy3/patches.md#the-vlan-patches).
 
-What the OLT sends:
+What the OLT sends, for these VLANs:
 
 ```
 MacBriPortCfgData     Create(0x0101, TPType=0x01 (PPTP UNI), TPPointer=0x0101)
 MacBriPortCfgData     Create(0x2401, TPType=0x03 (802.1p mapper), TPPointer=0x2401)
-VlanTagFilterData     Create(0x2401, FilterTbl=0x0042..., FwdOp=0x10, NumOfEntries=1)
+VlanTagFilterData     Create(0x2401, FilterTbl=0x005b..., FwdOp=0x10, NumOfEntries=1)
 ExtVlanTagOperCfgData Create(0x0101, AssociationType=0x02 (PPTP UNI), AssociatedMePoint=0x0101)
 ExtVlanTagOperCfgData Set(0x0101, InputTPID=0x8100, OutputTPID=0x8100, DsMode=0x00)
-ExtVlanTagOperCfgData Set(0x0101, ReceivedFrameVlanTaggingOperTable=0xf800000080050000400f800600080216)
+ExtVlanTagOperCfgData Set(0x0101, ReceivedFrameVlanTaggingOperTable=0xf800000080288000400f8006000802de)
 ```
 
-`VlanTagFilterData` (ME 84) holds the PON-side VID: `0x0042` = 66. The extended
+`VlanTagFilterData` (ME 84) holds the PON-side VID: `0x005b` = 91. The extended
 VLAN entry (ME 171) is four 32-bit words:
 
 | Word | Hex | Fields | Meaning |
 |------|-----|--------|---------|
 | 1 | `f8000000` | filter outer prio 15, outer VID 4096 | no outer tag |
-| 2 | `80050000` | filter inner prio 8, inner VID 10 | single-tagged VID 10, any priority |
+| 2 | `80288000` | filter inner prio 8, inner VID 81 | single-tagged VID 81, any priority |
 | 3 | `400f8006` | remove 1 tag, treatment outer prio 15 | strip the tag, no outer tag added |
-| 4 | `00080216` | treatment inner prio 8, VID 66, TPID 6 | add VID 66, copy priority |
+| 4 | `000802de` | treatment inner prio 8, VID 91, TPID 6 | add VID 91, copy priority |
 
 ## Storm control
 

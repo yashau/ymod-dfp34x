@@ -148,7 +148,7 @@ is the add action's tag, `{vlan.priority, vlan.vid}`; the rewrite leaves the
 upstream filter C tag as the base rule had it, `{p-bit index, vlan.vid}`.
 Whenever the index equals `vlan.priority` (0 and 0 on the Calix line), the
 two are equal and the stock classify entry keeps the tag (RG's TRANSPARENT;
-a CF action overrides the VLAN's untag set), so the router sees VID 66
+a CF action overrides the VLAN's untag set), so the router sees `vlan.vid`
 (stock library on a stick: `/proc/omci/l2` `Ctag action: Transparent`;
 also under Unicorn).
 
@@ -164,7 +164,7 @@ rule, is permitted as unmatched, and leaves by the VLAN table, where the
 switch's VLAN entry, 8017a310; such a frame leaving untagged has not been
 seen on a stick). With
 the patch the stick's downstream rule deletes both tags (`Ctag action:
-Delete`), and PPPoE runs over an untagged router (Calix line, `vlan.vid`
-66). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and
+Delete`), and PPPoE runs over an untagged router (seen on a Calix
+line). Only pvid mode reaches the rewrite (`PrivateVlanCfg` Manual and
 Tagging); in
 `auto` the rule is left as it was.

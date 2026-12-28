@@ -146,8 +146,8 @@ How the LAN (host) port's traffic maps to the OLT's service VLAN. `reboot`.
 
 | `mode` | Router | Use |
 |---|---|---|
-| `auto` (default) | tags the LAN-side VID the OLT's rules expect (10 on the Calix line) | any ISP, any number of VLANs; as stock |
-| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID (66 on the Calix line), never the LAN-side one; 0 (the default): the VID of the OLT's own rule. It turns off the OLT's VLAN translation for the port: on the 2IY3 with the [ME 171 attach patch](models/dfp-34x-2iy3/patches.md#the-vlan-patches), on the 2C3 stock never attaches it |
+| `auto` (default) | tags the LAN-side VID the OLT's rules expect | any ISP, any number of VLANs; as stock |
+| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID, never the LAN-side one; 0 (the default): the VID of the OLT's own rule. It turns off the OLT's VLAN translation for the port: on the 2IY3 with the [ME 171 attach patch](models/dfp-34x-2iy3/patches.md#the-vlan-patches), on the 2C3 stock never attaches it |
 
 In `pvid` mode `omci_app` only builds the LAN port's rule when `vid` is the
 VID of the OLT's own rule (its ME 84 VLAN filter); any other VID leaves the
@@ -168,7 +168,7 @@ port with no rule and no service. With `vid = 0` odi follows the OLT:
   ([monitoring.md](monitoring.md#events)).
 
 A non-zero `vid` pins it: odi never changes it, and reports an OLT rule with
-another VID (`pinned; OLT now says 67`). `odi show status`'s `pvid` line
+another VID (`pinned; OLT now says 92`). `odi show status`'s `pvid` line
 says which VID is in use and where it came from. In `auto` mode the `vlan`
 line shows what the OLT expects, and the PON VID of a single translation is
 kept in `odi.pvid` so a switch to `pvid` starts with it.

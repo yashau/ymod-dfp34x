@@ -403,7 +403,7 @@ static void test_metrics_render(void)
 	tst.rec_actions = 3;
 	tst.omci_restarts = 2;
 	tst.link_dropped = 1;
-	tst.vlan_vid = 66;
+	tst.vlan_vid = 91;
 	tst.vlan_fault = PVE_MISMATCH;
 	tst.vlan_changes = 4;
 	memset(&m, 0, sizeof(m));
@@ -437,7 +437,7 @@ static void test_metrics_render(void)
 	CHECK(has_line(out, "ymod_firmware_bank{bank=\"running\"} 1"));
 	CHECK(has_line(out, "ymod_firmware_bank{bank=\"committed\"} 0"));
 	CHECK(has_line(out, "# TYPE ymod_gpon_receive_bytes_total counter"));
-	CHECK(has_line(out, "ymod_vlan_vid 66") && has_line(out, "ymod_vlan_olt_vid 67"));
+	CHECK(has_line(out, "ymod_vlan_vid 91") && has_line(out, "ymod_vlan_olt_vid 92"));
 	CHECK(has_line(out, "ymod_vlan_fault{reason=\"mismatch\"} 1"));
 	CHECK(has_line(out, "ymod_vlan_fault{reason=\"unresolved\"} 0"));
 	CHECK(has_line(out, "ymod_vlan_fault{reason=\"not_applied\"} 0"));

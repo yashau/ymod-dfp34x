@@ -375,7 +375,7 @@ static void ctx_init(struct mib_ctx *c)
 	tst.bank_committed = 0;
 	tst.rec_state = PRS_IDLE;
 	tst.vlan_checked = 1;
-	tst.vlan_pon = 67;
+	tst.vlan_pon = 92;
 	memset(c, 0, sizeof(*c));
 	c->community = "public";
 	c->st = &tst;
@@ -526,7 +526,7 @@ static void test_mib(void)
 			CHECK(sm.vb[1].v.type == SNMP_NOSUCHINSTANCE);
 		} else {
 			CHECK(sm.vb[0].v.type == SNMP_INTEGER && sm.vb[0].v.i == 2);
-			CHECK(sm.vb[1].v.type == SNMP_INTEGER && sm.vb[1].v.i == 67);
+			CHECK(sm.vb[1].v.type == SNMP_INTEGER && sm.vb[1].v.i == 92);
 		}
 		tst.vlan_checked = tst.vlan_pon = 0;
 	}
@@ -636,8 +636,8 @@ static void test_trap(void)
 	tst.safe_mode = 0;
 	/* vlan.mode pvid: ymodVlanVid (ymodTraps.14) with ymodEventVlan.0, the
 	 * VID in use and the OLT's */
-	tst.vlan_vid = 66;
-	tst.vlan_olt = 67;
+	tst.vlan_vid = 91;
+	tst.vlan_olt = 92;
 	ev.trap = TRAP_VLAN_VID;
 	tst.vlan_from = 65; /* an earlier event's: not a fault's */
 	ev.arg = 2; /* mismatch */
@@ -651,8 +651,8 @@ static void test_trap(void)
 		      oid_is(&t, "1.3.6.1.4.1.1187710599.2.0.14"));
 	}
 	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.4.5.0") && sm.vb[2].v.i == 2);
-	CHECK(oid_is(&sm.vb[3].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[3].v.i == 66);
-	CHECK(oid_is(&sm.vb[4].oid, "1.3.6.1.4.1.1187710599.1.1.20.0") && sm.vb[4].v.i == 67);
+	CHECK(oid_is(&sm.vb[3].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[3].v.i == 91);
+	CHECK(oid_is(&sm.vb[4].oid, "1.3.6.1.4.1.1187710599.1.1.20.0") && sm.vb[4].v.i == 92);
 	CHECK(oid_is(&sm.vb[5].oid, "1.3.6.1.4.1.1187710599.1.4.2.0") && sm.vb[5].v.u == 4);
 	CHECK(oid_is(&sm.vb[6].oid, "1.3.6.1.4.1.1187710599.1.4.6.0") && sm.vb[6].v.i == 0);
 	/* in effect: the VID before */
@@ -665,7 +665,7 @@ static void test_trap(void)
 	ev.trap = TRAP_VLAN_NORMAL;
 	n = snmp_trap(out, sizeof(out), &c, &ev, 7);
 	CHECK(n > 0 && snmp_parse(out, n, &sm) == 0 && sm.nvb == 5);
-	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[2].v.i == 66);
+	CHECK(oid_is(&sm.vb[2].oid, "1.3.6.1.4.1.1187710599.1.1.19.0") && sm.vb[2].v.i == 91);
 	/* auto: ymodVlanRulesChanged (ymodTraps.16), the longest texts */
 	memset(tst.vlan_old, 'o', sizeof(tst.vlan_old) - 1);
 	memset(tst.vlan_new, 'n', sizeof(tst.vlan_new) - 1);

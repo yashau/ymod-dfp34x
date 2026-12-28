@@ -163,7 +163,7 @@ int pv_publish(const struct pvid *p);
 int pv_read(struct pvid *p);
 /* Why the OLT gives no usable VID (PVE_UNRESOLVED). */
 void pv_why(const struct pvid *p, char *b, size_t cap);
-/* One line, without the newline: "vid 66 (from the OLT, rule 128)". */
+/* One line, without the newline: "vid 91 (from the OLT, rule 128)". */
 void pv_text(const struct pvid *p, char *b, size_t cap);
 /* lead and that line, in vlan.mode pvid (c NULL: when the run file is
  * there); before odi daemon's first scan, what the boot started with. */

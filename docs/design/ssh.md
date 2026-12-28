@@ -91,7 +91,7 @@ first; with nothing wrong, the logo and the identity are all of it:
    -----  / / / / /|_/ / __ \/ __  /     model DFP-34X-2IY3
   -----  / /_/ / /  / / /_/ / /_/ /      pon   O5 for 3d 4h
  ----    \__, /_/  /_/\____/\__,_/       rx/tx -21.6 / 2.6 dBm
-        /____/                           vlan  66 (from the OLT)
+        /____/                           vlan  91 (from the OLT)
 
 REBOOT PENDING  changed settings: vlan.mode, ssh.port; a reboot puts them into
                 use

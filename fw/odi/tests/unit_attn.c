@@ -125,7 +125,7 @@ static void test_motd(void)
 				   "    ----   __  __/  |/  /___  ____/ /    yMod  dev\n";
 	const char *t = getenv("TMPDIR");
 	char dir[100], pid[16], tmp[160];
-	struct at_head h = { 5, 0, 0, 1000, 1, -2160, 1, 264, "66 (from the OLT)" };
+	struct at_head h = { 5, 0, 0, 1000, 1, -2160, 1, 264, "91 (from the OLT)" };
 	struct at_head g;
 	const char *m, *a, *b;
 	int i;
@@ -150,15 +150,15 @@ static void test_motd(void)
 	CHECK(strstr(m, "__  /     model " ODI_MODEL_NAME "\n") != NULL);
 	CHECK(strstr(m, "/_/ /      pon   O5 for 3d 4h\n") != NULL);
 	CHECK(strstr(m, "__,_/       rx/tx -21.6 / 2.6 dBm\n") != NULL);
-	CHECK(strstr(m, "\n        /____/                           vlan  66 (from the OLT)\n\n") !=
+	CHECK(strstr(m, "\n        /____/                           vlan  91 (from the OLT)\n\n") !=
 	      NULL);
 	CHECK(strstr(m, "\n\n") + 2 == m + strlen(m) && !strchr(m, '\033') && widest(m) <= 80);
 	/* the most urgent first, wrapped under its text; control bytes and
 	 * bytes above ASCII never reach the terminal */
 	at_set(AT_CONFIG, 1, "changed settings: vlan.mode");
 	at_set(AT_OLDVLAN, 1,
-	       "the OLT moved the LAN port from VLAN 66 to 70; the LAN port stays a member of VLAN "
-	       "66 until a reboot");
+	       "the OLT moved the LAN port from VLAN 91 to 70; the LAN port stays a member of VLAN "
+	       "91 until a reboot");
 	at_set(AT_CLOCK, 1, "last: \033[2J\a\xc2\x9b");
 	at_set(AT_SAFE, 1, "3 boots in a row were not healthy");
 	at_set(AT_INIT, 1, "odi init failed at: SSH");
@@ -175,13 +175,13 @@ static void test_motd(void)
 	CHECK((a = strstr(m, "\nREBOOT REQUIRED odi")) && (b = strstr(a, "\nTRIAL           bank")) &&
 	      (a = strstr(b, "\nREBOOT ADVISED  the OLT")) &&
 	      strstr(a, "\nREBOOT PENDING  changed settings: vlan.mode\n"));
-	CHECK(strstr(m, "the LAN port\n                stays a member of VLAN 66") != NULL);
+	CHECK(strstr(m, "the LAN port\n                stays a member of VLAN 91") != NULL);
 	CHECK(widest(m) <= 80);
 	/* a narrow terminal: no logo, every line there */
 	m = motd(60, NULL, 1060);
 	CHECK(!strstr(m, "/____/") &&
 	      !strncmp(m, "yMod  dev\nmodel " ODI_MODEL_NAME "\n", 17 + sizeof(ODI_MODEL_NAME) - 1) &&
-	      strstr(m, "pon   O1") && strstr(m, "\nvlan  66 ") && strstr(m, "SAFE MODE ") &&
+	      strstr(m, "pon   O1") && strstr(m, "\nvlan  91 ") && strstr(m, "SAFE MODE ") &&
 	      widest(m) <= 60);
 	/* colours: the fade of a 256-colour terminal, plain cyan, none */
 	m = motd(80, "xterm-256color", 1060);
