@@ -2,7 +2,8 @@
 
 yMod on a 2IY3 in place of a Huawei ONT, in use with `vlan.mode = "pvid"` on an
 OLT that carries several VLANs. Such OLTs were seen to check the serial, vendor
-ID and device serial, not the software and hardware version strings. On a stick
+ID and device serial, not the software and hardware version strings. The
+[2C3](../models/dfp-34x-2c3/README.md#status) is untested here. On a stick
 that already worked with stock, the first boot imports all of this.
 
 ## Identity and OLT mode

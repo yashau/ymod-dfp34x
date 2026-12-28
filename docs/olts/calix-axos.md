@@ -1,9 +1,10 @@
 # Calix AXOS OLT
 
-yMod on a 2IY3 in place of a Calix ONT (tested with a GigaHub 812Gv2) on a
-Calix AXOS OLT, which names itself in the OMCI log as `OltVendorId=CALX`
-(`0x43414c58`), `EquipId=AXOS`. In the examples the PON-side VLAN is 66 and
-the subscriber VLAN 10.
+yMod on a 2IY3 in place of a Calix ONT (tested with a GigaHub 812Gv2) on a Calix AXOS
+OLT, which names itself in the OMCI log as `OltVendorId=CALX` (`0x43414c58`),
+`EquipId=AXOS`. The [2C3](../models/dfp-34x-2c3/README.md#status) is untested here; what
+it does otherwise is named below. In the examples the PON-side VLAN is 66 and the
+subscriber VLAN 10.
 
 ## Identity
 
@@ -42,7 +43,7 @@ odi config apply                  # used from the next boot
 
 `odi show status`'s `vlan` line shows both VIDs of the OLT's rule. Keys:
 [odi-toml.md](../odi-toml.md#vlan); design: [vlan.md](../design/vlan.md),
-and the two patches pvid mode needs:
+and the two patches pvid mode needs on the 2IY3 (the 2C3 needs none):
 [patches.md](../models/dfp-34x-2iy3/patches.md#the-vlan-patches).
 
 What the OLT sends:
@@ -85,13 +86,14 @@ only PIR, so its meters come out at 0 kbps and every broadcast from the router
 writers: `mib_Dot1RateLimiter.so`, and `libomci_mib.so`'s
 `omci_update_dot1_rate_limiter_port_mask` when the UNI joins the bridge. yMod
 mounts patched copies of both, in every mode, that use max(CIR, PIR) for the
-rate and max(CBS, PBS) for the burst, or RG's default bucket 0x3fff when, as
-on Calix, the OLT gives neither ([patches.md](../models/dfp-34x-2iy3/patches.md)).
+rate and max(CBS, PBS) for the burst, or a bucket of 0x3fff when, as
+on Calix, the OLT gives neither ([2IY3](../models/dfp-34x-2iy3/patches.md),
+[2C3](../models/dfp-34x-2c3/patches.md#the-rate-writers)).
 
-The rates are bytes/s. pf_rg turns them into kbps as rate × 8 / 1024, rounded
-down, and the switch holds them in steps of 8 kbps, rounded down. So PIR 3000
-becomes 23 kbps, held as 16 kbps: `odi probe` shows
-`rg-meter 0 rate=16 kbps ifg=0 bucket=16383` for each of the three meters.
+The rates are bytes/s. The OMCI platform module turns them into kbps as rate × 8 / 1024,
+rounded down, and the switch holds them in steps of 8 kbps, rounded down. So PIR 3000
+becomes 23 kbps, held as 16 kbps: `odi probe` on a 2IY3 shows `rg-meter 0 rate=16 kbps
+ifg=0 bucket=16383` for each of the three meters.
 
 A Calix line needs nothing more. To put your own limits in place of the OLT's,
 set `switch.storm_control.*` and:
@@ -106,7 +108,7 @@ its meter index or the meter's rate.
 
 ## Management
 
-Two things on a Calix line would cut management off, and yMod handles both:
+Two things on a Calix line would cut a 2IY3's management off, and yMod handles both:
 
 - **OMCI takes eth0.2 out of br0.** When the OLT sets the PPTP UNI's *Bridged
   or IP ind* to bridged, `mib_EthUni.so` runs `brctl delif br0 eth0.2`, and the
@@ -117,6 +119,9 @@ Two things on a Calix line would cut management off, and yMod handles both:
   the CPU, whatever the VLAN or the meter. `odi init` adds it, and
   `odi daemon` adds it again within 10 s if OMCI removes it
   ([management.md](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)).
+
+A 2C3 isn't hit by the first, and has switch rules for its MAC and for ARP in place of
+the trap ([management.md](../models/dfp-34x-2c3/management.md)).
 
 The router needs no static ARP entry for the stick. Its ARP request is a
 broadcast, which the trap doesn't take; the 16-kbps broadcast meter lets it
@@ -131,7 +136,7 @@ meter at 0. On a MikroTik, with the stick's management address, br0's MAC (on
 
 Safe mode starts no `omci_app`, so the OLT sets no meter there.
 
-Still open: whether the trap's action 4 (trap to the protocol stack, the
+Still open on the 2IY3: whether the trap's action 4 (trap to the protocol stack, the
 default) or 2 (trap) is what gets the frames to Linux
 ([Verify on a stick](../models/dfp-34x-2iy3/stick-tests.md#verify-on-a-stick)). No RG ACL can
 trap ARP by its target address (it has no such field), and trapping all ARP

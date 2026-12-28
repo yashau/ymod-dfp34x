@@ -145,14 +145,17 @@ All `show` commands are read-only, except `counters --clear`.
 | `host serdes` | the `LAN_SDS_MODE` that runs (`/proc/lan_sds/lan_sds_cfg`) and the configured `host.sds_mode`; for `auto` also whether the [search](design/daemon.md) has a link, and the mode kept for the next boot |
 | `host port` | whether the host port's MAC is forced, and to what |
 | `management` | `management.address` on `br0` or `br0.<vlan>` |
-| `mac table` | the learning limit on the LAN port (RG's on the 2IY3) |
+| `mac table` | the learning limit on the LAN port: `RG learning limit ...` on the 2IY3, `learning limit ...` on the 2C3 |
 | `br0 port` | whether the LAN port (`eth0.2`; the 2C3: `eth0`) is in `br0`, and how often `odi daemon` put it back ([br0's port](design/management.md#br0s-port)) |
 | `vlan` | `vlan.mode`, and the upstream VLAN rule the OLT set for the LAN port |
 | `pvid` | only in `vlan.mode = "pvid"`: the VID in use and where it came from, see below |
-| `ext-vlan` | this and the next three: the model's [patched binaries](models/dfp-34x-2iy3/patches.md) (2IY3). The OLT's ME 171 attach: `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
+| `ext-vlan` | this and the lines down to `pf_rg`: the model's patched binaries ([2IY3](models/dfp-34x-2iy3/patches.md), [2C3](models/dfp-34x-2c3/patches.md)). `ext-vlan` (2IY3): the OLT's ME 171 attach, `on (stock)`, or `off` with the pvid-mode patch mounted; flags a `vlan.mode` that wants the other from `omci_app`'s next start |
 | `rate-limit` | how `omci_app` turns the OLT's rate limits into meters: `max(CIR,PIR) (patched)`, or `CIR (stock ...)` |
-| `libomci` | whether the patched `libomci_mib` is mounted (rate limits on UNI join, pvid downstream untag) |
-| `pf_rg` | whether the `pf_rg` untag-write patch is loaded |
+| `libomci` | whether the patched `libomci_mib` is mounted (rate limits on UNI join; 2IY3: pvid downstream untag too) |
+| `omci-time` | whether the OLT's Synchronize time is kept from the clock |
+| `remote-dbg` | whether the OLT's ONU Remote Debug command is kept from a shell |
+| `hsq-default` | 2IY3: whether the OLT is kept from writing flash through the HSQ Default ME |
+| `pf_rg` | 2IY3: whether the `pf_rg` untag-write patch is loaded |
 | `sfp app` | odi daemon's hold on the kernel's SFP user app |
 | `omci_app` | `running (pid N)` or `not running` |
 | `banks` | the firmware on each bank, and which one runs, is committed or is on trial at the next boot ([status](#system-firmware)) |
@@ -161,7 +164,7 @@ All `show` commands are read-only, except `counters --clear`.
 | `reboot` | only when a reboot changes something: `needed for: <keys>`, the reboot keys whose `odi.toml` value differs from what this boot runs (none in safe mode) |
 | `safe mode`, `fault`, `reboot`, `trial` | last, one line for each other thing on `odi daemon`'s [list of what is not fine](monitoring.md#what-is-not-fine), a fault with how long it has lasted; none when all is well |
 
-Abridged example:
+Abridged example, from a 2IY3:
 
 ```
 pon         O5 operation
@@ -266,12 +269,11 @@ ds flow 1   gem port 1001 ETH, aes  [unverified]
 
 ### odi show optics
 
-`vendor` and `part` as the host reads them (`/proc/lan_sds/dump_eeprom`, the A0h
-page), `optics-vendor` and `optics-part` from the optics' own EEPROM, then
-temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
-bytes in brackets). The temperature is the module's reading; stock `diag`
-prints a made-up one below 20 °C and from 50 °C up
-([rtdrv.md](design/rtdrv.md)).
+`vendor` and `part` as the host reads them (`/proc/lan_sds/dump_eeprom`, the A0h page;
+the 2C3 has neither line), `optics-vendor` and `optics-part` from the optics' own
+EEPROM, then temperature, voltage, bias, TX and RX power (SFF-8472 words, scaled; raw
+bytes in brackets). The temperature is the module's reading; stock `diag` prints a
+made-up one below 20 °C and from 50 °C up ([rtdrv.md](design/rtdrv.md)).
 
 `optics-part` is not the stick's model: on a 2IY3 it reads `DFP-34X-2C2`. The
 model is in [`odi show system`](#odi-show-system).
@@ -687,7 +689,7 @@ ssh root@10.0.2.1 'odi system firmware install --manifest /var/tmp/rootfs.manife
 ```
 image 0.1.0+g411080a1b2c3 (commit 411080a1b2c3), built ..., for dfp-34x-2iy3
 running bank 1; writing bank 0 (mtd4 kernel, mtd5 rootfs)
-rootfs: 1892352 bytes written, md5 <padded md5> (want <padded md5>)
+rootfs: 2080768 bytes written, md5 <padded md5> (want <padded md5>)
 kernel: copied from mtd6, md5 <md5>
 armed: the next boot tries bank 0 once; a power cycle after it returns to bank 1.
 Once it works: odi system firmware install --commit
@@ -865,7 +867,7 @@ Run by the image's `rcS` and `inittab`, not by hand.
 
 | Command | Does |
 |---|---|
-| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host name, host SerDes, RG, laser driver, OMCI driver, host EEPROM, management, switch, OMCI (files, `omci_app`), PON LED, laser pins, SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
+| `odi init` | the boot sequence, one `odi init: <step>` line per step: trial guard, config partition, clock, config (first-boot import, a pending confirm), host name, host SerDes, forwarding engine (`RG` on the 2IY3), laser driver (2IY3), OMCI driver, host EEPROM (2IY3), management, switch, OMCI (files, `omci_app`), laser driver (2C3), PON LED, laser pins, SSH, watchdog. Ends `odi init: done, N failures`; kept in `/var/log/odi-init.log`. Exit 0 when nothing failed, else 1 |
 | `odi daemon [--foreground] [--passes <n>]` | the resident daemon: log ring and remote syslog, NTP, DNS, SNMP, `/metrics`, `br0`'s port, the PON CDR reset, the host SerDes search, `omci_app` supervision (a restart runs it with this boot's reboot keys), PON stall recovery, host link drop, confirm deadlines, re-asserting the management trap and enforced switch settings. Refuses to start while another runs. `--foreground` also prints its lines on stderr; `--passes <n>` runs n passes and exits (tests) |
 | `odi sshd` | execs dropbear: key-only, port `ssh.port`, the host key in `/var/config` |
 | `odi clock save` | saves the time to `/var/config/odi.clock` (the stick has no RTC); `inittab`'s shutdown action |

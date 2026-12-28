@@ -7,22 +7,23 @@
   is the PON-side VID (66 there), never the LAN-side one; 0 (the default) takes
   it from the OLT's rule ([The VID from the OLT](#the-vid-from-the-olt)).
 
-Both rest on patched stock binaries: the untag sets in either mode, the ME 171
-attach and the downstream untag in pvid mode. What the patches do is the
-model's ([2IY3](../models/dfp-34x-2iy3/patches.md#the-vlan-patches)).
+On the 2IY3 both rest on patched stock binaries: the untag sets in either mode, the
+ME 171 attach and the downstream untag in pvid mode
+([The VLAN patches](../models/dfp-34x-2iy3/patches.md#the-vlan-patches)). The 2C3's stock
+files [need none of these](../models/dfp-34x-2c3/patches.md#what-the-2c3-does-not-need).
 
-**What the OLT expects.** In O5 `odi daemon` reads `/proc/omci/l2` (pf_rg
-prints the rules into the kernel log) and keeps the upstream rules for the
-LAN port. `odi show status` and `odi probe` show them; nothing changes:
-`vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66);
-untagged router possible: vlan.mode pvid (vid 66 from the OLT)`. The
-suggestion is only shown for a single translation, and that translation's
-PON VID, once two scans in a row found it, is kept in `odi.pvid` for a later
-switch to pvid mode. The PON VID is the `Ctag VID` of an
-`Assign`, `Copy from 1st tag`, `Copy from 2nd tag` or `Assign from internal
-VID` action (pf_rg prints it after every upstream action); `Transparent`
-shows as `as is`. The layout is as a stick printed it (a `=====` line before
-and after each `Index:`).
+Seen on a stick, here, means on a 2IY3; no 2C3 has had an OLT yet.
+
+**What the OLT expects.** In O5 `odi daemon` reads `/proc/omci/l2` (the OMCI platform
+module, `pf_rg` or `pf_rtk`, prints the rules into the kernel log) and keeps the
+upstream rules for the LAN port. `odi show status` and `odi probe` show them; nothing
+changes: `vlan        auto: OLT expects C-VID 10 on LAN (rule 128 -> PON 66); untagged
+router possible: vlan.mode pvid (vid 66 from the OLT)`. The suggestion is only shown for
+a single translation, and that translation's PON VID, once two scans in a row found it,
+is kept in `odi.pvid` for a later switch to pvid mode. The PON VID is the `Ctag VID` of
+an `Assign`, `Copy from 1st tag`, `Copy from 2nd tag` or `Assign from internal VID`
+action (printed after every upstream action); `Transparent` shows as `as is`. The layout
+is as a stick printed it (a `=====` line before and after each `Index:`).
 
 The dump the daemon asks for is not logged; a change of the rules is, as one
 line. For the full dump in the log (and on `log.targets`), read the file
@@ -54,8 +55,10 @@ read again after 60 s, three times, then at the usual pace, and three in a
 row are reported (`rulesUnread`). If it happens in the middle of a learning
 cycle, the manual PVID goes back on with the VID known before.
 
-The VLAN the OLT moved away from is reported as `oldVlan`: the LAN port stays
-in it until a reboot ([the untag sets](../models/dfp-34x-2iy3/patches.md#the-vlan-patches)).
+The VLAN the OLT moved away from is reported as `oldVlan`: the LAN port stays in it
+until a reboot on the 2IY3 ([the untag
+sets](../models/dfp-34x-2iy3/patches.md#the-vlan-patches)). The 2C3 reports it too, but
+its switch asks for no VLAN membership.
 
 `pvid` mode reports through `ymodVlanVid` ([Events](#the-vid-from-the-olt)
 below).

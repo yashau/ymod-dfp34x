@@ -2,16 +2,16 @@
 
 # yMod
 
-**Custom firmware for ODI/HSGQ DFP-34X-2IY3 GPON SFP ONU sticks**
+**Custom firmware for ODI/HSGQ DFP-34X GPON SFP ONU sticks**
 
-[![CI](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Target: RTL9602C · MIPS](https://img.shields.io/badge/target-RTL9602C%20%C2%B7%20MIPS-informational.svg)](docs/models/dfp-34x-2iy3/README.md)
+[![CI](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashau/ymod-dfp34x/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Target: RTL9602C · MIPS](https://img.shields.io/badge/target-RTL9602C%20%C2%B7%20MIPS-informational.svg)](#supported-hardware)
 
-[Quick start](#quick-start-2iy3) · [`odi` CLI](docs/odi-cli.md) · [`odi.toml`](docs/odi-toml.md) · [Monitoring](docs/monitoring.md) · [Docs](#docs)
+[Quick start](#quick-start) · [`odi` CLI](docs/odi-cli.md) · [`odi.toml`](docs/odi-toml.md) · [Monitoring](docs/monitoring.md) · [Docs](#docs)
 
 </div>
 
 Run the stick in place of an ISP's ONT, with a userland you can read. Per
-stick, yMod keeps the stock kernel and the Realtek OMCI stack (the **stock
+model, yMod keeps the stock kernel and the Realtek OMCI stack (the **stock
 base**) and replaces the rest with one static C program,
 [`odi`](docs/odi-cli.md), configured by one file,
 [`/var/config/odi.toml`](docs/odi-toml.md). The stick is always a bridge: no
@@ -26,17 +26,20 @@ web server, router, DHCP or PPP.
 | Stick | Status | Stock base | Notes |
 |---|---|---|---|
 | [**ODI/HSGQ DFP&#8209;34X&#8209;2IY3**](docs/models/dfp-34x-2iy3/README.md) | ✅&nbsp;supported | <code>V1.1.4&#8209;250620</code> | in use on live Calix AXOS and Huawei OLTs |
+| [**ODI/HSGQ DFP&#8209;34X&#8209;2C3 and 2C2**](docs/models/dfp-34x-2c3/README.md) | 🧪&nbsp;not&nbsp;yet for&nbsp;a&nbsp;live&nbsp;line | <code>V1.0&#8209;220923</code> | boots and is managed on a 2C3; [nothing tested with light](docs/models/dfp-34x-2c3/README.md#status) |
 
-PPPoE is confirmed both with the router tagging VLAN 10
+On the 2IY3, PPPoE is confirmed both with the router tagging VLAN 10
 (`vlan.mode = "auto"`) and with an untagged router (`vlan.mode = "pvid"`).
 
 Sticks in this family differ in hardware and firmware, so an image fits one
 model only. Go by the stick, not the listing: a stick sold as a 2C3 can be a
-2IY3. [How to tell](docs/models/dfp-34x-2iy3/README.md#how-to-tell) before flashing.
+2IY3. How to tell before flashing: [2IY3](docs/models/dfp-34x-2iy3/README.md#how-to-tell),
+[2C3](docs/models/dfp-34x-2c3/README.md#how-to-tell). One `odi.toml` is valid on every
+model.
 
 ## Lighter than stock
 
-The stick has 23 MB of RAM and no swap. Stock fills it with a router that a
+The 2IY3 has 23 MB of RAM and no swap (the 2C3: 27 MB). Stock fills it with a router that a
 bridge never uses, down to less than 2 MB free. Starting anything large can then
 push running programs out of RAM, and the stick can stall while they're **read
 back from flash** ([why](docs/design/rtdrv.md#why-diag-is-so-expensive)). yMod leaves
@@ -51,7 +54,7 @@ the router out, so its programs stay in RAM.
 |---|---|---|
 | **Free RAM** | ⚠️ 1.8 MB | ✅ **7.9 MB** |
 | **Daemons** | ⚠️ 10 | ✅ **3** |
-| **Root filesystem** | ⚠️ 2.5 MB | ✅ **2.0 MB** |
+| **Root filesystem** | ⚠️ 2.5 MB | ✅ **2.1 MB** |
 | **Flash writes** at boot | ⚠️ OMCI files, every time | ✅ **only what changed** |
 
 ## Features
@@ -214,10 +217,12 @@ the router out, so its programs stay in RAM.
 
 </details>
 
-## Quick start (2IY3)
+## Quick start
 
 Full runbook, with expected output and the way back:
-[first-flash.md](docs/models/dfp-34x-2iy3/first-flash.md).
+[2IY3](docs/models/dfp-34x-2iy3/first-flash.md), and
+[what differs on the 2C3](docs/models/dfp-34x-2c3/first-flash.md), which is for trials
+with the fibre out only.
 
 1. **Back up** both banks and the config partition, MD5-checked
    over telnet (`tools/stick-nc.py dump`). The image is built from
@@ -229,6 +234,7 @@ Full runbook, with expected output and the way back:
    in ([SSH keys](docs/odi-toml.md#adding-ssh-keys)).
 
    ```sh
+   export MODEL=dfp-34x-2iy3      # or dfp-34x-2c3
    fw/build-image.sh rN.bin ~/.ssh/id_ed25519.pub rootfs.bin
    ```
 
@@ -283,7 +289,7 @@ odi config apply                       # reboot-class: used from the next boot
 | For | Read |
 |---|---|
 | Using yMod | [odi-cli.md](docs/odi-cli.md), [odi-toml.md](docs/odi-toml.md), [monitoring.md](docs/monitoring.md); every command and key: [odi-reference.md](docs/odi-reference.md) |
-| Your stick | [DFP-34X-2IY3](docs/models/dfp-34x-2iy3/README.md): how to tell it, [first flash](docs/models/dfp-34x-2iy3/first-flash.md) |
+| Your stick | [DFP-34X-2IY3](docs/models/dfp-34x-2iy3/README.md), [DFP-34X-2C3 and 2C2](docs/models/dfp-34x-2c3/README.md): status, how to tell it, first flash |
 | Your network | OLTs: [Calix AXOS](docs/olts/calix-axos.md), [Huawei](docs/olts/huawei.md); routers: [MikroTik](docs/routers/mikrotik.md) |
 | How it works | [the design docs](docs/README.md#how-ymod-works) |
 | Building | [fw/README.md](fw/README.md) |

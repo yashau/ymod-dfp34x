@@ -52,7 +52,7 @@ ZTE OLT, Customized). This is all the mode changes, in stock and in `odi`
 
 | Mode | `OMCI_SW_VER1`, `OMCI_SW_VER2` | `OMCC_VER` |
 |---|---|---|
-| `generic` (0) | U-Boot `sw_version0`, `sw_version1`; a `0` or unset one is the model's stock version (2IY3: `V1.1.4-250620`, what `chk_swver.sh` fills in), never `0` and never odi's version ([decision 30](decisions.md)) | 0x80 |
+| `generic` (0) | U-Boot `sw_version0`, `sw_version1`; a `0` or unset one is the model's stock version (`V1.1.4-250620` on the 2IY3, `V1.0-220923` on the 2C3: what `chk_swver.sh` fills in), never `0` and never odi's version ([decision 30](decisions.md)) | 0x80 |
 | `huawei` (1) | `V1R007C00S001` both | 0x86 |
 | `zte` (2) | `V1.7.1` both | 0xa0 |
 | `custom` (3) | `V1.7.1` both (stock's web UI edits them, but every boot rewrites them) | 0x80 |
@@ -92,7 +92,7 @@ What bypassing loses, and how it's covered:
 | `Init_rg_api`: RG init params (2IY3) | `odi init` sets stock's factory values ([RG init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)) |
 | `Init_rg_api`: storm control (last shared meter at 1000 pps, packet mode, unknown unicast, unknown multicast and broadcast on ports 0–2) | `switch.storm_control` |
 | `Init_RG_ELan`: RG LAN interface (2IY3) | `odi init`, one interface per management address ([RG init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)) |
-| `startup`'s gateway service ports (53, 123, 5060, 67) | `odi init`: 53 and 123, the two `odi` uses |
+| `startup`'s gateway service ports (53, 123, 5060, 67; 2IY3) | `odi init`: 53 and 123, the two `odi` uses |
 | `startup`'s bridge, port mapping, `/proc` writes | `odi init` ([boot.md](boot.md#new-boot-sequence)) |
 | `pondetect`'s CDR reset | `odi` daemon |
 | Fiber Reset (replug 5–6 times → factory defaults) | gone, deliberately |
@@ -166,21 +166,27 @@ of each version against it shows that.
   which passes everything else through and always refuses those writes (the
   OLT's activate and commit fail). Only `odi system firmware install` changes
   banks, and it calls `nv.real` itself.
-- **MIB reset to defaults**: the hsq plugin runs `flash default cs|hs`; the shim
+- **MIB reset to defaults**: the 2IY3's hsq plugin runs `flash default cs|hs`; the shim
   refuses it.
 - **UNI set to bridged**: the PPTP UNI handler runs `brctl delif br0
-  eth0.2` and writes `/proc/rg/hybrid_pptp_portmask`, which cuts
-  management; `odi daemon` adds the port back within a second
-  ([br0's port](management.md#br0s-port)).
+  eth0.2`, which cuts management on the 2IY3; `odi daemon` adds the port back
+  within a second ([br0's port](management.md#br0s-port)). On the 2C3 that port isn't
+  in `br0`.
+- **UNI locked**: on the 2C3 the LAN port's link goes down, and with it management;
+  `odi daemon` puts the port on again within 10 s
+  ([what the OLT can undo](../models/dfp-34x-2c3/management.md#what-the-olt-can-undo)). The
+  2IY3's `pf_rg` ignores the lock.
 - **Reboot**: `omci_app` reboots on the OLT's request and writes
   `/proc/load_reboot`. That's legitimate and stays.
 - **Synchronize time**: stock sets the system clock from the OLT's time,
-  read as UTC; the image's copy never does ([The OLT's time](../models/dfp-34x-2iy3/patches.md)).
+  read as UTC; the image's copy never does ([2IY3](../models/dfp-34x-2iy3/patches.md),
+  [2C3](../models/dfp-34x-2c3/patches.md#the-olts-time)).
 - **Remote command (ONU Remote Debug, ME 158)**: stock `mib_OnuRemoteDbg.so`
   ran the command the OLT sets as root through a shell. The image's copy makes
   that a no-op: the ME stays present and answers the OLT, but runs nothing
-  ([OLT shell hardening](../models/dfp-34x-2iy3/patches.md#olt-shell-hardening)).
-- **Flash write (HSQ Default ME)**: stock `mib_hsq_default.so` ran `flash set`
+  ([2IY3](../models/dfp-34x-2iy3/patches.md#olt-shell-hardening),
+  [2C3](../models/dfp-34x-2c3/patches.md#olt-shell-hardening)).
+- **Flash write (HSQ Default ME, 2IY3)**: stock `mib_hsq_default.so` ran `flash set`
   as root with OLT-supplied identity strings, letting the OLT write the stick's
   flash. The image's copy drops those shell-outs and keeps the plugin's
   `flash get` identity reads

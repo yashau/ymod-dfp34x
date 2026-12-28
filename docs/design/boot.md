@@ -1,7 +1,8 @@
 # Boot
 
-What this replaces is in the model's page ([2IY3](../models/dfp-34x-2iy3/stock-boot.md)).
-What is marked 2IY3 below is that model's own part (`fw/odi/src/board.h`, `datapath.h`).
+How a stock stick boots: [the 2IY3](../models/dfp-34x-2iy3/stock-boot.md). What is marked
+2IY3 or 2C3 below is that model's own part (`fw/odi/src/board.h`, `datapath.h`);
+addresses are the 2IY3's.
 
 ## New boot sequence
 
@@ -63,10 +64,15 @@ In order:
    "change to fiber mode" makes it.
 7. **Banks.** `odi` writes no U-Boot variable at boot. Stock `chk_swver.sh`
    sets `sw_version0/1` to `/etc/version` when both are `0`; `odi`'s `flash`
-   shim answers the model's stock version (2IY3: `V1.1.4-250620`), a constant
+   shim answers the model's stock version (`MODEL_STOCK_VERSION`), a constant
    in `odi`, for a `0` instead (generic OLT mode, decision 30).
-8. **Forwarding engine, laser chip, OMCI driver, host EEPROM.** On the 2IY3 that is RG, in
-   `Init_rg_api`'s order: `/proc/rg/layer2LookupMissFlood2CPU=1`,
+8. **Forwarding engine, laser chip, OMCI driver, host EEPROM.**
+
+   *2C3:* storm control, `insmod omcidrv.ko`, `insmod pf_rtk.ko`, the same in safe mode.
+   The laser chip's setup comes after `omci_app` (step 11), and there is no host EEPROM to
+   set up.
+
+   *2IY3:* RG, in `Init_rg_api`'s order: `/proc/rg/layer2LookupMissFlood2CPU=1`,
    `rtk_rg_initParam_set`, `port_range_used_by_ps=10000 12000`,
    `proc_to_pipe=1`, storm control, the control-packet ACLs. Then stock's
    `rtkbosa.sh`, which sets up the laser chip ([The laser
@@ -85,53 +91,56 @@ In order:
    `runlansds.sh` does: the kernel copies the laser chip's EEPROM for the host
    and goes on reading the chip, so not before the laser step; don't start
    `sfpapp` ([SFP emulation](../models/dfp-34x-2iy3/serdes.md#sfp-emulation)).
-9. **Management.** `br0` with the LAN port (`eth0.2`; the 2C3: `eth0`), MAC
-   from `identity.mac` (`auto`: the stock XML's `ELAN_MAC_ADDR`, else the
-   kernel's), set on the port too before it joins `br0` (down and up around the
-   change), forward delay 0. The port's MAC is what matters: the 2.6.30 kernel's bridge (2IY3 addresses) passes a
-   unicast frame up to `br0` only when its forwarding table has a local entry
-   for the destination (80340e60..80340e80), and it makes local entries from
-   its ports' MACs alone (803401ac, 8033ea40), not from a MAC set on `br0`
-   (8033d548). The driver gives `eth0`, `eth0.2` and the other ports a
-   placeholder MAC (`00:00:00:01:00:0x`), so with the MAC on `br0` alone
-   unicast to it (ping, SSH) is flooded back out of the bridge, never received,
-   while broadcasts are. A refused port MAC counts as an `odi init` failure;
-   the bridge is still made. How stock avoids this is not known (its `startup`
-   sets the MAC on `br0` only, before `addif`, and nothing in the kernel copies
-   it to the port): `ifconfig eth0.2` on the stock bank would show which MAC
-   the port has. Then, on the 2IY3, `0 eth0.2` into
-   `/proc/rtl8686gmac/dev_port_mapping`, an RG LAN interface for each
-   management address, the gateway service ports and the management trap ([RG
-   init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface));
-   `management.address` on `br0`, or on `br0.<vid>` if `management.vlan` is
-   set, and each of `management.extra_addresses` on the untagged alias
-   `br0:<n>`; `0` into `/proc/power_flag`.
-10. **Switch.** The frame size, the learning limit on the LAN port, RG's on the
-    2IY3 (`switch.learning_limit`). The host MAC's force state and ability as
-    the stock bring-up left them go to `/var/run/odi/host-force`, for `host.*`
-    `auto`; then the forced speed, duplex and pause only when a `host.*` key
-    forces them.
+9. **Management.** `br0` with the LAN port (`eth0.2`; the 2C3: `eth0`), MAC from
+   `identity.mac` (`auto`: the stock XML's `ELAN_MAC_ADDR`, else the kernel's), set on
+   the port too before it joins `br0` (down and up around the change), forward delay 0.
+   The port's MAC is what matters: the 2.6.30 kernel's bridge (2IY3 addresses) passes a
+   unicast frame up to `br0` only when its forwarding table has a local entry for the
+   destination (80340e60..80340e80), and it makes local entries from its ports' MACs
+   alone (803401ac, 8033ea40), not from a MAC set on `br0` (8033d548). The driver gives
+   `eth0`, `eth0.2` and the other ports a placeholder MAC (`00:00:00:01:00:0x`), so with
+   the MAC on `br0` alone unicast to it (ping, SSH) is flooded back out of the bridge,
+   never received, while broadcasts are. A refused port MAC counts as an `odi init`
+   failure; the bridge is still made. How stock avoids this is not known (its `startup`
+   sets the MAC on `br0` only, before `addif`, and nothing in the kernel copies it to
+   the port): `ifconfig eth0.2` on the stock bank would show which MAC the port has.
+   Then, on the 2IY3, `0 eth0.2` into `/proc/rtl8686gmac/dev_port_mapping`, an RG LAN
+   interface for each management address, the gateway service ports and the management
+   trap ([RG init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface));
+   on the 2C3, the [switch rules](../models/dfp-34x-2c3/management.md#rules-to-the-cpu)
+   for `br0`'s MAC and for ARP. On both, `management.address` on `br0`, or on
+   `br0.<vid>` if `management.vlan` is set, and each of `management.extra_addresses` on
+   the untagged alias `br0:<n>`; `0` into `/proc/power_flag`.
+10. **Switch.** The frame size, the learning limit on the LAN port
+    (`switch.learning_limit`; RG's on the 2IY3, the switch's on the 2C3). The host MAC's
+    force state and ability as the stock bring-up left them go to
+    `/var/run/odi/host-force`, for `host.*` `auto`; then the forced speed, duplex and
+    pause only when a `host.*` key forces them.
 11. **OMCI.** Write `/var/config/omci_custom_opt.conf` from
     `omci.feature_options` and `/var/config/omci_mib.cfg` as the image's file
     plus the `omci.mib_cfg` lines, only if they differ (the stock copy rewrites
     JFFS2 on every boot), and keep a copy whose `DEBUG_MODE` is non-zero, as
     `runomci.sh` does (`config apply` of an omci key rewrites them the same way,
-    for the next boot); bind-mount the model's patched OMCI files (2IY3:
-    `mib_ExtVlanTagOperCfgData.so` in pvid mode only, `mib_Dot1RateLimiter.so`,
-    `libomci_mib.so` and `omci_app` always); then start `omci_app` with
+    for the next boot); bind-mount the model's patched OMCI files
+    ([2IY3](../models/dfp-34x-2iy3/patches.md), one of them in pvid mode only;
+    [2C3](../models/dfp-34x-2c3/patches.md)); then start `omci_app` with
     arguments rendered from the config (`-t bridge` and `-m disable` always).
-    Safe mode skips the mounts and `omci_app`. Then stock `startup`'s fixed
+    Safe mode skips the mounts and `omci_app`. Then, on the 2C3, [the laser
+    step](../models/dfp-34x-2c3/README.md#the-laser-step) (not in safe mode; the 60 s
+    and the watchdog as in step 8). Then stock `startup`'s fixed
     writes, in its order: the PON LED spec ([decision 29](decisions.md)), the
-    two laser pins ([decision 17](decisions.md)), and unknown IPv4 multicast
-    flooding on ports 2 and 0 ([decision 28](decisions.md)). Unknown IPv6
-    multicast stays dropped, as RG's init sets it and stock leaves it.
+    two laser pins ([decision 17](decisions.md)), and the flooding of unknown
+    multicast ([decision 28](decisions.md)). On the 2IY3 that is IPv4 from ports 2 and 0,
+    and IPv6 stays dropped, as RG's init sets it and stock leaves it. On the 2C3 it is
+    IPv4 and IPv6 from the PON, with the IGMP and MLD traps off and the CPU port out of
+    the flood.
 12. **SSH.** The keys baked into the image (`/etc/odi/authorized_keys`)
     followed by `ssh.authorized_keys` go to `/var/run/odi/authorized_keys`,
     which the image links as root's `authorized_keys`. The ed25519 host key
     in `/var/config` is generated on first boot (`dropbearkey`).
 13. **Watchdog.** `1` into `/proc/watchdog/watchdog_flag`, as stock, or `0`
     when `system.watchdog` is off. It is the last step, after the trial
-    guard is armed: the 2IY3's kernel neither kicks nor stops the hardware
+    guard is armed: the kernel neither kicks nor stops the hardware
     watchdog before the first write (on a trial boot, the laser step's), so
     whatever hangs earlier is ended by the one U-Boot arms for a trial boot. `1` starts the kernel thread that
     kicks it (every 5 s; 8000a5b0). `0` stops the thread and clears the
@@ -177,8 +186,8 @@ cat /var/log/odi-init.log
 | `/bin/nv.real` | the stock `nv` |
 | `/bin/dropbear`, `/bin/dropbearkey` | what `odi sshd` and `odi init` run |
 | `/usr/libexec/sftp-server`, `/bin/scp` | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem; dropbear's `scp`, for legacy `scp -O` ([SSH file transfer](ssh.md#ssh-file-transfer)) |
-| `/lib/modules/omcidrv.ko`, `pf_rg.ko` | loaded by `odi init` (2IY3) |
-| `/lib/odi/` | the patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](../models/dfp-34x-2iy3/patches.md)) |
+| `/lib/modules/omcidrv.ko`, `pf_rg.ko` (2C3: `pf_rtk.ko`) | loaded by `odi init` |
+| `/lib/odi/` | the patched copies `odi init` bind-mounts over the stock files ([Patched stock binaries](image.md#patched-stock-binaries)) |
 | `/etc/omci_mib.cfg`, `/etc/omci_custom_opt.conf` | stock's; `odi init` writes `/var/config/omci_mib.cfg` as the first plus `omci.mib_cfg`, and `omci_custom_opt.conf` from `omci.feature_options` (stock's two lines by default) |
 | `/etc/scripts/fwu_starter.sh` | refuses an OLT software download ([OMCI hazards](omci.md#omci-hazards)) |
 | `/etc/version` | the stock release odi is built on; its first word is the "stock base" in sysDescr, `ymodStockBase` and the `stock_base` metrics label |

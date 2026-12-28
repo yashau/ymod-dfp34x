@@ -147,7 +147,7 @@ How the LAN (host) port's traffic maps to the OLT's service VLAN. `reboot`.
 | `mode` | Router | Use |
 |---|---|---|
 | `auto` (default) | tags the LAN-side VID the OLT's rules expect (10 on the Calix line) | any ISP, any number of VLANs; as stock |
-| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID (66 on the Calix line), never the LAN-side one; 0 (the default): the VID of the OLT's own rule. On the 2IY3 it uses the [ME 171 attach patch](models/dfp-34x-2iy3/patches.md#the-vlan-patches), which turns off the OLT's VLAN translation for the port |
+| `pvid` | untagged | single-VLAN service only. `vid` = the **PON-side** VID (66 on the Calix line), never the LAN-side one; 0 (the default): the VID of the OLT's own rule. It turns off the OLT's VLAN translation for the port: on the 2IY3 with the [ME 171 attach patch](models/dfp-34x-2iy3/patches.md#the-vlan-patches), on the 2C3 stock never attaches it |
 
 In `pvid` mode `omci_app` only builds the LAN port's rule when `vid` is the
 VID of the OLT's own rule (its ME 84 VLAN filter); any other VID leaves the
@@ -173,9 +173,9 @@ says which VID is in use and where it came from. In `auto` mode the `vlan`
 line shows what the OLT expects, and the PON VID of a single translation is
 kept in `odi.pvid` so a switch to `pvid` starts with it.
 
-`priority` is the 802.1p priority in `pvid` mode. Downstream, the rule
-`pf_rg` builds matches `vid` with the p-bit `priority` (its `TagPri`) and
-removes the tag; frames with another p-bit miss it and leave untagged
+`priority` is the 802.1p priority in `pvid` mode. Downstream, the rule built for the
+port matches `vid` with the p-bit `priority` (its `TagPri`) and
+removes the tag; on the 2IY3 frames with another p-bit miss it and leave untagged
 through the VLAN's untag set. `vid`
 must be 0 in `auto` mode.
 
@@ -197,8 +197,8 @@ The SFP edge towards the host (router).
 2.5G (4, 5, 6) is untested on real hardware. GPON's upstream is about
 1.24 Gbit/s, so a 2.5G host should shape its upstream to that.
 
-What each mode is depends on the model:
-[2IY3](models/dfp-34x-2iy3/serdes.md#serdes-modes-lan_sds_mode).
+What each mode is: [serdes.md](models/dfp-34x-2iy3/serdes.md#serdes-modes-lan_sds_mode),
+the same on both models.
 
 ```toml
 [host]
@@ -207,11 +207,12 @@ sds_try_2g5 = 0                   # a 1G host: no 2.5G try at boot
 
 ## [management]
 
-The stick's own IP on `br0`. All `live` but `vlan`, which is `reboot`
-([why](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)); address, VLAN and
-extra addresses need `--confirm`. To change both the address and the VLAN,
-do the address first (apply, confirm, `odi config save`: an unsaved one is
-lost at the reboot), then the VLAN, confirmed after the reboot.
+The stick's own IP on `br0`. All `live` but `vlan`, which is `reboot` on every model
+([the 2IY3's RG needs
+it](models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)); address, VLAN and
+extra addresses need `--confirm`. To change both the address and the VLAN, do the
+address first (apply, confirm, `odi config save`: an unsaved one is lost at the reboot),
+then the VLAN, confirmed after the reboot.
 
 | Key | Note |
 |---|---|
@@ -294,21 +295,21 @@ the learning limit needs `--confirm`.
 | `storm_control.ports` | ingress ports: `lan`, `pon` |
 | `enforce_storm_control` | `odi daemon` re-asserts storm control every 10 s when OMCI changes it. The Calix 0-kbps meter no longer needs it: the patched rate limiter uses the OLT's PIR ([calix-axos.md](olts/calix-axos.md#storm-control)) |
 | `max_frame` | max frame length (1518..16383). The chip has two lengths: the PON port's, and one every other port shares, so this also sets port 1's and the CPU port's |
-| `learning_limit` | MACs learnt on the LAN port (0 = no limit); frames from new MACs beyond it are dropped. Setting it clears the MACs learnt on the port |
+| `learning_limit` | MACs learnt on the LAN port (0 = no limit); frames from new MACs beyond it are dropped. The 2C3 takes 1088 at most and sets that for a larger one. On the 2IY3 setting it clears the MACs learnt on the port |
 | `enforce_mac_table` | `odi daemon` re-asserts `learning_limit` every 10 s when the OLT's MAC learning depth changes it |
 
 Storm control uses one shared meter per distinct rate (at most four), from
 meter 13 down to 10: for each the mode, then the rate (the switch scales the
 rate by the mode it has at that moment, rate >> 3 in bit mode, so kbps limits
 act in steps of 8 kbps), then each port's meter index and enable. Not the
-global `stormControlEnable`: a no-op on the RTL9602C. The meter map: 15 is
-pf_rg's (its own storm and rate-limiter meters; OMCI's other meters count up
-from 0), 14 the DHCPv6 control-packet ACLs' (`rtk_rg_shareMeter_set(14, 80,
-1)`, as stock), 13..10 storm control's. Stock's `Init_rg_api` put its storm
-meter on the last one, 15, which pf_rg also uses.
+global `stormControlEnable`: a no-op on the RTL9602C. Meter 15 is the OMCI
+platform module's (`pf_rg`, `pf_rtk`), OMCI's other meters count up from 0, and on the
+2IY3 14 is the DHCPv6 control-packet ACLs' (`rtk_rg_shareMeter_set(14, 80, 1)`, as
+stock). On the 2C3 a MIB reset from the OLT zeroes meters 0 to 14, and `odi daemon` puts
+storm control's back within 10 s, whatever `enforce_storm_control` says.
 
 On the 2IY3 RG learns the LAN port's MACs in software, and ages and flushes
-them itself: odi leaves the switch's own learning, ageing and flush alone, and
+them itself; on the 2C3 the switch does. odi sets the limit alone, and
 MAC ageing is the OLT's (OMCI's MAC bridge profile).
 
 ```toml
