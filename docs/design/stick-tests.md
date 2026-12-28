@@ -1,7 +1,8 @@
 # Stick tests
 
 What any model needs; the tests of one model only are in its page
-([2IY3](../models/dfp-34x-2iy3/stick-tests.md)).
+([2IY3](../models/dfp-34x-2iy3/stick-tests.md),
+[2C3](../models/dfp-34x-2c3/stick-tests.md)).
 
 ## Verify on a stick
 
@@ -15,11 +16,10 @@ own step-by-step procedure in [Testing on a stick](#testing-on-a-stick).
 | How much RAM the dropped daemons really use (stock bank) | `for p in $(pidof configd systemd boa udhcpd dnsmasq spppd sfpapp pondetect inetd omci_app); do grep -E 'Name\|VmRSS\|VmData' /proc/$p/status; done` |
 | Squashfs block cache share of the slab (yMod's 128 KiB blocks against stock's 256 KiB) | `grep -E 'MemFree\|Slab\|SUnreclaim' /proc/meminfo; cat /proc/slabinfo` on each bank |
 | RTDRV sockopt layouts ([rtdrv.md](rtdrv.md)) | `odi probe`, step by step in [Testing on a stick](#testing-on-a-stick) |
-| eth0.2 back in br0 restores management after OMCI's `delif` ([br0's port](management.md#br0s-port)) | a fibre trial: `odi log \| grep br0` for the re-add line and its uptime, the ping gap around it, `odi probe`'s `pin br0 port` line |
+| 2IY3: eth0.2 back in br0 restores management after OMCI's `delif` ([br0's port](management.md#br0s-port)) | a fibre trial: `odi log \| grep br0` for the re-add line and its uptime, the ping gap around it, `odi probe`'s `pin br0 port` line |
 | `odi daemon`'s resident size | `grep -E 'VmRSS\|RssAnon' /proc/$(cat /var/run/odi/daemon.pid)/status` |
 | `rtk_port_adminEnable_set(0, 0)` takes the SFP host link down as the host sees it | [Testing on a stick](#snmp-traps-and-the-host-link-drop) |
 | `omci_app` reaches O5 without `rtk_tr142.ko` and with `-m disable` | `odi show pon` |
-| TX too long and TX mismatch, raised when `omci_app` restarts in O5, are real bursts out of their grant or only a state the driver keeps until the PON is deactivated ([Events](../monitoring.md#events)) | `diag gpon get alarm-status` and `diag gpon get rogue-sd-cnt` (are the counts still climbing?) before and after such an apply; the same after a clean boot with that config |
 | What `omci_app` runs through `flash` | `flash` replaced by a logging wrapper on a test image, then a full OMCI provisioning |
 | Which `/proc/omci/*` entries `read()` returns data from | `for f in /proc/omci/*; do echo "== $f"; cat $f; done` |
 | Management works without `/proc/rtl8686gmac/dev_port_mapping` being re-written after `omci_app` (which also writes it) | `cat /proc/rtl8686gmac/dev_port_mapping` after O5 |
@@ -32,11 +32,11 @@ changes the stick: `odi probe` and `odi show` only call `getsockopt` and read
 files. Don't run any other `odi` command, and don't use `show counters
 --clear`.
 
-**Before you start.** Read [AGENTS.md](../../AGENTS.md#talking-to-the-stick)
-"Talking to the stick": wrap every call in `timeout`, give `diag` a full
+**Before you start.** Read [AGENTS.md](../../AGENTS.md#talking-to-a-stick)
+"Talking to a stick": wrap every call in `timeout`, give `diag` a full
 command line. yMod ships no `diag`: copy the stock `bin/diag` (1,933,684 bytes
-on the 2IY3, from the stock rootfs dump) to `/var/tmp`, in RAM. It runs from
-there with the libraries yMod already ships.
+on the 2IY3, from that model's own stock rootfs dump) to `/var/tmp`, in RAM. It runs
+from there with the libraries yMod already ships.
 
 ```sh
 scp diag root@<stick>:/var/tmp/
@@ -95,6 +95,7 @@ what `odi` decodes.
 | `shareMeter_get`, `shareMeterMode_get`, `shareMeterBucket_get` | `diag meter get entry <N>` | same rate, unit and burst size (`bucket`) for the meter shown |
 | `stormControlPortEnable_get`, `MeterIdx_get` | `diag storm-control get <type> port 0` (and `port 2`; type `broadcast`, `multicast`, `unknown-unicast`, `unknown-multicast`) | same enable state and meter index |
 | `rg_*` | 2IY3 only: [its page](../models/dfp-34x-2iy3/stick-tests.md#the-rg-blocks-of-odi-probe) | |
+| `acl template`, `acl selectors`, `flood ports`, `trap acl` | 2C3 only: [its page](../models/dfp-34x-2c3/stick-tests.md#odi-probe) | |
 | U-Boot environment | `nv getenv sw_active`; `nv getenv sw_commit` | the same two values `odi` printed |
 
 **What a mismatch means.** Write down the block, its `raw` line and `diag`'s
@@ -473,14 +474,15 @@ at all is the evidence for the unverified PON reset.
 Needs the new firmware and SSH on the management address, from a host in
 the router's LAN (with an address free there, e.g. `<router-lan>.250/24`).
 
-**1. Set.** `odi set management.extra_addresses <router-lan>.250/24; odi config
-apply --confirm 5m`. Expected: `ip addr show br0` lists the address with the
-label `br0:0`. Then `odi config confirm`, `odi config save` and reboot: on the
-2IY3 RG learns the address at boot only ([RG
-init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)).
-Expected after the reboot: `odi probe` shows an `rtk_rg_intfInfo_find` block
-for it, and the router's LAN reaches it (`ping`, SSH to it). Whether it already
-answers before the reboot is worth noting.
+**1. Set.** `odi set management.extra_addresses <router-lan>.250/24; odi config apply
+--confirm 5m`. Expected: `ip addr show br0` lists the address with the label `br0:0`.
+Then `odi config confirm`, `odi config save` and reboot: on the 2IY3 RG learns the
+address at boot only ([RG
+init](../models/dfp-34x-2iy3/management.md#rg-init-and-the-lan-interface)). Expected
+after the reboot: `odi probe` shows an `rtk_rg_intfInfo_find` block (2IY3) or a `trap
+acl N ARP for` line (2C3) for it, and the router's LAN reaches it (`ping`, SSH to it).
+Whether it already answers before the reboot is worth noting; on the 2C3 its rule is
+there at once.
 
 **2. Roll back.** `odi unset management.extra_addresses; odi config apply
 --confirm 2m`, then do not confirm. Expected: the address is gone at once,
