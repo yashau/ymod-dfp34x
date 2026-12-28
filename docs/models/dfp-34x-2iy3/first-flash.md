@@ -493,7 +493,7 @@ output to a file (names in brackets). Mask identities before sending.
    VLAN: `odi show status`'s `vlan` line shows what the OLT expects on the
    LAN side. With `vlan.mode = "auto"` the router tags that VLAN. For an
    untagged router on a single-VLAN service, set `vlan.mode = "pvid"` and
-   `vlan.vid` to the PON-side VID the line names (`-> PON 66`), never the
+   `vlan.vid` to the PON-side VID the line names (`-> PON 91`), never the
    LAN-side one ([odi-toml.md](../../odi-toml.md#vlan)).
 
    **The PON must reach O5.** It is the check that `odi init` clears the
@@ -791,8 +791,8 @@ image, byte for byte. Write and boot it as in stages 5 and 6.
 - The bridge-mode reads, the same as at the end of `odi probe`'s output and
   `odi debug-probe switch`: the PVID of the LAN and CPU ports from the switch
   and from RG and whether VLANs are on (`pvid lan=1 cpu=1 rg-lan=1 rg-cpu=1
-  vlan-function=1`); for VLANs 4009, 4001, 66 and the LAN PVID, the
-  member and untagged ports and FID in the switch and in RG (`vlan 4009
+  vlan-function=1`); for VLANs 4009, 4001, the OLT's (`odi.pvid`) and the
+  LAN PVID, the member and untagged ports and FID in the switch and in RG (`vlan 4009
   member=9 untag=0 fid=1 rg ivl=0 member=9 untag=0`, port masks);
   `br0`'s MAC in the L2 table, looked up in the FID of the LAN PVID and of
   VLAN 4009, where RG keeps it (`l2 br0 vid 1 fid 1: port=3 flags=0x4

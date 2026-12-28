@@ -302,7 +302,7 @@ has 'no changes' "$T/out"
 # -- a next-boot change under --confirm: a rollback takes it off the
 # reboot list and leaves what waited before
 run 0 set vlan.mode pvid
-run 0 set vlan.vid 66
+run 0 set vlan.vid 91
 run 0 config apply --confirm 5m
 run 0 show status
 has '^reboot      needed for: identity.gpon_sn vlan.mode vlan.vid $' "$T/out"
@@ -646,7 +646,9 @@ has '^alarms      SD$' "$T/out"
 has '^rogue sd    0 too long, 0 mismatch (watched: Input/output error)$' "$T/out"
 run 0 show status
 lacks '^eqd' "$T/out"
+echo 91 >"$T/cfg/odi.pvid"
 run 0 probe
+rm -f "$T/cfg/odi.pvid"
 has 'value state=5' "$T/out"
 if rg; then max=2048; else max=1088; fi
 has "shared meters=16 (@0xb4) learning max=$max (@0x160)" "$T/out"
@@ -669,7 +671,7 @@ if rg; then
 	has 'value limit=-1 (@0x0, -1 none) action=2 (@0x4, 2 drop)' "$T/out"
 	has 'rtk_rg_portBasedCVlanId_get(port 3)  get opt 13301 len 8: ok' "$T/out"
 	has 'rtk_rg_aclFilterAndQos_find(index 0 @0x1a0)  get opt 13251 len 424: ok' "$T/out"
-	has '^vlan 66 member=9 ' "$T/out"
+	has '^vlan 91 member=9 ' "$T/out"
 	has '^rg-storm 1 valid=1 port=3 type=3 meter=30$' "$T/out"
 	# RG decoded as odi init sets it (the fake answers stock's values), with
 	# the diag commands that read the same on yMod
