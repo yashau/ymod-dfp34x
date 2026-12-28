@@ -1,11 +1,10 @@
 # Patched stock binaries (2C3)
 
-The 2C3 is not supported: its image is untested on hardware
-([What differs between models](../../design/models.md)). These are the
-patches for its stock files (`V1.0-220923`), proven against them by the same
-checks as [the 2IY3's](../dfp-34x-2iy3/patches.md)
+The patches for the 2C3's stock files (`V1.0-220923`), proven against them by the
+same checks as [the 2IY3's](../dfp-34x-2iy3/patches.md)
 ([how they are applied and checked](../../design/image.md#patched-stock-binaries)).
-None has run on a stick.
+On a stick `omci_app` runs with all four; what they change needs an OLT, so it is
+[untested](README.md#status).
 
 | Patch | File | What | When |
 |---|---|---|---|

@@ -11,9 +11,18 @@
 
 ## Stick models
 
-| Model | Start with |
-|---|---|
-| [DFP-34X-2IY3](models/dfp-34x-2iy3/README.md) | [how to tell it](models/dfp-34x-2iy3/README.md#how-to-tell), [first flash](models/dfp-34x-2iy3/first-flash.md) |
+| | [DFP-34X-2IY3](models/dfp-34x-2iy3/README.md) | [DFP-34X-2C3 and 2C2](models/dfp-34x-2c3/README.md) |
+|---|---|---|
+| Status | supported | [not yet for a live line](models/dfp-34x-2c3/README.md#status) |
+| Which stick is it | [how to tell](models/dfp-34x-2iy3/README.md#how-to-tell) | [how to tell](models/dfp-34x-2c3/README.md#how-to-tell) |
+| From stock to yMod and back, debug image | [first-flash.md](models/dfp-34x-2iy3/first-flash.md) | [first-flash.md](models/dfp-34x-2c3/first-flash.md), what differs |
+| Forwarding engine, management | [management.md](models/dfp-34x-2iy3/management.md) | [management.md](models/dfp-34x-2c3/management.md) |
+| Patched stock binaries | [patches.md](models/dfp-34x-2iy3/patches.md) | [patches.md](models/dfp-34x-2c3/patches.md) |
+| Tests on the stick | [stick-tests.md](models/dfp-34x-2iy3/stick-tests.md) | [stick-tests.md](models/dfp-34x-2c3/stick-tests.md) |
+| SerDes modes, SFP emulation | [serdes.md](models/dfp-34x-2iy3/serdes.md) | [the same modes](design/models.md#serdes-modes) |
+| Files kept and dropped, sizes, RAM | [image.md](models/dfp-34x-2iy3/image.md) | [README.md](models/dfp-34x-2c3/README.md#image-and-ram) |
+| How stock boots, the laser chip | [stock-boot.md](models/dfp-34x-2iy3/stock-boot.md) | [the laser step](models/dfp-34x-2c3/README.md#the-laser-step) |
+| RTDRV calls as the kernel takes them | [kernel.md](models/dfp-34x-2iy3/kernel.md) | |
 
 ## The network side
 
@@ -40,8 +49,6 @@ On every model; what one stick does differently is in its page.
 | [design/rtdrv.md](design/rtdrv.md) | RTDRV sockopt calls and `/proc` interfaces in place of `diag` |
 | [design/coverage.md](design/coverage.md) | which stock settings and functions `odi.toml` covers |
 | [design/models.md](design/models.md) | what differs between stick models |
-| [models/dfp-34x-2c3/patches.md](models/dfp-34x-2c3/patches.md) | the byte patches for the DFP-34X-2C3, which is not supported |
-| [models/dfp-34x-2c3/management.md](models/dfp-34x-2c3/management.md) | the same stick: what brings management to its CPU, and what the OLT can undo |
 | [design/decisions.md](design/decisions.md) | the owner's decisions |
 | [design/stick-tests.md](design/stick-tests.md) | what only a stick can settle, and how to test on one |
 | [fw/README.md](../fw/README.md) | building, versioning, checks, image assembly, adding a model |
