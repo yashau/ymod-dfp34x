@@ -29,7 +29,7 @@ The commands, over stock's telnet: [first-flash.md, Look](first-flash.md#1-look)
 
 | | Stock | yMod |
 |---|---|---|
-| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 2,076,672 bytes, 496 KB free ([sizes](image.md#image-size)) |
+| Rootfs image (LZMA squashfs) | 2,538,400 bytes, 33 KB free | 2,080,768 bytes, 492 KB free ([sizes](image.md#image-size)) |
 | Resident processes | configd, omci_app, pondetect, sfpapp, systemd, spppd, boa, udhcpd, dnsmasq, inetd, login | omci_app, dropbear, `odi` daemon, init, console shell |
 | Settings | `lastgood.xml` + `lastgood_hs.xml`, read through configd | `/var/config/odi.toml` |
 | Hardware access from tools | `diag` (1.9 MB) + `librtk.so` (1 MB) per call | direct `getsockopt`/`setsockopt` and `/proc` from a static `odi` |
@@ -40,7 +40,7 @@ The commands, over stock's telnet: [first-flash.md, Look](first-flash.md#1-look)
 |---|---|
 | [first-flash.md](first-flash.md) | runbook: first flash, trial boot, commit, going back, debug image |
 | [management.md](management.md) | RG, the forwarding engine: its init, ACLs, LAN interfaces, the management trap |
-| [patches.md](patches.md) | the five patched stock binaries: VLAN, rate limits, the OLT's time |
+| [patches.md](patches.md) | the seven patched stock binaries: VLAN, rate limits, the OLT's time, OLT shell hardening |
 | [serdes.md](serdes.md) | `LAN_SDS_MODE` values, the port's force registers, SFP emulation |
 | [image.md](image.md) | files kept and dropped, sizes, RAM |
 | [stock-boot.md](stock-boot.md) | how stock boots, and what each stock process is for |

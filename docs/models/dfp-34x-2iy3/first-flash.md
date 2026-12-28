@@ -1,11 +1,11 @@
 # First flash of yMod (2IY3)
 
-A runbook for putting yMod ([README](../../../README.md), [docs](../../README.md))
-on a DFP-34X-2IY3 for the first time, testing it, and keeping it or going
-back. It is written for someone with the stick, this repository and no other
-context. Work through it in order; each step says what you should see. When
-something differs, stop, keep the output and report it: don't improvise a fix
-on the stick.
+A runbook for putting yMod ([README](../../../README.md), [docs](../../README.md)) on a
+DFP-34X-2IY3 for the first time, testing it, and keeping it or going back. On a 2C3 the
+way is the same but for [these differences](../dfp-34x-2c3/first-flash.md): read them
+first. It is written for someone with the stick, this repository and no other context.
+Work through it in order; each step says what you should see. When something differs,
+stop, keep the output and report it: don't improvise a fix on the stick.
 
 The order goes from no risk to some:
 
@@ -123,7 +123,7 @@ the bridge.
 
 Expected: `/proc/cmdline` contains `root=31:5` (bank 0 is running) or
 `root=31:7` (bank 1), and `/proc/mtd` lists these partitions with these
-sizes (the 2IY3 layout; the erase-size column doesn't matter; stop if a name,
+sizes (the 2C3 has the same; the erase-size column doesn't matter; stop if a name,
 number or size differs):
 
 | Line starts | Size (hex) | Name |
@@ -135,7 +135,7 @@ number or size differs):
 | `mtd7:` | `00274000` | `"r1"` |
 
 Then make sure it is a 2IY3, whatever it was sold as; a 2C3 has the same
-partitions and needs a different laser driver:
+partitions but another kernel and forwarding engine:
 
 ```sh
 old 'ls -d /proc/rg; grep MemTotal /proc/meminfo'
@@ -145,7 +145,8 @@ The name in the SFP's EEPROM, which a router shows as the part number, doesn't
 help: a 2IY3 calls itself `DFP-34X-2C2` there.
 
 Expected: `/proc/rg` exists and `MemTotal` is 23296 kB. A 2C3 has no
-`/proc/rg` and 27528 kB: stop, this image is not for it. Stop too if
+`/proc/rg` and 27528 kB: go on with [its page](../dfp-34x-2c3/first-flash.md), as a
+2IY3's image is not for it. Stop if
 `/etc/version` does not start with `V1.1.4-250620`, the only stock version yMod has been
 built on and tested with.
 
@@ -210,6 +211,7 @@ Build `fw/out/odi` (and BusyBox and dropbear; the first run builds the
 toolchain image):
 
 ```sh
+export MODEL=dfp-34x-2iy3      # for every build below
 (cd $REPO && fw/build.sh) 2>&1 | tail -5
 ```
 
@@ -254,24 +256,24 @@ fw/build-image.sh ~/first-flash/backup/rN.bin ~/.ssh/id_ed25519.pub ~/first-flas
 The keys file must hold ssh-ed25519 keys only: dropbear is built without RSA
 and ECDSA, and the build stops at once on any other key type.
 
-Expected (for a stock `V1.1.4` dump at main `24d049b`; the sizes and
-counts move with the commit, and the MD5 is your own):
+Expected (the sizes and counts move with the commit, and the MD5 is your own):
 
 ```
-rootfs: 1929216 bytes, partition 2572288, 643072 free
+rootfs: 2080768 bytes, partition 2572288, 491520 free
 size of each part packed alone (LZMA, 128 KiB blocks):
-  vendor keep set (lib, OMCI, etc)     999424
+  vendor keep set (lib, OMCI, etc)    1056768
+  vendor laser tools                   110592
   busybox                              331776
   dropbearmulti                        155648
   sftp-server                           65536
-  odi                                  167936
+  odi                                  204800
   yash (with libtinfo)                 204800
   yash completion (/usr/share/yash)     12288
   fw/image/root + keys                   4096
 expected padded md5: <32 hex digits>
 manifest: /img/rootfs.bin.manifest
-check-image: 352 entries, tree in /img/rootfs.bin.tree
-check-image: ok (5 audited binaries, 130 vendor ELFs from the keep list, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
+check-image: 361 entries, tree in /img/rootfs.bin.tree
+check-image: ok (5 audited binaries, 135 vendor ELFs from the keep list, 1 empty libmib, all NEEDED present, manifest verified, root's shells /bin/yash /bin/sh and the console's /bin/sh run, sftp-server at /usr/libexec/sftp-server, scp)
 ```
 
 Next to `rootfs.bin` the build writes `rootfs.bin.manifest`: the device, the

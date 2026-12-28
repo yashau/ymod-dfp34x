@@ -91,4 +91,6 @@ registers at 0x55:
 
 `odi init` runs the same script, from the same files, at the same point: after
 RG's init, before `omcidrv.ko` ([step 8](../../design/boot.md#new-boot-sequence)).
-The step has not run on a stick yet, with any of these chips.
+On a stick it has run for a GN25L95 with its settings in place, which it leaves as it
+is: O5 and the optics are as before, after a power cut too. The other chips are untested.
+The `md5sum` and `cat` lines about a missing `rtkbosa_k` file in the log are normal.

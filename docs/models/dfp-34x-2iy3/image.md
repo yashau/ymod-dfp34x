@@ -23,7 +23,8 @@ image](../../design/image.md).
 | new: `lib/odi/libomci_mib.so` | 239,468 | the stock library, the same for the meters' second writer and the pvid downstream untag ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/pf_rg.ko` | 163,208 | the stock `pf_rg.ko` with its VLAN untag sets written ([Patched stock binaries](patches.md)) |
 | new: `lib/odi/omci_app` | 134,808 | the stock `omci_app` with 8 bytes patched: the OLT's Synchronize time never sets the clock ([Patched stock binaries](patches.md)) |
-| new: `bin/odi` | 524,664 | CLI, init helper, daemon, `flash`, `nv` and `mib` shims |
+| new: `lib/odi/mib_OnuRemoteDbg.so`, `lib/odi/mib_hsq_default.so` | 21,535 + 21,532 | the stock plugins without the shell the OLT could use ([OLT shell hardening](patches.md#olt-shell-hardening)) |
+| new: `bin/odi` | 532,244 | CLI, init helper, daemon, `flash`, `nv` and `mib` shims |
 | new: `lib/libmib.so.0` | 1,144 | an empty library: `rtkbosa` is linked against the vendor's `libmib` and uses nothing in it; `fw/scripts/check-image.sh` refuses one with code or symbols |
 | new: `bin/dropbearmulti` | 386,624 | key-only SSH, ed25519 only ([`[ssh]`](../../odi-toml.md#ssh)); `scp` for legacy `scp -O` |
 | new: `usr/libexec/sftp-server` | 163,308 | OpenSSH's `sftp-server`, dropbear's `sftp` subsystem ([SSH file transfer](../../design/ssh.md#ssh-file-transfer)) |
@@ -62,7 +63,7 @@ Partition: 2,572,288 bytes. The trial tree left about 1.5 MB free at 256 KiB
 blocks.
 
 The image `fw/build-image.sh` builds from a stock `r1` dump (128 KiB
-blocks, one ed25519 key) measures **2,076,672 bytes, 495,616 free** (19 %
+blocks, one ed25519 key) measures **2,080,768 bytes, 491,520 free** (19 %
 of the partition), and the debug image 2,101,248 bytes, 471,040 free. Each
 part packed on its own (LZMA, 128 KiB blocks; the build log prints these):
 
@@ -73,7 +74,7 @@ part packed on its own (LZMA, 128 KiB blocks; the build log prints these):
 | `busybox` (826,988 uncompressed) | 331,776 |
 | `dropbearmulti` (386,624) | 155,648 |
 | `sftp-server` (163,308) | 65,536 |
-| `odi` (524,664) | 204,800 |
+| `odi` (532,244) | 204,800 |
 | `yash` with `libtinfo` (583,088; [Login shell](../../design/ssh.md)) | 204,800 |
 | yash's completion scripts, `/usr/share/yash` (9 files, 57,608) | 12,288 |
 | `fw/image/root` + keys | 4,096 |
@@ -97,11 +98,13 @@ before heap and stack:
 | `systemd` | 173 KB | — |
 | `sfpapp`, `pondetect` | 164 KB each | — |
 | `inetd` | 21 KB | — |
-| `odi daemon` (static musl, measured on the host build: see [odi daemon](../../design/daemon.md)) | | about 130 KB anonymous with the SNMP agent, plus the 16 KB log ring; the 431 KB binary shared with page cache |
-| `dropbear` (static musl) | | tens of KB |
+| `odi daemon` (static musl) | | about 600 KB resident on a stick, most of it text shared with the page cache |
+| `dropbear` (static musl) | | about 260 KB resident on a stick, the same |
 
 Every process linked to `librtk.so` carries its 115 KB writable segment,
 because the loader fills its 2,700-entry GOT and applies 2,500 data
 relocations across it. The dropped daemons account for about 1.7 MB of writable mappings plus their heaps, stacks
-and configd's shared memory, against 1 MB free today. The real figure is
-`VmRSS`/`VmData` per process on a live stick ([Verify](../../design/stick-tests.md#verify-on-a-stick)).
+and configd's shared memory.
+
+In service `MemFree` is 1.0 to 1.8 MB on stock and 7.4 to 7.9 MB on yMod, steady over a
+day. The kernel takes part in that: stock's unreclaimable slab is 4 MB larger.
