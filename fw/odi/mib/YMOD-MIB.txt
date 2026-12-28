@@ -11,7 +11,7 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 ymodMIB MODULE-IDENTITY
-    LAST-UPDATED "202612272116Z"
+    LAST-UPDATED "202612281818Z"
     ORGANIZATION "ymod-dfp34x"
     CONTACT-INFO
         "https://github.com/yashau/ymod-dfp34x"
@@ -29,7 +29,7 @@ ymodMIB MODULE-IDENTITY
 
         What proves each value read through the Realtek RTDRV interface
         is in docs/design/rtdrv.md."
-    REVISION "202612272116Z"
+    REVISION "202612281818Z"
     DESCRIPTION
         "First version."
     ::= { enterprises 1187710599 }
@@ -122,7 +122,9 @@ ymodGponAlarmTxTooLong OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Transmitter on too long (a rogue-ONU symptom). Alarm type 6."
+        "Transmitter on too long (a rogue-ONU symptom): a burst was
+        counted since the stick started. No instance while there was
+        none and the PON MAC does not watch for them."
     ::= { ymodGpon 9 }
 
 ymodGponAlarmTxMismatch OBJECT-TYPE
@@ -130,7 +132,8 @@ ymodGponAlarmTxMismatch OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "Transmitter mismatch. Alarm type 7."
+        "A burst that did not match the grant, as
+        ymodGponAlarmTxTooLong."
     ::= { ymodGpon 10 }
 
 ymodGponOltMode OBJECT-TYPE

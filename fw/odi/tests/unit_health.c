@@ -451,6 +451,13 @@ static void test_metrics_render(void)
 	CHECK(has_line(out, "ymod_optics_rx_power_dbm -0.05"));
 	CHECK(has_line(out, "ymod_optics_temperature_celsius -0.3"));
 	CHECK(has_line(out, "ymod_optics_tx_power_dbm 0.00"));
+	/* one alarm not known: that one alone */
+	tst.alarms_unk = 1u << 6;
+	tst.alarms |= 1u << 7;
+	CHECK(metrics_render(out, sizeof(out), &m) > 0);
+	CHECK(!strstr(out, "alarm=\"tx_too_long\""));
+	CHECK(has_line(out, "ymod_gpon_alarm{alarm=\"tx_mismatch\"} 1"));
+	CHECK(has_line(out, "ymod_gpon_alarm{alarm=\"sd\"} 1"));
 	/* unreadable: left out, like noSuchInstance */
 	tst.optics_rc = -1;
 	tst.alarm_rc = 5;
@@ -551,13 +558,6 @@ static size_t exchange(int fd, const char *send_, char *resp, size_t cap, int ro
 	return got;
 }
 
-static void test_metrics_socket(void)
-{
-	static char resp[METRICS_OUT_MAX + 1], log[512], err[128];
-	struct metrics_in m;
-	struct mib_ctx mc;
-	struct timespec nap;
-	unsigned port = free_port();
 /* A TCP port nothing listens on: suites may run side by side. */
 static unsigned free_port(void)
 {
@@ -577,6 +577,13 @@ static unsigned free_port(void)
 	return port;
 }
 
+static void test_metrics_socket(void)
+{
+	static char resp[METRICS_OUT_MAX + 1], log[512], err[128];
+	struct metrics_in m;
+	struct mib_ctx mc;
+	struct timespec nap;
+	unsigned port = free_port();
 	char t[160];
 	FILE *o;
 	int fd, fd2;

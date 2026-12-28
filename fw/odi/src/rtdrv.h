@@ -5,8 +5,7 @@
  *
  * Every offset below was read from the stock V1.1.4-250620 librtk.so
  * disassembly (the wrapper's stores before the call and loads after
- * it). A call is `verified` when one of these settles it for the 2IY3, the
- * stick yMod runs on:
+ * it). A call is `verified` when one of these settles it for the 2IY3:
  * - its own kernel's code, run on odi's bytes: the option, direction,
  *   length, offsets and value meaning (docs/models/dfp-34x-2iy3/kernel.md, "What the kernel
  *   proves"; for a set that is the layout and what it writes to the
@@ -15,8 +14,11 @@
  *   "Testing on a stick");
  * - the same option, length and layout in both sticks' librtk.so, with
  *   each stick's own stock binaries issuing the call.
- * All are. A new call that none of these settles yet stays 0, its table
- * entry says why, and `odi show` marks its values "unverified".
+ * The 2C3's librtk.so and kernel have the same options, lengths and layouts.
+ * The GPON MAC's gets are 0 but the rogue counts: the kernel settles their
+ * layout, but what the MAC's registers and the driver's tables mean has not
+ * been held against another source. `odi show` marks a 0's values
+ * "unverified".
  *
  * The stick is big-endian MIPS: every field is a big-endian 32-bit word
  * (the u64 counter is two of them, high word first). The encoders write
@@ -398,6 +400,12 @@ void rt_dec_pon_queue(const uint8_t *buf, struct rt_pon_queue *q);
 #define RT_US_FRAME_BITS 155520u /* 125 us at 1.24416 Gbit/s */
 uint32_t rt_eqd_bits(uint32_t eqd_reg, uint32_t fixed_reg); /* 0: none */
 
+/* The mask of the MAC's upstream interrupts: a bit that is on has the driver
+ * count, and raise its alarm for, bursts that do not match the grant. */
+#define RT_USINTR_MASK_REG 0xbb705004u
+#define RT_USINTR_TOOLONG 0x100u
+#define RT_USINTR_MISMATCH 0x200u
+
 /* Transceiver words as SFF-8472 values (the 2-byte word at the start
  * of the 24 bytes). Returns 0 and sets *v, or -1 if not applicable. */
 int rt_trcv_value(int type, const uint8_t *raw, double *v);
@@ -414,7 +422,23 @@ int rt_pvid_get(const struct rtio *io, int port, uint32_t *vid);
 int rt_pvid_set(const struct rtio_rw *io, int port, uint32_t vid);
 /* Convenience wrappers (encode, call, decode). Return as rt_do_*. */
 int rt_pon_status(const struct rtio *io, uint32_t *st);
-int rt_alarm(const struct rtio *io, int type, uint32_t *st);
+/* The upstream bursts whose transmitter signal detect was on too long
+ * (RT_ROGUE_TOOLONG) or did not match the grant, counted since the driver
+ * started; and whether the MAC watches for each, without which a 0 says
+ * nothing. mask_rc: the result of that second read, watched 0 if it failed. */
+enum { RT_ROGUE_TOOLONG, RT_ROGUE_MISMATCH, RT_ROGUE_N };
+struct rt_rogue {
+	uint32_t n[RT_ROGUE_N];
+	int watched[RT_ROGUE_N];
+	int mask_rc;
+};
+int rt_rogue(const struct rtio *io, struct rt_rogue *r);
+/* The GPON alarms by type (1..7), a bit each: *raised, and *unknown, which odi
+ * cannot tell. The driver's own words for 6 and 7 say too much: deactivating
+ * the PON raises both, burst or none, and nothing lowers them until it starts
+ * again. So those two are what rt_rogue has. Returns the first of the other
+ * reads that failed, with the types from there on unknown. */
+int rt_alarms(const struct rtio *io, unsigned *raised, unsigned *unknown);
 int rt_serial(const struct rtio *io, char out[13]);
 int rt_link(const struct rtio *io, uint32_t *mode, uint32_t *sd, uint32_t *sync);
 int rt_trcv(const struct rtio *io, int type, uint8_t raw[24]);

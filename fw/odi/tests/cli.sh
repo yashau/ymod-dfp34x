@@ -509,6 +509,25 @@ run 0 show pon
 has '^pon         O5 operation$' "$T/out"
 has '^alarms      SD$' "$T/out" # the fake raises SD
 has '^pon link    signal yes, sync yes (pon mode 1)$' "$T/out"
+has '^rogue sd    0 too long, 0 mismatch$' "$T/out"
+# a deactivated PON raises both transmitter alarms in the driver: the counts say
+# what a burst did, and a 0 says so only while the MAC watches
+for k in status pon; do
+	FAKE_TX_ALARMS=1 run 0 show $k
+	has '^alarms      SD$' "$T/out"
+	FAKE_TX_ALARMS=1 FAKE_ROGUE='2 0' run 0 show $k
+	has '^alarms      SD TX too long$' "$T/out"
+	FAKE_TX_ALARMS=1 FAKE_ROGUE='0 1' FAKE_US_MASK=0 run 0 show $k
+	has '^alarms      SD TX mismatch$' "$T/out"
+	FAKE_GPON_FAIL=12559 FAKE_TX_ALARMS=1 run 0 show $k
+	has '^alarms      SD$' "$T/out"
+done
+FAKE_US_MASK=0 run 0 show pon
+has '^rogue sd    too long not watched, mismatch not watched$' "$T/out"
+FAKE_US_MASK=256 run 0 show pon
+has '^rogue sd    0 too long, mismatch not watched$' "$T/out"
+FAKE_US_MASK=512 FAKE_ROGUE='5 0' run 0 show pon
+has '^rogue sd    5 too long, 0 mismatch$' "$T/out"
 run 0 show optics
 has 'rx power      -20.00 dBm  (raw [0-9a-f]*)$' "$T/out"
 has '^optics-part   DFP-34X-2C2$' "$T/out"
@@ -604,7 +623,6 @@ has '^us fec      off  ' "$T/out"
 has '^rdi         not sent  ' "$T/out"
 has '^eqd         156264 bits, 125.6 us  ' "$T/out"
 has '^ber check   every 1000 ms  ' "$T/out"
-has '^rogue sd    3 too long, 4 mismatch  ' "$T/out"
 has '^us flow 1   gem port 1001 ETH, t-cont 8, queue 8/0 strict, cir 16 pir 1048568 kbit/s  \[unverified\]$' "$T/out"
 has '^us flow 127 gem port 1127 OMCI, t-cont 0, queue (RT_ERR 0x1)  ' "$T/out"
 has '^ds flow 1   gem port 1001 ETH, aes  ' "$T/out"
@@ -624,6 +642,8 @@ FAKE_GPON_FAIL=11319 run 0 show pon
 has 'queue 8/0 (RT_ERR 0x1003)  ' "$T/out"
 FAKE_REG_FAIL=1 run 0 show pon
 has '^eqd         (Input/output error)$' "$T/out"
+has '^alarms      SD$' "$T/out"
+has '^rogue sd    0 too long, 0 mismatch (watched: Input/output error)$' "$T/out"
 run 0 show status
 lacks '^eqd' "$T/out"
 run 0 probe

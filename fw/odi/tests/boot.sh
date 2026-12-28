@@ -1924,6 +1924,12 @@ run 0 daemon --passes 3
 has '^odi daemon started: odi [^ ]*, bank 0, .* after the stick.s boot \[coldStart@1187710599 version="[^"]*" bank="0"\]' "$T/out"
 has 'GPON alarm SD (signal degrade) raised, in O5 \[alarmRaised@1187710599 alarm="SD"\]' "$T/out"
 if [ "$(grep -c 'alarmRaised' "$T/out")" = 1 ]; then ok; else bad "alarm reported more than once"; fi
+# the driver's transmitter alarms, raised by a deactivation: no event; a burst counted: one
+FAKE_TX_ALARMS=1 run 0 daemon --passes 3
+if [ "$(grep -c 'alarmRaised' "$T/out")" = 1 ]; then ok; else bad "an alarm with no bad burst"; fi
+FAKE_TX_ALARMS=1 FAKE_ROGUE='1 0' run 0 daemon --passes 3
+has 'GPON alarm TxTooLong raised, in O5 \[alarmRaised@1187710599 alarm="TxTooLong"\]' "$T/out"
+lacks 'alarm="TxMismatch"' "$T/out"
 lacks 'SNMP agent' "$T/out"
 # the agent: needs a community; opens its socket when enabled
 run 0 set snmp.enable true

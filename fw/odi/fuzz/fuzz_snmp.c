@@ -71,6 +71,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	st.t = 1000;
 	st.pon_since = 10;
 	st.alarms = 0xfe;
+	st.alarms_unk = flags & 0x10 ? 1u << 6 : 0;
 	st.pon_rc = flags & 0x08 ? -5 : 0;
 	st.alarm_rc = flags & 0x08 ? -5 : 0;
 	st.link_rc = flags & 0x10 ? -5 : 0;

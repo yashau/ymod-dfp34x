@@ -101,7 +101,7 @@ SNMPv2-MIB system group:
 | `YMOD.1.1.1.0` | `ymodGponState` | INTEGER | ONU state: 1..7 = O1 initial, O2 standby, O3 serial number, O4 ranging, O5 operation, O6 popup, O7 emergency stop |
 | `YMOD.1.1.2.0` | `ymodGponStateDuration` | Gauge32, s | seconds in the current state |
 | `YMOD.1.1.3.0` | `ymodGponLastChange` | TimeTicks | `sysUpTime` at the last state change |
-| `YMOD.1.1.4.0` .. `YMOD.1.1.10.0` | `ymodGponAlarmLos`, `Lof`, `Lom`, `Sf`, `Sd`, `TxTooLong`, `TxMismatch` | TruthValue | the 7 PON alarms (`rtk_gpon_alarmStatus_get` types 1..7) |
+| `YMOD.1.1.4.0` .. `YMOD.1.1.10.0` | `ymodGponAlarmLos`, `Lof`, `Lom`, `Sf`, `Sd`, `TxTooLong`, `TxMismatch` | TruthValue | the 7 PON alarms. The last two have no instance while they are [not known](#the-transmitter-alarms) |
 | `YMOD.1.1.11.0` | `ymodGponOltMode` | INTEGER | `omci.olt_mode`: generic(0), huawei(1), zte(2), custom(3) |
 | `YMOD.1.1.12.0` | `ymodGponSerial` | DisplayString | `identity.gpon_sn` (anyone with the community reads it) |
 | `YMOD.1.1.13.0` | `ymodGponSignalDetect` | TruthValue | PON receiver sees light |
@@ -291,7 +291,7 @@ Every metric, in output order:
 | `ymod_daemon_uptime_seconds` | gauge | | seconds since `odi daemon` started | always |
 | `ymod_gpon_state` | gauge | | ONU state 1..7 (O1..O7; 5 = operation) | state read |
 | `ymod_gpon_state_seconds` | gauge | | seconds in the current state | state read |
-| `ymod_gpon_alarm` | gauge | `alarm`: `los`, `lof`, `lom`, `sf`, `sd`, `tx_too_long`, `tx_mismatch` | 1 raised, 0 not | alarms read |
+| `ymod_gpon_alarm` | gauge | `alarm`: `los`, `lof`, `lom`, `sf`, `sd`, `tx_too_long`, `tx_mismatch` | 1 raised, 0 not | alarms read; the last two also only while [known](#the-transmitter-alarms) |
 | `ymod_gpon_signal_detect` | gauge | | 1 light detected | link read |
 | `ymod_gpon_sync` | gauge | | 1 downstream sync | link read |
 | `ymod_gpon_receive_bytes_total` | counter | | octets received on the PON port | counter read |
@@ -548,29 +548,36 @@ Notes:
 - The 180 s grace on `ymodGponDown` covers a normal power-up to O5 (about
   3 minutes); once O5 was seen, leaving it is reported at once.
 - Dying gasp, rogue ONU and PLOAM disable have no RTDRV status call among
-  the ones decoded; TX too long is the rogue symptom.
-- TX too long and TX mismatch are the GPON MAC's checks of the transmitter's
-  signal detect against the bursts the OLT granted (`diag gpon get
-  rogue-sd-cnt` counts them as `SD too long` and `SD mismatch`). They stay on
-  the ONU, and so do the driver's SF and SD: `omci_app`'s
-  `gpon_alarm_handler` would turn those two into ANI-G alarms, but nothing
-  sends it the driver's alarms. The ANI-G alarms `omci_app` does raise are its
-  own, from the [optics](#syslog). The OLT still sees bit errors, from the REI
-  PLOAM the driver sends.
-  `rtk_gpon_alarmStatus_get` reads the driver's alarm state; reading does
-  not clear it, and `librtk` has no call that does. The driver never clears these two
-  either: once raised they stay until the next boot. It also raises both, with no bad
-  burst at all, whenever an active PON is deactivated
-  ([rtdrv.md](design/rtdrv.md#gpon-counters)). So **both alarms after an `omci_app`
-  restart or a [PON reset](design/daemon.md#pon-stall-recovery) say nothing about the
-  bursts**. `odi show pon`'s `rogue sd` line counts real ones only: numbers that grow
-  are a fault, though a 0 does not prove clean bursts.
-  `omci_app` deactivates and re-activates the PON as it starts
+  the ones decoded; [TX too long](#the-transmitter-alarms) is the rogue symptom.
+- `omci_app` deactivates and re-activates the PON as it starts
   (`OMCI_Init`: `omci_wrapper_activateGpon(0)`, serial number and password,
   `activateGpon(1)`), so a `config apply` that restarts it re-ranges the ONU
   (O5, O3, O5 again within a few seconds); its `SIGTERM` handler does not
   deactivate, so the ONU stays in O5 without an OMCI stack until the new
   one starts.
+
+### The transmitter alarms
+
+TX too long and TX mismatch are the GPON MAC's checks of the transmitter's signal
+detect against the bursts the OLT granted (`diag gpon get rogue-sd-cnt` counts them as
+`SD too long` and `SD mismatch`). `odi` takes both from the driver's counts, not from its
+alarm state, which an `omci_app` restart or a [PON
+reset](design/daemon.md#pon-stall-recovery) raises with no bad burst
+([rtdrv.md](design/rtdrv.md#gpon-counters)):
+
+- a burst was counted: raised, until the next boot, because the count stays too;
+- none was counted and the MAC watches for them: not raised;
+- none was counted and the MAC doesn't watch: not known. No SNMP instance, no metric, no
+  event, and `not watched` in `odi show pon`'s `rogue sd`. The driver never switches the
+  watching on: a stick has it as its MAC came out of reset.
+
+An `alarms` line names what is known to be raised: `none` with `not watched` doesn't
+prove clean bursts.
+
+Both stay on the ONU, and so do the driver's SF and SD: `omci_app`'s
+`gpon_alarm_handler` would turn those two into ANI-G alarms, but nothing sends it the
+driver's alarms. The ANI-G alarms `omci_app` does raise are its own, from the
+[optics](#syslog). The OLT still sees bit errors, from the REI PLOAM the driver sends.
 
 ## DOM to the host
 

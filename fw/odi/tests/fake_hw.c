@@ -190,10 +190,13 @@ static int fk_gpon(int call, uint8_t *b)
 	case RT_GPON_DSFEC_GET: rt_put32(b, 1); break;
 	case RT_GPON_USFEC_GET: rt_put32(b, 0); break;
 	case RT_GPON_BER_GET: rt_put32(b, 1000); break;
-	case RT_GPON_ROGUE_GET:
-		rt_put32(b, 3);
-		rt_put32(b + 4, 4);
+	case RT_GPON_ROGUE_GET: { /* $FAKE_ROGUE="<too long> <mismatch>", or none */
+		const char *q = getenv("FAKE_ROGUE"), *m = q ? strchr(q, ' ') : NULL;
+
+		rt_put32(b, q ? (uint32_t)str_num(q, 0, 65535) : 0);
+		rt_put32(b + 4, m ? (uint32_t)str_num(m + 1, 0, 65535) : 0);
 		break;
+	}
 	case RT_PON_FLOWQ_GET: /* flow 127: past the table, as the driver says */
 		if (rt_be32(b + 0x1c) == 127)
 			return 1;
@@ -217,6 +220,7 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 {
 	uint8_t *b = vbuf;
 	const char *q;
+	uint32_t a;
 	int k, rc;
 
 	(void)ctx;
@@ -258,7 +262,10 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 		fake.pon_now = (int)rt_be32(b);
 		break;
 	}
-	case RT_ALARM: rt_put32(b + 4, rt_be32(b) == 5 ? 1 : 0); break; /* SD raised */
+	case RT_ALARM: /* SD raised; $FAKE_TX_ALARMS: 6 and 7 too, as after a deactivation */
+		a = rt_be32(b);
+		rt_put32(b + 4, a == 5 || (a > 5 && getenv("FAKE_TX_ALARMS")) ? 1 : 0);
+		break;
 	case RT_SERIAL: memcpy(b, "ABCD\x12\x34\x56\x78", 8); break;
 	case RT_PON_MODE: rt_put32(b + 0x40, 1); break;
 	case RT_LINK: /* FAKE_NOSYNC: signal without sync (CDR reset case) */
@@ -432,6 +439,12 @@ static int fk_get(void *ctx, int opt, void *vbuf, unsigned len)
 			rt_put32(b + 4, getenv("FAKE_GPON_IDLE")   ? 0
 					: rt_be32(b) == RT_EQD_REG ? 0x010003e8
 								   : 0x100);
+			break;
+		}
+		if (rt_be32(b) == RT_USINTR_MASK_REG) { /* $FAKE_US_MASK, or both on */
+			q = getenv("FAKE_US_MASK");
+			rt_put32(b + 4, q ? (uint32_t)str_num(q, 0, 65535)
+					  : RT_USINTR_TOOLONG | RT_USINTR_MISMATCH);
 			break;
 		}
 		if (rt_be32(b) == 0xbb0001b4u) {
