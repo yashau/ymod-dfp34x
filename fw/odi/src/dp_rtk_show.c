@@ -47,7 +47,9 @@ static void acl_reads(const struct rtio *rt, FILE *out)
 	static const struct {
 		int type;
 		const char *name;
-	} miss[] = { { RTK_LMISS_UC, "unicast" }, { RTK_LMISS_BC, "broadcast" } };
+	} miss[] = { { RTK_LMISS_UC, "unicast" },
+		     { RTK_LMISS_BC, "broadcast" },
+		     { RTK_LMISS_L2MC, "multicast" } };
 	uint32_t f[RTK_TMPL_FIELDS], ports;
 	struct rtk_acl_sel s;
 	char e[48];

@@ -15,18 +15,26 @@ answer. So one stock image leaves one of two switches:
 
 | | It ran whole | It ended there |
 |---|---|---|
-| CPU port | in no flood mask | in all five: unknown unicast, broadcast and multicast reach the CPU |
+| CPU port | in no flood mask | in all three: broadcast, unknown unicast and unknown multicast reach the CPU |
 | ACL templates 2, 3 | the DMAC and others; selectors 11..15 and the SMAC | the defaults, selectors 0..15 |
 | ACL selectors 11..14 | an ARP frame's target address | the default, which is not |
 | Rule 3, ARP for `br0`'s address | works | is accepted and compares the wrong bytes |
 | Rule 4, `br0`'s MAC | there | refused: template 2 holds no DMAC |
 
-A stick has shown the templates and selectors of the second. There, stock's management comes by the
+A stick has shown the second. There, stock's management comes by the
 flood and by `br0`'s static L2 entry on the CPU port (`omci_device_event`), both of
 which the OLT's MAC filters can cut. odi counts on neither set: it reads what its
 rules need, sets what is its own, and `odi probe` prints the templates, selectors and
 flood ports. The debug image logs them, the rules, the L2 entry and the ports at each
 boot, before odi's rules and after its last write.
+
+**Multicast:** stock's `igmpd` takes the CPU port out of that mask, and `odi init`
+does the same: `br0` reads no multicast, and every stream the OLT sends would cost it
+CPU time. OMCI changes the masks for the LAN port only.
+
+**The L2 entry** is kept by FID (SVL, FID 0). To read it on stock: `diag l2-table get
+mac-ucast filter-id 0 mac-address <mac>`. With `vid 0` `diag` asks for a VLAN's entry
+(IVL), another key.
 
 ## Rules to the CPU
 
@@ -123,7 +131,8 @@ Not set by odi, and shown by `odi probe` or `odi show`:
 
 - the VLAN function off, PVID 0 and every frame type accepted on the ports: with the
   function on, a tagged frame would need its VLAN to have the CPU port;
-- `br0`'s static L2 entry: without it rule 2 still brings its frames;
+- `br0`'s static L2 entry: without it rule 2 still brings its frames, but they are
+  unknown unicast, which `switch.storm_control` limits;
 - the learning limit, 1088 and then forward, with `switch.learning_limit` 0;
 - the direction of the laser's pins 0 and 13, of which odi writes the level, as stock.
 

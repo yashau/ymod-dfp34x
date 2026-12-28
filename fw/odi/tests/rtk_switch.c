@@ -36,7 +36,8 @@ void rtk_sw_init(enum rtk_sw_chip chip)
 		rtk_sw.sel[11 + i][1] = at[i];
 	}
 	/* the CPU port's (3) is one of the calls that chip never gets to */
-	rtk_sw.flood = whole ? 0x7 : 0xd;
+	for (i = 0; i < 3; i++)
+		rtk_sw.flood[i] = whole ? 0x7 : 0xd;
 	rtk_sw.aclon[0] = rtk_sw.aclon[2] = 1;
 	rtk_sw.aclon[1] = rtk_sw.aclon[3] = whole;
 	rtk_sw.limit = RTK_SW_LEARN_MAX;
@@ -94,6 +95,15 @@ static int field_add(const uint8_t *b)
 	return 0;
 }
 
+/* The kernel's types: 1 unicast, 2 broadcast; 0, 3 and 4, multicast, are one
+ * register. */
+static uint32_t *flood_mask(const uint8_t *b)
+{
+	uint32_t t = rt_be32(b + 0x3c);
+
+	return &rtk_sw.flood[t == 1 || t == 2 ? t - 1 : 2];
+}
+
 int rtk_sw_set(int opt, const uint8_t *b, int *rc)
 {
 	uint32_t i;
@@ -138,6 +148,7 @@ int rtk_sw_set(int opt, const uint8_t *b, int *rc)
 			rtk_sw.limact = rt_be32(b + 0x30);
 		break;
 	case 10832: rtk_sw.miss[rt_be32(b + 0x34)][rt_be32(b + 0x3c)] = rt_be32(b + 0x40); break;
+	case 10833: *flood_mask(b) = rt_be32(b + 0x44); break;
 	case 12221:
 	case 12222: rtk_sw.trap[opt - 12221] = rt_be32(b + 8); break;
 	default: return 0;
@@ -160,7 +171,7 @@ int rtk_sw_get(int opt, uint8_t *b, int *rc)
 		rt_put32(b + 0x28, i < 16 ? rtk_sw.sel[i][0] : 0);
 		rt_put32(b + 0x2c, i < 16 ? rtk_sw.sel[i][1] : 0);
 		break;
-	case 10834: rt_put32(b + 0x44, rtk_sw.flood); break;
+	case 10834: rt_put32(b + 0x44, *flood_mask(b)); break;
 	case 10221:
 		i = rt_be32(b + 0x30) >> 16;
 		if (i >= RTK_SW_ACLS) {

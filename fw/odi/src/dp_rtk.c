@@ -49,8 +49,8 @@ int dp_modules_start(const struct hw *h, int safe, FILE *o)
  * MAC with priority 2 (omci_ipv4_event), through rtk_switch_system_init. How
  * much of that there is differs by chip (dp_rtk_calls.c): on one without a
  * port 1 there is no 4, 3 compares the wrong bytes, and ARP reaches the CPU
- * because the CPU port is left in the flood masks; on the others it is taken
- * out of them and only ACL 3 brings ARP. So odi adds its own rules, which need
+ * because the CPU port is left in broadcast's flood mask; on the others it is
+ * taken out and only ACL 3 brings ARP. So odi adds its own rules, which need
  * none of it, for:
  * - ACL 3 holds only the address br0 was given last, also after that one is
  *   removed;
@@ -422,6 +422,33 @@ int dp_mgmt_present(const struct hw *h)
 
 /* ---- the switch ---- */
 
+/* The CPU port out of the ports unknown multicast floods to, as stock's igmpd
+ * takes it (44aa5c; read from a stick): on a chip without a port 1 the kernel
+ * leaves it in, and every stream the OLT sends then costs CPU time on br0,
+ * which reads no multicast. Broadcast's and unicast's masks stay: ARP and
+ * br0's MAC may need them. */
+static int mcast_off_cpu(const struct hw *h, FILE *o)
+{
+	uint8_t buf[RT_BUF_MAX];
+	uint32_t ports;
+	char e[48];
+	int rc;
+
+	if ((rc = rtk_l2_flood_get(&h->rt.ro, RTK_LMISS_L2MC, &ports))) {
+		fprintf(o, "odi init:   rtk_l2_lookupMissFloodPortMask_get failed: %s\n",
+			rt_strerr(rc, e, sizeof(e)));
+		return 1;
+	}
+	if (!(ports & 1u << RT_PORT_CPU))
+		return 0;
+	rtk_enc_l2_flood_set(buf, RTK_LMISS_L2MC, ports & ~(1u << RT_PORT_CPU));
+	if (!(rc = rtk_do_set(&h->rt, RTK_L2_FLOOD_SET, buf)))
+		return 0;
+	fprintf(o, "odi init:   rtk_l2_lookupMissFloodPortMask_set failed: %s\n",
+		rt_strerr(rc, e, sizeof(e)));
+	return 1;
+}
+
 /* Stock startup's branch for IGMP snooping off (4032d0..403338): multicast
  * the switch does not know, IPv4 and layer 2, floods from the PON port, and
  * IGMP and MLD go on their way. With snooping on stock drops it and leaves
@@ -458,6 +485,7 @@ int dp_flood_start(const struct hw *h, FILE *o)
 			fails++;
 		}
 	}
+	fails += mcast_off_cpu(h, o);
 #ifdef ODI_DEBUG
 	rtk_dbg_switch(h, "after odi's writes", o);
 #endif
