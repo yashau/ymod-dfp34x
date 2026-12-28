@@ -1107,7 +1107,7 @@ static void test_show(void)
 	CHECK(strstr(out, "l2 br0: no MAC\n") && !strstr(out, "trap acl"));
 	CHECK(strstr(out, "acl template 0: 0x2 0x3 0x4 0xb 0x6 0x7 0x8 0x9\nacl template 1: "));
 	CHECK(strstr(out, "acl selectors: (the rest default)\n"
-			  "flood ports unicast=0xd broadcast=0xd\n"));
+			  "flood ports unicast=0xd broadcast=0xd multicast=0xd\n"));
 	CHECK(sw.rg == 0 && sw.nset == 0);
 
 	/* odi's rules: there, there but blind, gone, another's, not read */
@@ -1219,11 +1219,24 @@ static void test_flood(void)
 	/* IPv4, layer 2 and IPv6 multicast; unicast (1) is not odi's */
 	CHECK(rtk_sw.miss[2][0] == 0 && rtk_sw.miss[2][3] == 0 && rtk_sw.miss[2][4] == 0);
 	CHECK(rtk_sw.miss[2][1] == 1 && !rtk_sw.trap[0] && !rtk_sw.trap[1]);
+	/* the CPU port out of multicast's mask and of no other, one write; none
+	 * where the kernel has taken it out */
+	CHECK(rtk_sw.flood[0] == 0xd && rtk_sw.flood[1] == 0xd && rtk_sw.flood[2] == 0x5);
+	CHECK(sw.nset == 6);
+	CHECK(dp_flood_start(&hw, o) == 0 && sw.nset == 11);
+	rtk_sw_init(RTK_SW_PORT1);
+	CHECK(dp_flood_start(&hw, o) == 0 && sw.nset == 16 && rtk_sw.flood[2] == 0x7);
+	rtk_sw_init(RTK_SW_NO_PORT1);
+	sw.deaf = 1;
+	CHECK(dp_flood_start(&hw, o) == 1 && rtk_sw.flood[2] == 0xd);
+	sw.deaf = 0;
 	sw.refuse = -1;
 	CHECK(dp_flood_start(&hw, o) == 1);
 	fclose(o);
 	CHECK(strstr(out, " ip-mcast failed") && strstr(out, " multicast failed") &&
 	      strstr(out, " ip6-mcast failed") &&
+	      strstr(out, "rtk_l2_lookupMissFloodPortMask_get failed") &&
+	      strstr(out, "rtk_l2_lookupMissFloodPortMask_set failed") &&
 	      strstr(out, "rtk_trap_mldCtrlPkt2CpuEnable_set failed"));
 }
 

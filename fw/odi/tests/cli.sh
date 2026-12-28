@@ -678,7 +678,7 @@ else
 	# and what its rules read a frame through: the kernel's, untouched
 	has '^acl template 0: 0x2 0x3 0x4 0xb 0x6 0x7 0x8 0x9$' "$T/out"
 	has '^acl selectors: (the rest default)$' "$T/out"
-	has '^flood ports unicast=0xd broadcast=0xd$' "$T/out"
+	has '^flood ports unicast=0xd broadcast=0xd multicast=0xd$' "$T/out"
 	lacks 'rtk_rg_\|^rg-' "$T/out"
 fi
 run 0 probe -v

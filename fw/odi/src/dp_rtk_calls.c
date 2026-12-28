@@ -18,6 +18,9 @@ const struct rtcall rtk_calls[RTK_NCALLS] = {
 	 * answers 1 */
 	[RTK_L2_LIMIT_SET] = { "rtk_l2_portLimitLearningCnt_set", 's', 10827, 516, 1 },
 	[RTK_L2_LIMACT_SET] = { "rtk_l2_portLimitLearningCntAction_set", 's', 10828, 516, 1 },
+	/* librtk aab0c: as its get, and its kernel's refuses a port the chip has
+	 * not. Kernel: reads back */
+	[RTK_L2_FLOOD_SET] = { "rtk_l2_lookupMissFloodPortMask_set", 's', 10833, 516, 1 },
 	/* librtk 99c08: port 0x17c(sp), state 0x184(sp). Kernel 8016c1ec: reads
 	 * back */
 	[RTK_ACL_STATE_SET] = { "rtk_acl_igrState_set", 's', 10227, 500, 1 },
@@ -112,6 +115,13 @@ int rtk_l2_flood_get(const struct rtio *io, int type, uint32_t *ports)
 		return rc;
 	*ports = rt_be32(buf + 0x44);
 	return 0;
+}
+
+void rtk_enc_l2_flood_set(uint8_t *buf, int type, uint32_t ports)
+{
+	enc(buf, RTK_L2_FLOOD_SET);
+	rt_put32(buf + 0x3c, (uint32_t)type);
+	rt_put32(buf + 0x44, ports);
 }
 
 /* rtk_acl_field_t: type @0, next @0x24 (the kernel's), and by type

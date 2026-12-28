@@ -14,6 +14,7 @@ enum rtk_call {
 	/* sets */
 	RTK_L2_LIMIT_SET,
 	RTK_L2_LIMACT_SET,
+	RTK_L2_FLOOD_SET,
 	RTK_ACL_STATE_SET,
 	RTK_ACL_TMPL_SET,
 	RTK_ACL_SEL_SET,
@@ -50,8 +51,11 @@ struct rtk_acl_sel {
 int rtk_acl_tmpl_get(const struct rtio *io, uint32_t t, uint32_t f[RTK_TMPL_FIELDS]);
 int rtk_acl_sel_get(const struct rtio *io, uint32_t n, struct rtk_acl_sel *s);
 
-/* The ports a frame goes to whose destination the switch does not know. */
+/* The ports a frame goes to whose destination the switch does not know. The
+ * kernel holds three masks: unicast's, broadcast's, and one for the multicast
+ * types (0, 3 and 4: 80123174). */
 int rtk_l2_flood_get(const struct rtio *io, int type, uint32_t *ports);
+void rtk_enc_l2_flood_set(uint8_t *buf, int type, uint32_t ports);
 
 /* Types of rtk_l2_portLookupMissAction_set beside rtdrv.h's IPv4 one: the
  * kernel's 1 is unicast and 2, broadcast, it refuses. */

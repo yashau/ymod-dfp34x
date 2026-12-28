@@ -20,7 +20,7 @@ struct rtk_switch {
 	uint32_t list;
 	uint32_t tmpl[8][8];
 	uint32_t sel[16][2]; /* a field selector's mode (1 raw) and offset */
-	uint32_t flood;      /* the ports of every flood mask */
+	uint32_t flood[3];   /* the ports of each flood mask: unicast, broadcast, multicast */
 	uint32_t aclon[4];
 	uint32_t limit, limact;
 	uint32_t miss[4][5], trap[2];
