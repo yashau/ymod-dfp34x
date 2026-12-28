@@ -47,12 +47,12 @@ the router out, so its programs stay in RAM.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/models/dfp-34x-2iy3/img/ram-dark.svg">
-  <img alt="The 2IY3's 23 MB of RAM. Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB. yMod: kernel and programs 8.9 MB, file cache 6.4 MB, free 7.9 MB." src="docs/models/dfp-34x-2iy3/img/ram-light.svg" width="680">
+  <img alt="The 2IY3's 23 MB of RAM. Stock: kernel and programs 12.3 MB, file cache 9.2 MB, free 1.8 MB. yMod: kernel and programs 9.0 MB, file cache 6.9 MB, free 7.4 MB." src="docs/models/dfp-34x-2iy3/img/ram-light.svg" width="680">
 </picture>
 
 | 2IY3 | 🟠 Stock | 🔵 yMod |
 |---|---|---|
-| **Free RAM** | ⚠️ 1.8 MB | ✅ **7.9 MB** |
+| **Free RAM** | ⚠️ 1.8 MB | ✅ **7.4 MB** |
 | **Daemons** | ⚠️ 10 | ✅ **3** |
 | **Root filesystem** | ⚠️ 2.5 MB | ✅ **2.1 MB** |
 | **Flash writes** at boot | ⚠️ OMCI files, every time | ✅ **only what changed** |

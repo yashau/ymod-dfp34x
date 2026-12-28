@@ -28,7 +28,8 @@ Untested on a stick:
 |---|---|
 | Stock base | `V1.0-220923`, the only stock version the image is built from |
 | Kernel | Linux 2.6.30.9, `#141 Fri Sep 23 19:33:30 CST 2022 [V1.0-]` in `/proc/version` |
-| Chip | RTL9602C, MIPS-I big-endian ([the CPU](../../../fw/README.md#the-cpu)) |
+| Chip | a type of the RTL9602C: chip ID `0x96030002`, the only one the stock kernel has a switch driver for. Stock's `diag` names seven types under that ID; what the one stick seen shows (no port 1, and a [switch init that ended early](management.md#what-the-kernel-leaves)) fits two of them, `RTL9601D-VA3` and `RTL9601D-VA4` |
+| CPU | MIPS-I big-endian ([the CPU](../../../fw/README.md#the-cpu)) |
 | RAM | 27528 kB (`MemTotal`), no swap |
 | Partitions | as [the 2IY3's](../dfp-34x-2iy3/README.md), same numbers and sizes |
 | Forwarding engine | `pf_rtk.ko`; `br0` holds `eth0` ([management.md](management.md)) |
