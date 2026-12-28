@@ -30,6 +30,7 @@ enum {
 	P_GUARD,       /* trial guard state (trial boot of a new bank) */
 	P_INITDONE,    /* `odi init` finished: its exit status */
 	P_LOGRING,     /* the log ring odi daemon writes, `odi log` reads (RAM) */
+	P_BOOTKMSG,    /* the kernel log up to odi daemon's start, until it reads it (logd.h) */
 	P_TIME,        /* clock state: unsynced, restored or synced (RAM) */
 	P_CLOCK,       /* fake-hwclock: the time saved across a reboot (flash) */
 	P_OMCIOUT,     /* FIFO with omci_app's stdout and stderr */

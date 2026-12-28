@@ -77,6 +77,33 @@ static int open_devlog(const char *path, FILE *err)
 	return fd;
 }
 
+static void boot_read(struct logd *l);
+
+void logd_boot_save(void)
+{
+	char b[1024];
+	struct stat st;
+	size_t left;
+	ssize_t n;
+	int in, out;
+
+	if (access(odi_path(P_LOGRING), F_OK) == 0)
+		return;
+	out = open(odi_path(P_BOOTKMSG), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+	if (out < 0)
+		return; /* the lines stay in the kernel's ring */
+	in = open(sys_path(SP_PROCKMSG), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (in >= 0 && !fstat(out, &st) && st.st_size < BOOT_KMSG_MAX) {
+		left = (size_t)(BOOT_KMSG_MAX - st.st_size);
+		while (left && (n = read(in, b, left < sizeof(b) ? left : sizeof(b))) > 0 &&
+		       !write_all(out, b, (size_t)n))
+			left -= (size_t)n;
+	}
+	if (in >= 0)
+		close(in);
+	close(out);
+}
+
 int logd_start(struct logd *l, const struct hw *h, const struct cfg *c, FILE *err)
 {
 	struct tstate t;
@@ -97,6 +124,7 @@ int logd_start(struct logd *l, const struct hw *h, const struct cfg *c, FILE *er
 		l->ring.map = NULL;
 		return -1;
 	}
+	boot_read(l);
 	l->devlog = open_devlog(sys_path(SP_DEVLOG), err);
 	p = sys_path(SP_PROCKMSG);
 	if ((l->kmsg = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0 && errno != ENOENT)
@@ -314,6 +342,22 @@ static int read_lines(struct logd *l, int fd, char *buf, size_t *n, size_t cap,
 		}
 	}
 	return 0;
+}
+
+/* What odi init saved, before what the kernel's ring still holds. Removed
+ * first: the lines go into the ring once, whatever happens here. */
+static void boot_read(struct logd *l)
+{
+	int fd = open(odi_path(P_BOOTKMSG), O_RDONLY | O_CLOEXEC), k;
+
+	if (fd < 0)
+		return;
+	unlink(odi_path(P_BOOTKMSG));
+	/* a pass is 16 reads of up to a line, so this ends on a read error too */
+	for (k = 0; k < BOOT_KMSG_MAX / 256; k++)
+		if (read_lines(l, fd, l->kbuf, &l->kn, sizeof(l->kbuf), kmsg_line_in) < 0)
+			break;
+	close(fd);
 }
 
 int logd_input(struct logd *l, int fd)
